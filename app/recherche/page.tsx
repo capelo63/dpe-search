@@ -57,9 +57,13 @@ const EMPTY_ANSWERS: Answers = {
   notes: '',
 };
 
-function arrondissementLabel(cp: string): string {
+function arrondissementOrdinal(cp: string): string {
   const n = Number(cp) - 13000;
-  return `${n}${n === 1 ? 'er' : 'e'} arrondissement`;
+  return `${n}${n === 1 ? 'er' : 'e'}`;
+}
+
+function arrondissementLabel(cp: string): string {
+  return `${arrondissementOrdinal(cp)} arrondissement`;
 }
 
 /**
@@ -458,8 +462,8 @@ function RechercheWizard() {
                     key={cp}
                     type="checkbox"
                     name={`cp-${cp}`}
-                    label={cp}
-                    description={arrondissementLabel(cp)}
+                    label={arrondissementOrdinal(cp)}
+                    description={cp}
                     disabled={answers.chercherToutMarseille}
                     checked={answers.codesPostaux.includes(cp)}
                     onChange={(e) =>

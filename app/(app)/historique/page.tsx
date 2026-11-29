@@ -105,7 +105,7 @@ export default function HistoriquePage() {
     <main className="mx-auto max-w-4xl px-6 py-12">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-extrabold text-ink">Mes recherches</h1>
-        <Button href="/recherche">Nouvelle recherche</Button>
+        {state !== 'empty' && <Button href="/recherche">Nouvelle recherche</Button>}
       </div>
 
       <div className="mt-8">

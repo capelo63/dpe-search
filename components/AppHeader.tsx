@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { getCurrentUser } from '@/lib/supabase-server';
 import { Button } from '@/components/ui/Button';
 import { Logo } from '@/components/ui/Logo';
@@ -7,10 +8,15 @@ import { Logo } from '@/components/ui/Logo';
  * Nav minimale partagée (toutes les pages, cf. app/layout.tsx). Async (Server
  * Component) : affiche l'email de l'utilisateur connecté + déconnexion.
  * Rendue aussi sur /login (pas de session à ce moment-là) : getCurrentUser()
- * renvoie alors `null`, seuls le logo et "Connexion" s'affichent.
+ * renvoie alors `null`, et "Connexion" est masqué sur cette page précise
+ * (le formulaire de connexion est déjà affiché, le bouton serait redondant)
+ * — x-pathname vient de lib/supabase-middleware.ts, seul moyen pour un
+ * Server Component monté depuis le layout partagé de connaître la route.
  */
 export async function AppHeader() {
   const user = await getCurrentUser();
+  const pathname = (await headers()).get('x-pathname');
+  const isLoginPage = pathname === '/login';
 
   return (
     <header className="border-b border-border">
@@ -35,9 +41,11 @@ export async function AppHeader() {
               </form>
             </div>
           ) : (
-            <Button variant="secondary" href="/login" className="min-h-0 px-5 py-2">
-              Connexion
-            </Button>
+            !isLoginPage && (
+              <Button variant="secondary" href="/login" className="min-h-0 px-5 py-2">
+                Connexion
+              </Button>
+            )
           )}
         </nav>
       </div>

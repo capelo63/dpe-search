@@ -82,7 +82,7 @@ export default function Home() {
       </section>
 
       <section id="comment-ca-marche" className="mt-20 scroll-mt-20 sm:mt-28">
-        <h2 className="text-center text-2xl font-extrabold text-ink sm:text-3xl">
+        <h2 className="text-center text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
           Comment ça marche, <Highlight>en 3 minutes</Highlight>
         </h2>
         <div className="mt-10 grid gap-6 sm:grid-cols-3">

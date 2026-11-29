@@ -149,7 +149,7 @@ export function CarteCandidats({
         map.resize();
         const bounds = new maplibregl.LngLatBounds();
         withCoords.forEach(({ c }) => bounds.extend([c.longitude, c.latitude]));
-        map.fitBounds(bounds, { padding: 56, maxZoom: 17, duration: 0 });
+        map.fitBounds(bounds, { padding: 48, maxZoom: 16, duration: 0 });
         fittedRef.current = true;
       }
     }

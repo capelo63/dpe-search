@@ -66,7 +66,7 @@ function LoginForm() {
               </label>
               <input
                 id="email"
-                className="input"
+                className="input bg-card"
                 type="email"
                 required
                 autoComplete="email"
@@ -77,7 +77,7 @@ function LoginForm() {
             </div>
             {status === 'error' && <p className="text-sm text-destructive">{errorMessage}</p>}
             <Button type="submit" disabled={status === 'sending'} className="w-full">
-              {status === 'sending' ? 'Envoi…' : 'Recevoir mon lien de connexion'}
+              {status === 'sending' ? 'Envoi…' : 'Recevoir mon lien'}
             </Button>
           </form>
         )}

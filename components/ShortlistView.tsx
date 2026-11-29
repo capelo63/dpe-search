@@ -205,14 +205,14 @@ export function ShortlistView({
 
 function Essaie({ query }: { query: SearchQuery }) {
   return (
-    <div className="w-full max-w-sm text-left">
+    <div className="w-full text-center">
       <p className="mb-3 text-sm font-bold text-ink">Essaie plutôt :</p>
-      <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+      <ul className="mx-auto inline-block list-disc space-y-1 pl-5 text-left text-sm text-muted-foreground">
         {!query.chercherToutMarseille && <li>Élargir à tout Marseille</li>}
         {query.etageMin != null && <li>Retirer l&apos;étage, si tu n&apos;es pas sûr</li>}
         <li>Vérifier la consommation et les émissions dans l&apos;annonce</li>
       </ul>
-      <div className="mt-5 flex flex-wrap gap-3">
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
         <Button href={`/recherche?queryId=${query.id}`}>Modifier la recherche</Button>
         <Button variant="secondary" href="/">
           Nouvelle annonce

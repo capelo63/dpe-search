@@ -54,10 +54,12 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
     <main className="mx-auto max-w-6xl px-6 py-10">
       <RecordRecentQuery queryId={query.id} />
 
-      <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">
-        {candidates.length} adresse{candidates.length !== 1 ? 's' : ''} possible
-        {candidates.length !== 1 ? 's' : ''}
-      </h1>
+      {candidates.length > 0 && (
+        <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">
+          {candidates.length} adresse{candidates.length !== 1 ? 's' : ''} possible
+          {candidates.length !== 1 ? 's' : ''}
+        </h1>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {query.consoEpMin != null && <Chip>{query.consoEpMin} kWh/m²/an</Chip>}
