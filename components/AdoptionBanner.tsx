@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { getRecentQueryIds } from '@/lib/recent-queries';
+import { Button } from '@/components/ui/Button';
 
 const DISMISSED_KEY = 'dpe-search:adoption-dismissed';
 
@@ -67,33 +68,29 @@ export function AdoptionBanner() {
   if (state.phase === 'hidden') return null;
 
   return (
-    <div className="mb-6 rounded-lg border border-border bg-accent/50 p-4 text-sm">
+    <div className="mb-8 rounded-card border border-border bg-card p-5">
       {state.phase === 'prompt' && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="text-sm text-ink">
             Nous avons trouvé {state.ids.length} recherche{state.ids.length !== 1 ? 's' : ''} précédente
             {state.ids.length !== 1 ? 's' : ''} dans votre historique local. Voulez-vous les rattacher à
             votre compte ?
           </p>
-          <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={() => adopt(state.ids)}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-            >
+          <div className="flex shrink-0 items-center gap-3">
+            <Button variant="secondary" type="button" onClick={() => adopt(state.ids)}>
               Rattacher
-            </button>
-            <button type="button" onClick={dismiss} className="text-muted-foreground hover:underline">
+            </Button>
+            <button type="button" onClick={dismiss} className="text-sm font-bold text-muted-foreground hover:underline">
               Ignorer
             </button>
           </div>
         </div>
       )}
 
-      {state.phase === 'adopting' && <p>Rattachement en cours…</p>}
+      {state.phase === 'adopting' && <p className="text-sm text-ink">Rattachement en cours…</p>}
 
       {state.phase === 'done' && (
-        <p>
+        <p className="text-sm text-ink">
           {state.adopted} recherche{state.adopted !== 1 ? 's' : ''} adoptée{state.adopted !== 1 ? 's' : ''}
           {state.skipped > 0 &&
             ` · ${state.skipped} ignorée${state.skipped !== 1 ? 's' : ''} (déjà rattachée(s) à un compte ou introuvable(s))`}
@@ -101,7 +98,7 @@ export function AdoptionBanner() {
         </p>
       )}
 
-      {state.phase === 'error' && <p className="text-destructive">Erreur lors du rattachement : {state.message}</p>}
+      {state.phase === 'error' && <p className="text-sm text-destructive">Erreur lors du rattachement : {state.message}</p>}
     </div>
   );
 }

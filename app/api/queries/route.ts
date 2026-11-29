@@ -168,5 +168,9 @@ export async function POST(request: Request) {
     }
   }
 
+  // TODO(quota) : brief refonte UI — "5 recherches gratuites par mois" sur /.
+  // Aucun quota n'est encore appliqué ici (pas d'objet de ce checkpoint UI).
+  // Quand il existera, une recherche qui ne retourne aucun candidat
+  // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
   return NextResponse.json({ queryId, candidateCount: ademeMatches.length }, { status: 201 });
 }

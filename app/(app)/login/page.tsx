@@ -3,6 +3,7 @@
 import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
+import { Button } from '@/components/ui/Button';
 
 // Magic link email uniquement (pas de mot de passe, pas d'OAuth en V1, cf.
 // docs/auth-setup.md) : moins de friction, moins de surface de risque, moins
@@ -47,44 +48,40 @@ function LoginForm() {
   }
 
   return (
-    <main className="mx-auto max-w-sm px-6 py-16">
-      <h1 className="text-2xl font-semibold">Connexion</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Recevez un lien de connexion par email, sans mot de passe.
-      </p>
+    <main className="mx-auto flex min-h-[70vh] max-w-sm items-center px-6 py-16">
+      <div className="w-full rounded-card border border-border bg-card p-8 shadow-hero">
+        <h1 className="text-2xl font-extrabold text-ink">Connexion</h1>
+        <p className="mt-2 text-sm text-muted-foreground">On t&apos;envoie un lien, pas de mot de passe.</p>
 
-      {status === 'sent' ? (
-        <p className="mt-8 rounded-lg border border-border bg-accent/50 p-4 text-sm">
-          Un lien de connexion a été envoyé à votre email. Vérifiez votre boîte de réception (et vos
-          spams).
-        </p>
-      ) : (
-        <form onSubmit={handleSubmit} className="mt-8 space-y-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium" htmlFor="email">
-              Email
-            </label>
-            <input
-              id="email"
-              className="input"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="vous@exemple.fr"
-            />
-          </div>
-          {status === 'error' && <p className="text-sm text-destructive">{errorMessage}</p>}
-          <button
-            type="submit"
-            disabled={status === 'sending'}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-          >
-            {status === 'sending' ? 'Envoi…' : 'Recevoir le lien de connexion'}
-          </button>
-        </form>
-      )}
+        {status === 'sent' ? (
+          <p className="mt-8 rounded-field bg-secondary p-4 text-sm text-ink">
+            Un lien de connexion a été envoyé à votre email. Vérifiez votre boîte de réception (et vos
+            spams).
+          </p>
+        ) : (
+          <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+            <div>
+              <label className="mb-1 block text-sm font-bold text-ink" htmlFor="email">
+                Email
+              </label>
+              <input
+                id="email"
+                className="input"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="vous@exemple.fr"
+              />
+            </div>
+            {status === 'error' && <p className="text-sm text-destructive">{errorMessage}</p>}
+            <Button type="submit" disabled={status === 'sending'} className="w-full">
+              {status === 'sending' ? 'Envoi…' : 'Recevoir mon lien de connexion'}
+            </Button>
+          </form>
+        )}
+      </div>
     </main>
   );
 }

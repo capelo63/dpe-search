@@ -1,0 +1,735 @@
+'use client';
+
+import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
+import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { addRecentQuery } from '@/lib/recent-queries';
+import { computeDpeLabels } from '@/lib/dpe-labels';
+import { readAndClearRechercheDraft } from '@/lib/recherche-draft';
+import { Button } from '@/components/ui/Button';
+import { ChoiceCard } from '@/components/ui/ChoiceCard';
+import { Chip } from '@/components/ui/Chip';
+import { ProgressBar } from '@/components/ui/ProgressBar';
+import { Highlight } from '@/components/ui/Highlight';
+
+// Ordre des questions du parcours (brief refonte UI) — "quartier" regroupe
+// code postal + "tout Marseille" (une seule question, deux façons d'y
+// répondre). "details" est toujours la dernière étape, jamais sautée (c'est
+// aussi l'écran de lancement de la recherche).
+type StepId = 'recap' | 'conso' | 'ges' | 'etage' | 'quartier' | 'details';
+const QUESTION_STEPS: StepId[] = ['conso', 'ges', 'etage', 'quartier'];
+
+type Answers = {
+  conso: string;
+  ges: string;
+  etage: string;
+  codePostal: string;
+  chercherToutMarseille: boolean;
+  surfaceApprox: string;
+  surfaceTolerancePct: string;
+  nbNiveauMax: string;
+  nbLotsMin: string;
+  nbLotsMax: string;
+  anneeConstructionMax: string;
+  listingUrl: string;
+  listingAgence: string;
+  listingPrix: string;
+  notes: string;
+};
+
+const EMPTY_ANSWERS: Answers = {
+  conso: '',
+  ges: '',
+  etage: '',
+  codePostal: '',
+  chercherToutMarseille: false,
+  surfaceApprox: '',
+  surfaceTolerancePct: '15',
+  nbNiveauMax: '',
+  nbLotsMin: '',
+  nbLotsMax: '',
+  anneeConstructionMax: '',
+  listingUrl: '',
+  listingAgence: '',
+  listingPrix: '',
+  notes: '',
+};
+
+function arrondissementLabel(cp: string): string {
+  const n = Number(cp) - 13000;
+  return `${n}${n === 1 ? 'er' : 'e'} arrondissement`;
+}
+
+/**
+ * Pré-remplissage "Modifier la recherche" (?queryId=xxx) : reconstruit l'état
+ * du parcours depuis une query existante. Soumettre crée une nouvelle query
+ * (jamais d'UPDATE), l'historique garde donc trace de chaque tentative — même
+ * principe que l'ancien formulaire une-page.
+ */
+function answersFromQuery(query: SearchQuery): Answers {
+  let surfaceApprox = '';
+  let surfaceTolerancePct = '15';
+  if (query.surfaceMin != null && query.surfaceMax != null) {
+    const approx = (query.surfaceMin + query.surfaceMax) / 2;
+    const tolerance = approx > 0 ? Math.round(((query.surfaceMax - approx) / approx) * 100) : 15;
+    surfaceApprox = String(Math.round(approx));
+    surfaceTolerancePct = String(tolerance);
+  }
+  return {
+    conso: query.consoEpMin != null ? String(query.consoEpMin) : '',
+    ges: query.emissionGesMin != null ? String(query.emissionGesMin) : '',
+    etage: query.etageMin != null ? String(query.etageMin) : '',
+    codePostal: query.chercherToutMarseille ? '' : query.codePostal,
+    chercherToutMarseille: query.chercherToutMarseille,
+    surfaceApprox,
+    surfaceTolerancePct,
+    nbNiveauMax: query.nbNiveauMax != null ? String(query.nbNiveauMax) : '',
+    nbLotsMin: query.nbLotsMin != null ? String(query.nbLotsMin) : '',
+    nbLotsMax: query.nbLotsMax != null ? String(query.nbLotsMax) : '',
+    anneeConstructionMax: query.anneeConstructionMax != null ? String(query.anneeConstructionMax) : '',
+    listingUrl: query.listingUrl ?? '',
+    listingAgence: query.listingAgence ?? '',
+    listingPrix: query.listingPrix != null ? String(query.listingPrix) : '',
+    notes: query.notes ?? '',
+  };
+}
+
+function isAnswered(step: StepId, answers: Answers): boolean {
+  switch (step) {
+    case 'conso':
+      return answers.conso.trim() !== '';
+    case 'ges':
+      return answers.ges.trim() !== '';
+    case 'etage':
+      return answers.etage.trim() !== '';
+    case 'quartier':
+      return answers.chercherToutMarseille || answers.codePostal !== '';
+    default:
+      return false;
+  }
+}
+
+/** Premier maillon de QUESTION_STEPS pas encore répondu après `from` (inclus). */
+function firstUnansweredFrom(from: number, answers: Answers): StepId {
+  for (let i = from; i < QUESTION_STEPS.length; i++) {
+    const step = QUESTION_STEPS[i];
+    if (!isAnswered(step, answers)) return step;
+  }
+  return 'details';
+}
+
+export default function RecherchePage() {
+  return (
+    <Suspense>
+      <RechercheWizard />
+    </Suspense>
+  );
+}
+
+function RechercheWizard() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryIdParam = searchParams.get('queryId');
+  const stepParam = searchParams.get('step') as StepId | null;
+
+  const [answers, setAnswers] = useState<Answers>(EMPTY_ANSWERS);
+  const [hasDraft, setHasDraft] = useState(false);
+  const [prefilling, setPrefilling] = useState(!!queryIdParam);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [initialized, setInitialized] = useState(false);
+
+  // Montage : soit pré-remplissage depuis ?queryId (modifier une recherche),
+  // soit depuis le brouillon collé sur / (lib/recherche-draft.ts), soit
+  // parcours neuf. Une seule fois — pas re-déclenché aux changements de step.
+  useEffect(() => {
+    if (queryIdParam) {
+      let cancelled = false;
+      fetch(`/api/queries/${queryIdParam}`)
+        .then(async (res) => {
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
+          return body as SearchQuery;
+        })
+        .then((query) => {
+          if (!cancelled) setAnswers(answersFromQuery(query));
+        })
+        .catch((err: Error) => {
+          if (!cancelled) setSubmitError(`Recherche introuvable : ${err.message}`);
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setPrefilling(false);
+            setInitialized(true);
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const draft = readAndClearRechercheDraft();
+    if (draft) {
+      setAnswers((prev) => ({
+        ...prev,
+        conso: draft.parsed.conso != null ? String(draft.parsed.conso) : '',
+        ges: draft.parsed.ges != null ? String(draft.parsed.ges) : '',
+        etage: draft.parsed.etage != null ? String(draft.parsed.etage) : '',
+        codePostal: draft.parsed.arrondissement ?? '',
+        surfaceApprox: draft.parsed.surface != null ? String(draft.parsed.surface) : '',
+        listingPrix: draft.parsed.prix != null ? String(draft.parsed.prix) : '',
+      }));
+      setHasDraft(draft.parsed.confidence > 0);
+    }
+    setInitialized(true);
+  }, [queryIdParam]);
+
+  // Étape courante : "recap" seulement en entrée directe (pas de ?step= dans
+  // l'URL) quand un brouillon a été trouvé ; sinon ce que dit l'URL, sinon la
+  // première question pas encore répondue. Le bouton retour du navigateur
+  // change juste `step` dans l'URL -> ce composant reste monté, son état
+  // (answers) ne bouge pas : la question précédente réapparaît pré-remplie.
+  const step: StepId = stepParam ?? (hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
+
+  function goTo(nextStep: StepId) {
+    router.push(`/recherche?step=${nextStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
+  }
+
+  function goNext(fromIndex: number) {
+    const next = firstUnansweredFrom(fromIndex + 1, answers);
+    goTo(next);
+  }
+
+  function goBack() {
+    router.back();
+  }
+
+  function set<K extends keyof Answers>(key: K, value: Answers[K]) {
+    setAnswers((prev) => ({ ...prev, [key]: value }));
+  }
+
+  // Calcul live des étiquettes DPE/GES (même logique que l'ancien formulaire,
+  // lib/dpe-labels.ts) : pas d'UI de surcharge manuelle dans le parcours
+  // grand public (simplification assumée, cf. description de la PR) — le
+  // calcul automatique est toujours appliqué silencieusement à la soumission.
+  const consoValue = cleanNoisyNumber(answers.conso);
+  const gesValue = answers.ges ? cleanNoisyNumber(answers.ges) : undefined;
+  const computedLabels =
+    typeof consoValue === 'number'
+      ? computeDpeLabels(consoValue, typeof gesValue === 'number' ? gesValue : undefined)
+      : null;
+
+  async function handleFinalSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitError(null);
+    setFieldErrors({});
+
+    const payload = {
+      consoEp: answers.conso,
+      emissionGes: answers.ges,
+      etage: answers.etage,
+      codePostal: answers.codePostal,
+      chercherToutMarseille: answers.chercherToutMarseille,
+      surfaceApprox: answers.surfaceApprox,
+      surfaceTolerancePct: answers.surfaceTolerancePct,
+      nbNiveauMax: answers.nbNiveauMax,
+      nbLotsMin: answers.nbLotsMin,
+      nbLotsMax: answers.nbLotsMax,
+      anneeConstructionMax: answers.anneeConstructionMax,
+      listingUrl: answers.listingUrl,
+      listingAgence: answers.listingAgence,
+      listingPrix: answers.listingPrix,
+      notes: answers.notes,
+      etiquetteDpe: computedLabels?.etiquetteDpe || undefined,
+      etiquetteGes: computedLabels?.etiquetteGes || undefined,
+    };
+
+    const parsed = newSearchQuerySchema.safeParse(payload);
+    if (!parsed.success) {
+      const errors: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0];
+        if (typeof key === 'string' && !(key in errors)) errors[key] = issue.message;
+      }
+      setFieldErrors(errors);
+      // Une erreur peut porter sur une question déjà passée (ex. étage requis
+      // car GES retiré depuis) : on retourne à la première étape concernée
+      // plutôt que d'afficher une erreur invisible sur l'écran détails.
+      const ERROR_KEY_TO_STEP: Record<string, StepId> = {
+        consoEp: 'conso',
+        emissionGes: 'ges',
+        etage: 'etage',
+        codePostal: 'quartier',
+      };
+      const erroredQuestion = Object.keys(errors)
+        .map((key) => ERROR_KEY_TO_STEP[key])
+        .find((s): s is StepId => s != null);
+      if (erroredQuestion) goTo(erroredQuestion);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/queries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsed.data),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
+      addRecentQuery(body.queryId);
+      router.push(`/shortlist/${body.queryId}`);
+    } catch (err) {
+      setSubmitError((err as Error).message);
+      setLoading(false);
+    }
+  }
+
+  const totalQuestions = QUESTION_STEPS.length;
+  const stepIndex = QUESTION_STEPS.indexOf(step as (typeof QUESTION_STEPS)[number]);
+
+  if (prefilling || !initialized) {
+    return (
+      <main className="mx-auto flex min-h-[60vh] max-w-[560px] items-center justify-center px-6 py-12">
+        <p className="text-sm text-muted-foreground">Chargement de la recherche…</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto max-w-[560px] px-6 pb-32 pt-6">
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          onClick={goBack}
+          aria-label="Retour"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-border text-ink transition-colors hover:bg-secondary"
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M12.5 16 6 10l6.5-6" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <p className="flex-1 text-center text-lg font-extrabold text-ink">
+          ouest<span className="text-primary">cebien</span>
+          <span className="text-primary">?</span>
+        </p>
+        <div className="w-11 shrink-0" aria-hidden="true" />
+      </div>
+
+      {step !== 'recap' && (
+        <div className="mt-6">
+          <ProgressBar step={Math.max(stepIndex, 0) + 1} total={totalQuestions} />
+        </div>
+      )}
+
+      <div className="mt-8">
+        {step === 'recap' && (
+          <RecapStep
+            answers={answers}
+            onContinue={() => goTo(firstUnansweredFrom(0, answers))}
+          />
+        )}
+
+        {step === 'conso' && (
+          <QuestionLayout
+            title={<>Quelle est la <Highlight>consommation</Highlight> du logement ?</>}
+            help="C'est le chiffre à côté de la lettre du diagnostic énergétique, en kWh/m²/an."
+          >
+            <input
+              className="input text-lg"
+              type="text"
+              inputMode="decimal"
+              placeholder="ex. 206"
+              value={answers.conso}
+              onChange={(e) => set('conso', e.target.value)}
+              autoFocus
+            />
+            {fieldErrors.consoEp && <p className="mt-2 text-sm text-destructive">{fieldErrors.consoEp}</p>}
+            <div className="mt-8">
+              <Button type="button" className="w-full" disabled={answers.conso.trim() === ''} onClick={() => goNext(0)}>
+                Continuer
+              </Button>
+            </div>
+          </QuestionLayout>
+        )}
+
+        {step === 'ges' && (
+          <QuestionLayout
+            title={<>Et les <Highlight>émissions de gaz à effet de serre</Highlight> ?</>}
+            help="En kg de CO₂ par m² et par an. Facultatif, mais ça affine beaucoup la recherche."
+          >
+            <input
+              className="input text-lg"
+              type="text"
+              inputMode="decimal"
+              placeholder="ex. 8"
+              value={answers.ges}
+              onChange={(e) => set('ges', e.target.value)}
+              autoFocus
+            />
+            {fieldErrors.emissionGes && <p className="mt-2 text-sm text-destructive">{fieldErrors.emissionGes}</p>}
+            <div className="mt-8 space-y-3">
+              <Button type="button" className="w-full" onClick={() => goNext(1)}>
+                Continuer
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  set('ges', '');
+                  goNext(1);
+                }}
+                className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+              >
+                Je ne sais pas, passer
+              </button>
+            </div>
+          </QuestionLayout>
+        )}
+
+        {step === 'etage' && (
+          <QuestionLayout
+            title={<>À quel <Highlight>étage</Highlight> est le logement ?</>}
+            help={
+              answers.ges.trim() !== ''
+                ? 'Facultatif. RDC = 0.'
+                : "Nécessaire sans émission de gaz à effet de serre, pour garder la recherche exploitable. RDC = 0."
+            }
+          >
+            <input
+              className="input text-lg"
+              type="text"
+              inputMode="numeric"
+              placeholder="ex. 3"
+              value={answers.etage}
+              onChange={(e) => set('etage', e.target.value)}
+              autoFocus
+            />
+            {fieldErrors.etage && <p className="mt-2 text-sm text-destructive">{fieldErrors.etage}</p>}
+            <div className="mt-8 space-y-3">
+              <Button
+                type="button"
+                className="w-full"
+                disabled={answers.ges.trim() === '' && answers.etage.trim() === ''}
+                onClick={() => goNext(2)}
+              >
+                Continuer
+              </Button>
+              {answers.ges.trim() !== '' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    set('etage', '');
+                    goNext(2);
+                  }}
+                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                >
+                  Je ne sais pas, passer
+                </button>
+              )}
+            </div>
+          </QuestionLayout>
+        )}
+
+        {step === 'quartier' && (
+          <QuestionLayout
+            title={<>Dans quel <Highlight>quartier</Highlight> cherches-tu ?</>}
+            help="Coche un ou plusieurs arrondissements, ou cherche dans tout Marseille d'un coup."
+          >
+            <div className="space-y-3">
+              <ChoiceCard
+                type="checkbox"
+                name="tout-marseille"
+                label="Tout Marseille (16 arrondissements)"
+                checked={answers.chercherToutMarseille}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setAnswers((prev) => ({
+                    ...prev,
+                    chercherToutMarseille: checked,
+                    codePostal: checked ? '' : prev.codePostal,
+                  }));
+                }}
+              />
+              <div className="grid grid-cols-2 gap-3">
+                {MARSEILLE_CODES_POSTAUX.map((cp) => (
+                  <ChoiceCard
+                    key={cp}
+                    type="checkbox"
+                    name={`cp-${cp}`}
+                    label={cp}
+                    description={arrondissementLabel(cp)}
+                    disabled={answers.chercherToutMarseille}
+                    checked={answers.codePostal === cp}
+                    onChange={(e) =>
+                      setAnswers((prev) => ({
+                        ...prev,
+                        codePostal: e.target.checked ? cp : '',
+                        chercherToutMarseille: false,
+                      }))
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+            {fieldErrors.codePostal && <p className="mt-2 text-sm text-destructive">{fieldErrors.codePostal}</p>}
+            <div className="mt-8">
+              <Button
+                type="button"
+                className="w-full"
+                disabled={!answers.chercherToutMarseille && answers.codePostal === ''}
+                onClick={() => goNext(3)}
+              >
+                Continuer
+              </Button>
+            </div>
+          </QuestionLayout>
+        )}
+
+        {step === 'details' && (
+          <DetailsStep
+            answers={answers}
+            set={set}
+            computedLabels={computedLabels}
+            fieldErrors={fieldErrors}
+            submitError={submitError}
+            loading={loading}
+            onSubmit={handleFinalSubmit}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
+
+function QuestionLayout({
+  title,
+  help,
+  children,
+}: {
+  title: React.ReactNode;
+  help?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">{title}</h1>
+      {help && <p className="mt-3 text-sm text-muted-foreground">{help}</p>}
+      <div className="mt-6">{children}</div>
+    </div>
+  );
+}
+
+function RecapStep({ answers, onContinue }: { answers: Answers; onContinue: () => void }) {
+  const pills: { label: string }[] = [];
+  if (answers.conso) pills.push({ label: `${answers.conso} kWh/m²/an` });
+  if (answers.ges) pills.push({ label: `${answers.ges} kg CO₂/m²/an` });
+  if (answers.etage) pills.push({ label: `Étage ${answers.etage}` });
+  if (answers.codePostal) pills.push({ label: arrondissementLabel(answers.codePostal) });
+
+  return (
+    <div>
+      <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
+        On a compris ça, <Highlight>c&apos;est bon</Highlight> ?
+      </h1>
+      <p className="mt-3 text-sm text-muted-foreground">
+        Vérifie ces valeurs avant de lancer la recherche. Tu pourras les corriger à l&apos;étape suivante
+        si besoin.
+      </p>
+      <div className="mt-6 flex flex-wrap gap-2">
+        {pills.length > 0 ? (
+          pills.map((p) => (
+            <Chip key={p.label} variant="neutral">
+              {p.label}
+            </Chip>
+          ))
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            On n&apos;a rien trouvé d&apos;exploitable dans le texte collé — pas de souci, les questions
+            suivantes s&apos;en chargent.
+          </p>
+        )}
+      </div>
+      <div className="mt-8">
+        <Button type="button" className="w-full" onClick={onContinue}>
+          Continuer
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function DetailsStep({
+  answers,
+  set,
+  computedLabels,
+  fieldErrors,
+  submitError,
+  loading,
+  onSubmit,
+}: {
+  answers: Answers;
+  set: <K extends keyof Answers>(key: K, value: Answers[K]) => void;
+  computedLabels: ReturnType<typeof computeDpeLabels> | null;
+  fieldErrors: Record<string, string>;
+  submitError: string | null;
+  loading: boolean;
+  onSubmit: (e: FormEvent) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <form onSubmit={onSubmit}>
+      <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
+        <Highlight>Dernière étape</Highlight> avant les résultats
+      </h1>
+      <p className="mt-3 text-sm text-muted-foreground">
+        Ajouter des détails sur l&apos;annonce est facultatif, mais ça aide à affiner le classement des
+        adresses trouvées.
+      </p>
+
+      <div className="mt-4 rounded-field bg-secondary px-4 py-3 text-sm text-ink">
+        {computedLabels ? (
+          <p>
+            Diagnostic estimé : <strong>{computedLabels.etiquetteDpe}</strong>
+            {computedLabels.etiquetteGes &&
+              ` (conso ${computedLabels.etiquetteConso} / GES ${computedLabels.etiquetteGes})`}
+          </p>
+        ) : (
+          <p className="text-muted-foreground">Diagnostic estimé indisponible (conso manquante).</p>
+        )}
+      </div>
+
+      <details className="mt-6 rounded-card border border-border bg-card p-5" open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm font-bold text-ink">Ajouter des détails sur l&apos;annonce</summary>
+
+        <div className="mt-5 space-y-5">
+          <div className="grid grid-cols-2 gap-4">
+            <DetailField label="Surface habitable (m²)" error={fieldErrors.surfaceApprox}>
+              <input
+                className="input"
+                type="text"
+                inputMode="decimal"
+                placeholder="ex. 86"
+                value={answers.surfaceApprox}
+                onChange={(e) => set('surfaceApprox', e.target.value)}
+              />
+            </DetailField>
+            <DetailField label="Tolérance (%)" error={fieldErrors.surfaceTolerancePct}>
+              <input
+                className="input"
+                type="text"
+                inputMode="decimal"
+                value={answers.surfaceTolerancePct}
+                onChange={(e) => set('surfaceTolerancePct', e.target.value)}
+              />
+            </DetailField>
+          </div>
+
+          <DetailField label="Nb niveaux max de l'immeuble" error={fieldErrors.nbNiveauMax}>
+            <input
+              className="input"
+              type="text"
+              inputMode="numeric"
+              placeholder="ex. 3"
+              value={answers.nbNiveauMax}
+              onChange={(e) => set('nbNiveauMax', e.target.value)}
+            />
+          </DetailField>
+
+          <div className="grid grid-cols-2 gap-4">
+            <DetailField label="Nb de logements min" error={fieldErrors.nbLotsMin}>
+              <input
+                className="input"
+                type="text"
+                inputMode="numeric"
+                placeholder="ex. 10"
+                value={answers.nbLotsMin}
+                onChange={(e) => set('nbLotsMin', e.target.value)}
+              />
+            </DetailField>
+            <DetailField label="Nb de logements max" error={fieldErrors.nbLotsMax}>
+              <input
+                className="input"
+                type="text"
+                inputMode="numeric"
+                placeholder="ex. 15"
+                value={answers.nbLotsMax}
+                onChange={(e) => set('nbLotsMax', e.target.value)}
+              />
+            </DetailField>
+          </div>
+
+          <DetailField label="Construit avant (année)" error={fieldErrors.anneeConstructionMax}>
+            <input
+              className="input"
+              type="text"
+              inputMode="numeric"
+              placeholder="ex. 1930"
+              value={answers.anneeConstructionMax}
+              onChange={(e) => set('anneeConstructionMax', e.target.value)}
+            />
+          </DetailField>
+
+          <DetailField label="Lien de l'annonce" error={fieldErrors.listingUrl}>
+            <input
+              className="input"
+              type="text"
+              placeholder="https://..."
+              value={answers.listingUrl}
+              onChange={(e) => set('listingUrl', e.target.value)}
+            />
+          </DetailField>
+
+          <div className="grid grid-cols-2 gap-4">
+            <DetailField label="Agence" error={fieldErrors.listingAgence}>
+              <input
+                className="input"
+                type="text"
+                value={answers.listingAgence}
+                onChange={(e) => set('listingAgence', e.target.value)}
+              />
+            </DetailField>
+            <DetailField label="Prix affiché (€)" error={fieldErrors.listingPrix}>
+              <input
+                className="input"
+                type="text"
+                inputMode="numeric"
+                value={answers.listingPrix}
+                onChange={(e) => set('listingPrix', e.target.value)}
+              />
+            </DetailField>
+          </div>
+
+          <DetailField label="Notes" error={fieldErrors.notes}>
+            <textarea
+              className="input"
+              rows={3}
+              value={answers.notes}
+              onChange={(e) => set('notes', e.target.value)}
+            />
+          </DetailField>
+        </div>
+      </details>
+
+      {submitError && <p className="mt-6 text-sm text-destructive">{submitError}</p>}
+
+      <div className="mt-8">
+        <Button type="submit" className="w-full" disabled={loading}>
+          {loading ? 'Recherche en cours…' : 'Voir les résultats'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function DetailField({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+  return (
+    <label className="block text-sm">
+      <span className="mb-1 block font-medium text-ink-secondary">{label}</span>
+      {children}
+      {error && <span className="mt-1 block text-xs text-destructive">{error}</span>}
+    </label>
+  );
+}

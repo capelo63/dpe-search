@@ -4,6 +4,9 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getRecentQueryIds, removeRecentQueries, clearRecentQueries } from '@/lib/recent-queries';
 import type { CandidateStatus, SearchQuery } from '@/types/dpe';
+import { Button } from '@/components/ui/Button';
+import { Chip } from '@/components/ui/Chip';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 type HistoryEntry = {
   query: SearchQuery;
@@ -92,7 +95,7 @@ export default function HistoriquePage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `dpe-search-historique-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `ouestcebien-historique-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -100,13 +103,8 @@ export default function HistoriquePage() {
   return (
     <main className="mx-auto max-w-4xl px-6 py-12">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Historique</h1>
-        <Link
-          href="/"
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-        >
-          Nouvelle recherche
-        </Link>
+        <h1 className="text-2xl font-extrabold text-ink">Mes recherches</h1>
+        <Button href="/recherche">Nouvelle recherche</Button>
       </div>
 
       <div className="mt-8">
@@ -119,21 +117,16 @@ export default function HistoriquePage() {
         )}
 
         {state === 'empty' && (
-          <div className="rounded-lg border border-dashed border-border p-8 text-center">
-            <p className="text-sm text-muted-foreground">
-              Aucune recherche récente. Lance ta première recherche.
-            </p>
-            <Link
-              href="/"
-              className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-            >
-              Nouvelle recherche
-            </Link>
-          </div>
+          <EmptyState
+            title="Aucune recherche pour l'instant"
+            description="Lance ta première recherche pour la retrouver ici."
+          >
+            <Button href="/recherche">Nouvelle recherche</Button>
+          </EmptyState>
         )}
 
         {state === 'loaded' && (
-          <ul className="divide-y divide-border">
+          <ul className="space-y-3">
             {entries.map((entry) => (
               <HistoryRow key={entry.query.id} entry={entry} />
             ))}
@@ -142,7 +135,7 @@ export default function HistoriquePage() {
       </div>
 
       {state === 'loaded' && (
-        <div className="mt-10 flex gap-4 text-sm text-muted-foreground">
+        <div className="mt-10 flex gap-4 text-sm font-bold text-muted-foreground">
           <button type="button" onClick={handleClearHistory} className="hover:underline">
             Vider l&apos;historique local
           </button>
@@ -176,22 +169,24 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
     <li>
       <Link
         href={`/shortlist/${query.id}`}
-        className="flex flex-col gap-1 py-4 transition-colors hover:bg-accent"
+        className="block rounded-card border border-border bg-card p-5 transition-colors hover:border-primary"
       >
         <div className="flex items-center justify-between gap-4">
-          <span className="font-medium">{cpLabel}</span>
+          <span className="font-extrabold text-ink">{cpLabel}</span>
           <span className="shrink-0 text-xs text-muted-foreground" title={absoluteDate}>
             {formatRelativeDate(query.createdAt)}
           </span>
         </div>
-        <div className="text-sm text-muted-foreground">{signature}</div>
-        <div className="text-sm">
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Chip variant="outline">{signature}</Chip>
+        </div>
+        <div className="mt-2 text-sm text-ink-secondary">
           {candidateCount} candidat{candidateCount !== 1 ? 's' : ''}
           {statusParts.length > 0 && (
             <span className="text-muted-foreground"> · {statusParts.join(' · ')}</span>
           )}
         </div>
-        {listingRef && <div className="truncate text-xs text-muted-foreground">{listingRef}</div>}
+        {listingRef && <div className="mt-1 truncate text-xs text-muted-foreground">{listingRef}</div>}
       </Link>
     </li>
   );
