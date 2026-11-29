@@ -19,6 +19,7 @@ export default function LoginPage() {
 function LoginForm() {
   const searchParams = useSearchParams();
   const next = searchParams.get('next') ?? '/';
+  const message = searchParams.get('message');
 
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
@@ -52,6 +53,9 @@ function LoginForm() {
       <div className="w-full rounded-card border border-border bg-card p-8 shadow-hero">
         <h1 className="text-2xl font-extrabold text-ink">Connexion</h1>
         <p className="mt-2 text-sm text-muted-foreground">On t&apos;envoie un lien, pas de mot de passe.</p>
+        {message && (
+          <p className="mt-4 rounded-field bg-secondary p-3 text-sm font-bold text-ink">{message}</p>
+        )}
 
         {status === 'sent' ? (
           <p className="mt-8 rounded-field bg-secondary p-4 text-sm text-ink">
