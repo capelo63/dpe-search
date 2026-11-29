@@ -30,8 +30,9 @@ export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
     writeRechercheDraft({ raw: text, parsed });
 
     if (!isAuthenticated) {
-      const message = encodeURIComponent('Connecte-toi pour lancer ta recherche');
-      router.push(`/login?next=${encodeURIComponent('/recherche')}&message=${message}`);
+      // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un
+      // texte libre (cf. lib/login-messages.ts pour le pourquoi).
+      router.push(`/login?next=${encodeURIComponent('/recherche')}&message=connexion-requise`);
       return;
     }
 

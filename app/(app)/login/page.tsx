@@ -3,6 +3,8 @@
 import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
+import { sanitizeNextPath } from '@/lib/safe-redirect';
+import { resolveLoginMessage } from '@/lib/login-messages';
 import { Button } from '@/components/ui/Button';
 
 // Magic link email uniquement (pas de mot de passe, pas d'OAuth en V1, cf.
@@ -18,8 +20,8 @@ export default function LoginPage() {
 
 function LoginForm() {
   const searchParams = useSearchParams();
-  const next = searchParams.get('next') ?? '/';
-  const message = searchParams.get('message');
+  const next = sanitizeNextPath(searchParams.get('next'));
+  const message = resolveLoginMessage(searchParams.get('message'));
 
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
@@ -54,7 +56,9 @@ function LoginForm() {
         <h1 className="text-2xl font-extrabold text-ink">Connexion</h1>
         <p className="mt-2 text-sm text-muted-foreground">On t&apos;envoie un lien, pas de mot de passe.</p>
         {message && (
-          <p className="mt-4 rounded-field bg-secondary p-3 text-sm font-bold text-ink">{message}</p>
+          <p data-testid="login-message" className="mt-4 rounded-field bg-secondary p-3 text-sm font-bold text-ink">
+            {message}
+          </p>
         )}
 
         {status === 'sent' ? (

@@ -36,7 +36,8 @@ test('visiteur déconnecté : "Trouver l\'adresse" sauvegarde le brouillon et re
   const url = new URL(page.url());
   expect(url.pathname).toBe('/login');
   expect(url.searchParams.get('next')).toBe('/recherche');
-  expect(url.searchParams.get('message')).toBe('Connecte-toi pour lancer ta recherche');
+  // Clé connue (lib/login-messages.ts), jamais le texte brut dans l'URL.
+  expect(url.searchParams.get('message')).toBe('connexion-requise');
   await expect(page.locator('body')).toContainText('Connecte-toi pour lancer ta recherche');
 
   // Le brouillon doit être présent en sessionStorage pour que /recherche le
@@ -54,4 +55,38 @@ test('pages légales/info accessibles sans session', async ({ page }) => {
     expect(response?.status(), `${path} ne doit pas rediriger/404`).toBe(200);
     expect(new URL(page.url()).pathname).toBe(path);
   }
+});
+
+// Sécurité : /login?next=… ne doit jamais pouvoir rediriger hors du site
+// (cf. lib/safe-redirect.ts). On intercepte l'appel réel à l'API Supabase
+// (POST .../auth/v1/otp?redirect_to=…) pour vérifier ce que l'app lui
+// envoie réellement, sans dépendre d'un backend Supabase fonctionnel.
+for (const maliciousNext of ['//evil.com', 'https://evil.com']) {
+  test(`/login?next=${maliciousNext} : retombe sur /recherche, jamais de redirection externe`, async ({
+    page,
+  }) => {
+    let capturedRedirectTo: string | null = null;
+    await page.route('**/auth/v1/otp**', async (route) => {
+      capturedRedirectTo = new URL(route.request().url()).searchParams.get('redirect_to');
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto(`/login?next=${encodeURIComponent(maliciousNext)}`);
+    await page.locator('#email').fill('visiteur@example.com');
+    await page.locator('button[type="submit"]').click();
+    await expect(page.locator('body')).toContainText('Un lien de connexion a été envoyé');
+
+    expect(capturedRedirectTo).not.toBeNull();
+    const redirectUrl = new URL(capturedRedirectTo!);
+    expect(redirectUrl.pathname).toBe('/auth/callback');
+    expect(redirectUrl.searchParams.get('next')).toBe('/recherche');
+  });
+}
+
+test('/login?message=clé-inconnue : n\'affiche aucun texte arbitraire', async ({ page }) => {
+  await page.goto('/login?message=ceci-nexiste-pas-dans-lib-login-messages');
+  await expect(page.locator('body')).not.toContainText('ceci-nexiste-pas-dans-lib-login-messages');
+  // La bulle de message ne doit tout simplement pas exister quand la clé est
+  // inconnue (pas de texte vide ou de bulle "fantôme" non plus).
+  await expect(page.locator('[data-testid="login-message"]')).toHaveCount(0);
 });

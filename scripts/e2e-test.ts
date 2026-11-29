@@ -30,6 +30,8 @@ import { computeDpeLabels } from '../lib/dpe-labels.ts';
 import { scoreCandidate } from '../lib/scoring.ts';
 import { toTitleCase } from '../lib/format-address.ts';
 import { parseAnnonce } from '../lib/parse-annonce.ts';
+import { sanitizeNextPath } from '../lib/safe-redirect.ts';
+import { resolveLoginMessage } from '../lib/login-messages.ts';
 import type { Candidate, SearchQuery } from '../types/dpe.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -180,6 +182,46 @@ function runAddressFormattingTest(): 'ok' | 'fail' {
   );
 
   console.log(ok ? '[Phase 0] ✅  toTitleCase() gère particules, apostrophes et mots composés.' : '[Phase 0] ⚠️  régression détectée.');
+  return ok ? 'ok' : 'fail';
+}
+
+function runSafeRedirectTest(): 'ok' | 'fail' {
+  let ok = true;
+
+  function check(label: string, actual: unknown, expected: unknown) {
+    const pass = actual === expected;
+    console.log(`  ${pass ? '✓' : '✗'} ${label} : "${actual}" (attendu "${expected}")`);
+    if (!pass) ok = false;
+  }
+
+  // sanitizeNextPath : jamais de redirection hors du site (/login?next=…,
+  // /auth/callback?next=…).
+  check('chemin interne valide', sanitizeNextPath('/historique'), '/historique');
+  check('chemin interne avec query string', sanitizeNextPath('/shortlist/abc?x=1'), '/shortlist/abc?x=1');
+  check('absent -> repli /recherche', sanitizeNextPath(null), '/recherche');
+  check('chaîne vide -> repli /recherche', sanitizeNextPath(''), '/recherche');
+  check('URL protocole-relative "//evil.com" -> repli', sanitizeNextPath('//evil.com'), '/recherche');
+  check('URL absolue "https://evil.com" -> repli', sanitizeNextPath('https://evil.com'), '/recherche');
+  check('URL absolue "http://evil.com" -> repli', sanitizeNextPath('http://evil.com'), '/recherche');
+  check('pas de "/" en tête -> repli', sanitizeNextPath('evil.com'), '/recherche');
+  check('antislash en tête ("/\\evil.com") -> repli', sanitizeNextPath('/\\evil.com'), '/recherche');
+  check('antislash ailleurs dans le chemin -> repli', sanitizeNextPath('/a\\b'), '/recherche');
+
+  // resolveLoginMessage : jamais le texte brut d'un paramètre d'URL — une clé
+  // connue uniquement, qui renvoie une phrase fixe.
+  check(
+    'clé connue -> phrase fixe',
+    resolveLoginMessage('connexion-requise'),
+    'Connecte-toi pour lancer ta recherche'
+  );
+  check('clé inconnue -> null (rien affiché)', resolveLoginMessage('texte-arbitraire-attaquant'), null);
+  check('absent -> null', resolveLoginMessage(null), null);
+
+  console.log(
+    ok
+      ? '[Phase 0] ✅  sanitizeNextPath()/resolveLoginMessage() bloquent toute redirection/texte externe.'
+      : '[Phase 0] ⚠️  régression détectée.'
+  );
   return ok ? 'ok' : 'fail';
 }
 
@@ -656,9 +698,16 @@ async function main() {
   const phase0Surface = runAdemeSurfaceSanityTest();
   console.log('');
   const phase0ParseAnnonce = runParseAnnonceTest();
-  const phase0 = [phase0Bdnb, phase0Labels, phase0Address, phase0Surface, phase0ParseAnnonce].every(
-    (r) => r === 'ok'
-  )
+  console.log('');
+  const phase0SafeRedirect = runSafeRedirectTest();
+  const phase0 = [
+    phase0Bdnb,
+    phase0Labels,
+    phase0Address,
+    phase0Surface,
+    phase0ParseAnnonce,
+    phase0SafeRedirect,
+  ].every((r) => r === 'ok')
     ? 'ok'
     : 'fail';
   console.log('');
