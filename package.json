@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "e2e-test": "tsx scripts/e2e-test.ts"
+    "e2e-test": "tsx scripts/e2e-test.ts",
+    "test:playwright": "playwright test --trace off"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.6",
@@ -24,6 +25,7 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/node": "^22.10.5",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",

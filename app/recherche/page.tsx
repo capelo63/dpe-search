@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
@@ -198,6 +198,21 @@ function RechercheWizard() {
   // (answers) ne bouge pas : la question précédente réapparaît pré-remplie.
   const step: StepId = stepParam ?? (hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
 
+  // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
+  // `?step=` est absent, `step` ci-dessus est recalculé à chaque rendu à
+  // partir de `answers` : sans ce verrou, taper un seul chiffre dans un
+  // champ suffit à rendre la question "répondue" et à faire sauter l'écran
+  // suivant avant la fin de la saisie (bug constaté en prod). Une fois
+  // l'URL posée, seuls goTo/goNext (bouton "Continuer", touche Entrée) ou
+  // le bouton retour du navigateur changent d'étape.
+  const initialStepPinned = useRef(false);
+  useEffect(() => {
+    if (stepParam || !initialized || initialStepPinned.current) return;
+    initialStepPinned.current = true;
+    const initialStep = hasDraft ? 'recap' : firstUnansweredFrom(0, answers);
+    router.replace(`/recherche?step=${initialStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
+  }, [stepParam, initialized, hasDraft, answers, queryIdParam, router]);
+
   function goTo(nextStep: StepId) {
     router.push(`/recherche?step=${nextStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
   }
@@ -341,21 +356,28 @@ function RechercheWizard() {
             title={<>Quelle est la <Highlight>consommation</Highlight> du logement ?</>}
             help="C'est le chiffre à côté de la lettre du diagnostic énergétique, en kWh/m²/an."
           >
-            <input
-              className="input text-lg"
-              type="text"
-              inputMode="decimal"
-              placeholder="ex. 206"
-              value={answers.conso}
-              onChange={(e) => set('conso', e.target.value)}
-              autoFocus
-            />
-            {fieldErrors.consoEp && <p className="mt-2 text-sm text-destructive">{fieldErrors.consoEp}</p>}
-            <div className="mt-8">
-              <Button type="button" className="w-full" disabled={answers.conso.trim() === ''} onClick={() => goNext(0)}>
-                Continuer
-              </Button>
-            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (answers.conso.trim() !== '') goNext(0);
+              }}
+            >
+              <input
+                className="input text-lg"
+                type="text"
+                inputMode="decimal"
+                placeholder="ex. 206"
+                value={answers.conso}
+                onChange={(e) => set('conso', e.target.value)}
+                autoFocus
+              />
+              {fieldErrors.consoEp && <p className="mt-2 text-sm text-destructive">{fieldErrors.consoEp}</p>}
+              <div className="mt-8">
+                <Button type="submit" className="w-full" disabled={answers.conso.trim() === ''}>
+                  Continuer
+                </Button>
+              </div>
+            </form>
           </QuestionLayout>
         )}
 
@@ -364,31 +386,38 @@ function RechercheWizard() {
             title={<>Et les <Highlight>émissions de gaz à effet de serre</Highlight> ?</>}
             help="En kg de CO₂ par m² et par an. Facultatif, mais ça affine beaucoup la recherche."
           >
-            <input
-              className="input text-lg"
-              type="text"
-              inputMode="decimal"
-              placeholder="ex. 8"
-              value={answers.ges}
-              onChange={(e) => set('ges', e.target.value)}
-              autoFocus
-            />
-            {fieldErrors.emissionGes && <p className="mt-2 text-sm text-destructive">{fieldErrors.emissionGes}</p>}
-            <div className="mt-8 space-y-3">
-              <Button type="button" className="w-full" onClick={() => goNext(1)}>
-                Continuer
-              </Button>
-              <button
-                type="button"
-                onClick={() => {
-                  set('ges', '');
-                  goNext(1);
-                }}
-                className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
-              >
-                Je ne sais pas, passer
-              </button>
-            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                goNext(1);
+              }}
+            >
+              <input
+                className="input text-lg"
+                type="text"
+                inputMode="decimal"
+                placeholder="ex. 8"
+                value={answers.ges}
+                onChange={(e) => set('ges', e.target.value)}
+                autoFocus
+              />
+              {fieldErrors.emissionGes && <p className="mt-2 text-sm text-destructive">{fieldErrors.emissionGes}</p>}
+              <div className="mt-8 space-y-3">
+                <Button type="submit" className="w-full">
+                  Continuer
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    set('ges', '');
+                    goNext(1);
+                  }}
+                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                >
+                  Je ne sais pas, passer
+                </button>
+              </div>
+            </form>
           </QuestionLayout>
         )}
 
@@ -401,38 +430,44 @@ function RechercheWizard() {
                 : "Nécessaire sans émission de gaz à effet de serre, pour garder la recherche exploitable. RDC = 0."
             }
           >
-            <input
-              className="input text-lg"
-              type="text"
-              inputMode="numeric"
-              placeholder="ex. 3"
-              value={answers.etage}
-              onChange={(e) => set('etage', e.target.value)}
-              autoFocus
-            />
-            {fieldErrors.etage && <p className="mt-2 text-sm text-destructive">{fieldErrors.etage}</p>}
-            <div className="mt-8 space-y-3">
-              <Button
-                type="button"
-                className="w-full"
-                disabled={answers.ges.trim() === '' && answers.etage.trim() === ''}
-                onClick={() => goNext(2)}
-              >
-                Continuer
-              </Button>
-              {answers.ges.trim() !== '' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    set('etage', '');
-                    goNext(2);
-                  }}
-                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!(answers.ges.trim() === '' && answers.etage.trim() === '')) goNext(2);
+              }}
+            >
+              <input
+                className="input text-lg"
+                type="text"
+                inputMode="numeric"
+                placeholder="ex. 3"
+                value={answers.etage}
+                onChange={(e) => set('etage', e.target.value)}
+                autoFocus
+              />
+              {fieldErrors.etage && <p className="mt-2 text-sm text-destructive">{fieldErrors.etage}</p>}
+              <div className="mt-8 space-y-3">
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={answers.ges.trim() === '' && answers.etage.trim() === ''}
                 >
-                  Je ne sais pas, passer
-                </button>
-              )}
-            </div>
+                  Continuer
+                </Button>
+                {answers.ges.trim() !== '' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      set('etage', '');
+                      goNext(2);
+                    }}
+                    className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                  >
+                    Je ne sais pas, passer
+                  </button>
+                )}
+              </div>
+            </form>
           </QuestionLayout>
         )}
 
