@@ -29,6 +29,7 @@ import { enrichBuildings, normalizeBdnbLine, type BdnbEnrichment, type RawBdnbLi
 import { computeDpeLabels } from '../lib/dpe-labels.ts';
 import { scoreCandidate } from '../lib/scoring.ts';
 import { toTitleCase } from '../lib/format-address.ts';
+import { parseAnnonce } from '../lib/parse-annonce.ts';
 import type { Candidate, SearchQuery } from '../types/dpe.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -225,6 +226,114 @@ function runAdemeSurfaceSanityTest(): 'ok' | 'fail' {
   return ok ? 'ok' : 'fail';
 }
 
+/**
+ * lib/parse-annonce.ts::parseAnnonce() — pré-remplissage du parcours
+ * /recherche depuis le texte collé d'une annonce (refonte UI Ouestcebien).
+ * Onze formulations réalistes, dont le cas de référence 25 Boulevard
+ * Boisson et le piège explicitement demandé : "immeuble de 5 étages" ne
+ * doit jamais être pris pour l'étage du logement.
+ */
+function runParseAnnonceTest(): 'ok' | 'fail' {
+  let ok = true;
+
+  function check(label: string, actual: unknown, expected: unknown) {
+    const pass = actual === expected;
+    console.log(`  ${pass ? '✓' : '✗'} ${label} : ${JSON.stringify(actual)} (attendu ${JSON.stringify(expected)})`);
+    if (!pass) ok = false;
+  }
+
+  // Cas de référence (25 Boulevard Boisson, 13004 Marseille) : toutes les
+  // valeurs présentes et bien formées.
+  const boisson = parseAnnonce(
+    'À vendre, 25 Boulevard Boisson, Marseille 4e. Appartement traversant au 2e étage ' +
+      "d'un bel immeuble ancien. DPE : conso 206 kWh/m²/an, émissions 8 kg CO2/m²/an. " +
+      'Surface 86 m². Prix : 185 000 €.'
+  );
+  check('Boulevard Boisson : conso', boisson.conso, 206);
+  check('Boulevard Boisson : ges', boisson.ges, 8);
+  check('Boulevard Boisson : étage', boisson.etage, 2);
+  check('Boulevard Boisson : arrondissement', boisson.arrondissement, '13004');
+  check('Boulevard Boisson : surface', boisson.surface, 86);
+  check('Boulevard Boisson : prix', boisson.prix, 185000);
+
+  // Piège explicitement demandé : le nombre d'étages de l'IMMEUBLE ne doit
+  // jamais être confondu avec l'étage du LOGEMENT.
+  const piege = parseAnnonce(
+    "Bel appartement dans un immeuble de 5 étages, le logement est au 2e étage. " +
+      '296 kWh/m²/an, GES : 54. Marseille 8e.'
+  );
+  check("piège immeuble 5 étages : n'affecte pas l'étage (reste 2)", piege.etage, 2);
+  check('piège immeuble : conso', piege.conso, 296);
+  check('piège immeuble : ges', piege.ges, 54);
+  check('piège immeuble : arrondissement', piege.arrondissement, '13008');
+
+  // RDC
+  const rdc = parseAnnonce('Studio en RDC, 13001. 180kWh/m²/an ep.');
+  check('RDC : étage = 0', rdc.etage, 0);
+  check('RDC : conso', rdc.conso, 180);
+  check('RDC : arrondissement', rdc.arrondissement, '13001');
+
+  // "rez-de-chaussée" toutes lettres, pas de GES mentionné
+  const rezDeChaussee = parseAnnonce('Rez-de-chaussée avec jardin, 13006. DPE : 150.');
+  check('rez-de-chaussée : étage = 0', rezDeChaussee.etage, 0);
+  check('rez-de-chaussée : conso (repli "DPE :")', rezDeChaussee.conso, 150);
+  check('rez-de-chaussée : ges absent', rezDeChaussee.ges, undefined);
+  check('rez-de-chaussée : arrondissement', rezDeChaussee.arrondissement, '13006');
+
+  // Étage en toutes lettres
+  const motOrdinal = parseAnnonce(
+    'Au deuxième étage d\'une résidence calme, 13009. 210 kWh/m²/an, 45 kg CO₂/m²/an.'
+  );
+  check('mot ordinal "deuxième étage" : étage', motOrdinal.etage, 2);
+  check('mot ordinal : conso', motOrdinal.conso, 210);
+  check('mot ordinal : ges (CO₂ avec exposant)', motOrdinal.ges, 45);
+  check('mot ordinal : arrondissement', motOrdinal.arrondissement, '13009');
+
+  // "2nd étage" + arrondissement via "13e arrondissement" (sans "Marseille"),
+  // aucune conso mentionnée.
+  const secondEtage = parseAnnonce('2nd étage, vue dégagée. 13e arrondissement.');
+  check('"2nd étage"', secondEtage.etage, 2);
+  check('"13e arrondissement" (sans "Marseille")', secondEtage.arrondissement, '13013');
+  check('aucune conso mentionnée -> absente', secondEtage.conso, undefined);
+
+  // Rien d'exploitable : aucune valeur ne doit être devinée.
+  const rien = parseAnnonce('Charmant bien à rafraîchir, proche commerces et écoles.');
+  check('rien d\'exploitable : conso absente', rien.conso, undefined);
+  check('rien d\'exploitable : ges absent', rien.ges, undefined);
+  check('rien d\'exploitable : étage absent', rien.etage, undefined);
+  check('rien d\'exploitable : arrondissement absent', rien.arrondissement, undefined);
+  check('rien d\'exploitable : confidence = 0', rien.confidence, 0);
+
+  // Formulations collées sans espace ("3eme" sans accent) + code postal direct
+  const colle = parseAnnonce('268kWhEP 13012. 3eme etage.');
+  check('"kWhEP" collé sans espace', colle.conso, 268);
+  check('code postal direct (sans "Marseille")', colle.arrondissement, '13012');
+  check('"3eme" sans accent', colle.etage, 3);
+
+  // Repli "DPE :"/"GES :" + "1er arrondissement"
+  const repli = parseAnnonce('Bel appartement bourgeois. DPE : 296. GES : 54. Marseille 1er arrondissement.');
+  check('repli "DPE :"', repli.conso, 296);
+  check('repli "GES :"', repli.ges, 54);
+  check('"1er arrondissement"', repli.arrondissement, '13001');
+  check('étage non mentionné -> absent (pas deviné)', repli.etage, undefined);
+
+  // Surface/prix informatifs, pas de DPE communiqué (donc pas de faux positif
+  // sur le simple mot "DPE" sans nombre).
+  const infoSeule = parseAnnonce('74 m2, 320 000€, sans DPE communiqué.');
+  check('surface seule', infoSeule.surface, 74);
+  check('prix avec espaces comme séparateurs de milliers', infoSeule.prix, 320000);
+  check('"DPE" sans nombre -> pas de faux positif', infoSeule.conso, undefined);
+
+  // Valeurs décimales (virgule française)
+  const decimales = parseAnnonce('205,5 kWh/m²/an ; 7,5 kg CO2/m²/an. 13010.');
+  check('conso décimale (virgule)', decimales.conso, 205.5);
+  check('ges décimale (virgule)', decimales.ges, 7.5);
+  check('arrondissement (code postal seul)', decimales.arrondissement, '13010');
+
+  console.log(ok ? '[Phase 0] ✅  parseAnnonce() extrait sans jamais deviner, piège étage immeuble/logement géré.' : '[Phase 0] ⚠️  régression détectée.');
+  return ok ? 'ok' : 'fail';
+}
+
 // --- Fingerprint annonce (saisi manuellement par l'utilisateur) — V1.1 : plus
 // d'étiquettes en entrée, elles sont calculées (lib/dpe-labels.ts). Repris par
 // les deux scénarios Phase 1 et par le flow API complet en Phase 2. ---
@@ -282,7 +391,9 @@ function buildSearchQueryStub(overrides: Partial<SearchQuery>): SearchQuery {
   return {
     id: 'test',
     createdAt: new Date().toISOString(),
+    userId: null,
     codePostal: FINGERPRINT.codePostal,
+    codesPostaux: [FINGERPRINT.codePostal],
     etiquetteDpe: 'D',
     etiquetteGes: null,
     consoEpMin: FINGERPRINT.consoEp,
@@ -325,7 +436,7 @@ async function runScenario(
 
   async function search(chercherToutMarseille: boolean): Promise<AdemeMatch[]> {
     return searchDpe({
-      codePostal: FINGERPRINT.codePostal,
+      codesPostaux: [FINGERPRINT.codePostal],
       consoEp: searchParams.consoEp,
       emissionGes: searchParams.emissionGes,
       chercherToutMarseille,
@@ -459,7 +570,7 @@ async function runApiFlowTest(): Promise<'ok' | 'fail' | 'skipped'> {
         // lib/dpe-labels.ts). Scénario "avec émission" -> pas besoin d'étage.
         consoEp: FINGERPRINT.consoEp,
         emissionGes: FINGERPRINT.emissionGes,
-        codePostal: FINGERPRINT.codePostal,
+        codesPostaux: [FINGERPRINT.codePostal],
         chercherToutMarseille: true,
         surfaceApprox: CONTRAINTES.surfaceApprox,
         surfaceTolerancePct: CONTRAINTES.surfaceTolerance * 100,
@@ -543,7 +654,13 @@ async function main() {
   const phase0Address = runAddressFormattingTest();
   console.log('');
   const phase0Surface = runAdemeSurfaceSanityTest();
-  const phase0 = [phase0Bdnb, phase0Labels, phase0Address, phase0Surface].every((r) => r === 'ok') ? 'ok' : 'fail';
+  console.log('');
+  const phase0ParseAnnonce = runParseAnnonceTest();
+  const phase0 = [phase0Bdnb, phase0Labels, phase0Address, phase0Surface, phase0ParseAnnonce].every(
+    (r) => r === 'ok'
+  )
+    ? 'ok'
+    : 'fail';
   console.log('');
   const phase1 = await runLibPipelineTest();
   console.log('');

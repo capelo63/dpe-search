@@ -4,23 +4,26 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 4%;
+    /* Palette Ouestcebien (brief refonte UI) — équivalents HSL des hex validés :
+       encre #14213D, texte secondaire #3F4A63, fond #F6F7FB, cartes #FFFFFF,
+       bordure douce #DCE0EC, accent #2B44FF, sélection #EEF1FF. */
+    --background: 228 25% 98%;
+    --foreground: 222 51% 16%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 4%;
-    --primary: 240 6% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 5% 96%;
-    --secondary-foreground: 240 6% 10%;
-    --muted: 240 5% 96%;
-    --muted-foreground: 240 4% 46%;
-    --accent: 240 5% 96%;
-    --accent-foreground: 240 6% 10%;
+    --card-foreground: 222 51% 16%;
+    --primary: 231 100% 58%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 229 60% 97%;
+    --secondary-foreground: 222 51% 16%;
+    --muted: 228 25% 98%;
+    --muted-foreground: 222 22% 32%;
+    --accent: 229 60% 97%;
+    --accent-foreground: 222 51% 16%;
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 98%;
-    --border: 240 6% 90%;
-    --input: 240 6% 90%;
-    --ring: 240 6% 10%;
+    --border: 225 30% 89%;
+    --input: 225 30% 89%;
+    --ring: 231 100% 58%;
     --radius: 0.5rem;
   }
 }
@@ -36,18 +39,18 @@
 
 @layer components {
   .input {
-    @apply w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none;
-    @apply focus:ring-2 focus:ring-ring;
+    @apply w-full rounded-field border-2 border-input bg-background px-4 py-3 text-sm outline-none;
+    @apply focus:border-primary focus:ring-2 focus:ring-ring/30;
   }
 }
 
-/* Survol d'une ligne du tableau -> marker mis en évidence sur la carte
-   (composants/CarteCandidats.tsx). Cible le SVG enfant, pas le wrapper
-   .maplibregl-marker lui-même : MapLibre pose déjà un translate() inline sur
-   le wrapper pour le positionnement, qu'un transform CSS sur ce même élément
-   écraserait. */
-.dpe-marker-highlighted svg {
+/* "Voir sur la carte" (ResultCard) -> pin mis en évidence
+   (composants/CarteCandidats.tsx). Cible .dpe-pin (élément intérieur), pas le
+   wrapper que MapLibre positionne lui-même : MapLibre pose un translate()
+   inline sur l'élément fourni à `new Marker({element})`, qu'un transform CSS
+   sur ce même élément écraserait — d'où le conteneur extérieur supplémentaire
+   créé dans CarteCandidats.tsx. */
+.dpe-marker-highlighted .dpe-pin {
   transform: scale(1.35);
-  transform-origin: center bottom;
-  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 0 3px rgba(20, 33, 61, 0.5));
 }

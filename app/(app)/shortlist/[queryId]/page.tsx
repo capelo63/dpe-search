@@ -4,10 +4,11 @@ import { getSupabaseServerClient, warnIfNotOwner } from '@/lib/supabase-server';
 import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type CandidateRow } from '@/lib/db';
 import { ShortlistView } from '@/components/ShortlistView';
 import { RecordRecentQuery } from '@/components/RecordRecentQuery';
+import { Chip } from '@/components/ui/Chip';
 
 // SSR : fetch direct Supabase (pas de polling/SSE, cf. POST /api/queries qui
 // a déjà tout persisté avant de renvoyer queryId). Le rendu interactif
-// (filtres, carte, tableau, statut) est délégué à ShortlistView (client).
+// (filtres, carte, liste, statut) est délégué à ShortlistView (client).
 //
 // Checkpoint auth V1 : route protégée par middleware.ts (redirection /login
 // déjà faite si pas de session) ; client Supabase lié à la session
@@ -50,27 +51,32 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
   const candidates = (candidateRows ?? []).map((r) => candidateFromRow(r as CandidateRow));
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-12">
+    <main className="mx-auto max-w-6xl px-6 py-10">
       <RecordRecentQuery queryId={query.id} />
 
-      <div className="flex items-center gap-4">
-        <Link href="/" className="text-sm text-muted-foreground hover:underline">
-          ← Nouvelle recherche
-        </Link>
-        <Link href={`/?queryId=${query.id}`} className="text-sm text-muted-foreground hover:underline">
+      {candidates.length > 0 && (
+        <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">
+          {candidates.length} adresse{candidates.length !== 1 ? 's' : ''} possible
+          {candidates.length !== 1 ? 's' : ''}
+        </h1>
+      )}
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {query.consoEpMin != null && <Chip>{query.consoEpMin} kWh/m²/an</Chip>}
+        {query.emissionGesMin != null && <Chip>{query.emissionGesMin} kg CO₂/m²/an</Chip>}
+        {query.etageMin != null && <Chip>Étage {query.etageMin}</Chip>}
+        {query.chercherToutMarseille ? (
+          <Chip>Tout Marseille</Chip>
+        ) : (
+          (query.codesPostaux ?? [query.codePostal]).map((cp) => <Chip key={cp}>{cp}</Chip>)
+        )}
+        <Link
+          href={`/recherche?queryId=${query.id}`}
+          className="ml-1 text-sm font-bold text-primary hover:underline"
+        >
           Modifier la recherche
         </Link>
       </div>
-
-      <h1 className="mt-2 text-2xl font-semibold">
-        Shortlist — CP {query.codePostal}, DPE {query.etiquetteDpe}
-        {query.etiquetteGes ? `/${query.etiquetteGes}` : ''}
-      </h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {candidates.length} candidat{candidates.length !== 1 ? 's' : ''} · conso EP {query.consoEpMin}{' '}
-        kWh/m²/an
-        {query.emissionGesMin != null && <> · émission GES {query.emissionGesMin} kgCO2/m²/an</>}
-      </p>
 
       <ShortlistView query={query} candidates={candidates} />
     </main>

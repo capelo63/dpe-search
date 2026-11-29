@@ -219,11 +219,14 @@ export async function searchDpeBySignature(
 }
 
 export type SearchDpeParams = {
-  codePostal: string;
+  /** Un ou plusieurs arrondissements (13001-13016) — searchDpeBySignature
+   *  accepte déjà une liste de codes INSEE, simplement dérivée ici de un ou
+   *  plusieurs codes postaux plutôt que d'un seul. */
+  codesPostaux: string[];
   consoEp: number;
   /** Facultative (V1.1) : absente, l'axe émission est simplement retiré de la requête ADEME. */
   emissionGes?: number;
-  /** Case à cocher formulaire "chercher dans tout Marseille" (13001-13016). */
+  /** Case à cocher formulaire "chercher dans tout Marseille" (13001-13016) — prioritaire sur codesPostaux. */
   chercherToutMarseille?: boolean;
   /** Contraintes annonce. surfaceMin/Max en post-filtrage (champ peu fiable
    *  selon le type de DPE côté ADEME pour un filtrage qs direct). etageMin/Max
@@ -239,15 +242,19 @@ export type SearchDpeParams = {
 };
 
 /**
- * Point d'entrée applicatif : dérive le scope géographique du CP (ou des 16
- * arrondissements Marseille si chercherToutMarseille), interroge ADEME sur la
- * signature numérique (étage en filtre exact si etageMin === etageMax),
- * puis applique la contrainte surface de la query en post-filtrage.
+ * Point d'entrée applicatif : dérive le scope géographique (un ou plusieurs
+ * codes postaux, ou les 16 arrondissements Marseille si chercherToutMarseille),
+ * interroge ADEME sur la signature numérique (étage en filtre exact si
+ * etageMin === etageMax), puis applique la contrainte surface de la query en
+ * post-filtrage.
  */
 export async function searchDpe(params: SearchDpeParams): Promise<AdemeMatch[]> {
+  if (!params.chercherToutMarseille && params.codesPostaux.length === 0) {
+    throw new Error('codesPostaux ne peut pas être vide sans chercherToutMarseille');
+  }
   const codesInsee = params.chercherToutMarseille
     ? MARSEILLE_CODES_POSTAUX.map(cpToInsee)
-    : [cpToInsee(params.codePostal)];
+    : params.codesPostaux.map(cpToInsee);
 
   const etage =
     params.etageMin != null && params.etageMin === params.etageMax ? params.etageMin : undefined;

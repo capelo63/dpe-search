@@ -19,7 +19,14 @@ export type SearchQuery = {
   // orphelines jusqu'à adoption (cf. app/api/queries/adopt). Deviendra
   // NOT NULL au checkpoint suivant (RLS strictes).
   userId: string | null;
+  // Code postal "principal" (premier de codesPostaux, ou seul choisi) —
+  // conservé pour l'affichage compact (historique, en-tête shortlist) sans
+  // devoir toujours lire le tableau. codesPostaux est la sélection réelle
+  // (plusieurs arrondissements possibles depuis le checkpoint refonte UI) ;
+  // reste `null` pour les queries créées avant cette migration, ou quand
+  // chercherToutMarseille est vrai (les 16 codes sont alors implicites).
   codePostal: string;
+  codesPostaux: string[] | null;
   etiquetteDpe: Etiquette;
   // Nullable depuis V1.1 : l'émission GES (et donc l'étiquette GES qui en
   // dérive, cf. lib/dpe-labels.ts) est désormais facultative en saisie.
@@ -123,8 +130,9 @@ export const newSearchQuerySchema = z
     // numero_etage_appartement.
     etage: noisy(z.number().int().nonnegative().optional()),
 
-    // (b) Périmètre géographique — obligatoire
-    codePostal: codePostalSchema,
+    // (b) Périmètre géographique — un ou plusieurs arrondissements, ou tout
+    // Marseille (cf. .refine ci-dessous : l'un des deux est obligatoire).
+    codesPostaux: z.array(codePostalSchema).default([]),
     chercherToutMarseille: z.boolean().default(false),
 
     // (c) Contraintes contexte — optionnelles, repliables dans le formulaire
@@ -157,6 +165,10 @@ export const newSearchQuerySchema = z
   .refine((data) => data.emissionGes != null || data.etage != null, {
     message: "Sans émission GES, l'étage est requis pour garder une recherche exploitable",
     path: ['etage'],
+  })
+  .refine((data) => data.chercherToutMarseille || data.codesPostaux.length > 0, {
+    message: 'Sélectionne au moins un arrondissement, ou "Tout Marseille"',
+    path: ['codesPostaux'],
   });
 
 export type NewSearchQueryInput = z.infer<typeof newSearchQuerySchema>;

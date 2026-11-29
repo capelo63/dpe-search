@@ -5,6 +5,9 @@ const config: Config = {
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-plus-jakarta-sans)', 'system-ui', 'sans-serif'],
+      },
       colors: {
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
@@ -35,11 +38,25 @@ const config: Config = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
+        // Tokens de marque explicites (brief refonte UI Ouestcebien) : utiles
+        // là où le nommage shadcn générique (primary/accent/muted...) ne
+        // suffit pas à exprimer une intention précise du design (ex. le
+        // jaune de surlignage, distinct de tout bouton/accent).
+        ink: '#14213D',
+        'ink-secondary': '#3F4A63',
+        highlight: '#FFE066',
       },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
+        card: '22px',
+        field: '16px',
+      },
+      boxShadow: {
+        // Seule ombre autorisée par le design system (brief) : réservée à la
+        // carte de saisie de l'accueil, jamais utilisée ailleurs.
+        hero: '0 12px 40px rgba(20,33,61,0.10)',
       },
     },
   },

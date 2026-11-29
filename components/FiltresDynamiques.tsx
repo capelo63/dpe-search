@@ -36,7 +36,9 @@ export function FiltresDynamiques({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 xl:grid-cols-4">
+    <details className="group rounded-card border border-border bg-card p-5">
+      <summary className="cursor-pointer text-sm font-bold text-ink">Affiner les filtres</summary>
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <SliderField
         label={`Nb niveaux ≤ ${filters.nbNiveauMax}`}
         min={bounds.nbNiveau.min}
@@ -64,7 +66,7 @@ export function FiltresDynamiques({
             max={bounds.nbLots.max}
             value={filters.nbLotsMin}
             onChange={(e) => set('nbLotsMin', Math.min(Number(e.target.value), filters.nbLotsMax))}
-            className="w-full"
+            className="w-full accent-primary"
             aria-label="Nb de lots minimum"
           />
           <input
@@ -73,7 +75,7 @@ export function FiltresDynamiques({
             max={bounds.nbLots.max}
             value={filters.nbLotsMax}
             onChange={(e) => set('nbLotsMax', Math.max(Number(e.target.value), filters.nbLotsMin))}
-            className="w-full"
+            className="w-full accent-primary"
             aria-label="Nb de lots maximum"
           />
         </div>
@@ -91,7 +93,8 @@ export function FiltresDynamiques({
         onChange={(v) => set('surfaceTolerancePct', v)}
         disabled={!surfaceReferenceDisponible}
       />
-    </div>
+      </div>
+    </details>
   );
 }
 
@@ -120,7 +123,7 @@ function SliderField({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full disabled:opacity-40"
+        className="w-full accent-primary disabled:opacity-40"
       />
     </label>
   );

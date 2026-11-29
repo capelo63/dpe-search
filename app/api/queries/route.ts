@@ -5,6 +5,7 @@ import { enrichBuildings } from '@/lib/bdnb';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
+import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
 
 /**
  * Flow synchrone V0 (budget round-trip cible : ≤4s) : valide la saisie,
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
   let ademeMatches;
   try {
     ademeMatches = await searchDpe({
-      codePostal: input.codePostal,
+      codesPostaux: input.codesPostaux,
       consoEp: input.consoEp,
       emissionGes: input.emissionGes,
       chercherToutMarseille: input.chercherToutMarseille,
@@ -92,9 +93,17 @@ export async function POST(request: Request) {
   const etiquetteDpe = input.etiquetteDpe ?? computedLabels.etiquetteDpe;
   const etiquetteGes = input.etiquetteGes ?? computedLabels.etiquetteGes;
 
+  // code_postal (colonne NOT NULL historique) sert d'affichage "principal"
+  // compact (historique, en-tête shortlist) — jamais lu quand
+  // chercherToutMarseille est vrai (l'UI affiche "Tout Marseille" à la
+  // place, cf. app/(app)/historique et app/(app)/shortlist), d'où le repli
+  // arbitraire si aucun arrondissement individuel n'a été coché en plus.
+  const primaryCodePostal = input.codesPostaux[0] ?? MARSEILLE_CODES_POSTAUX[0];
+
   const newQuery: NewSearchQuery = {
     userId: user.id,
-    codePostal: input.codePostal,
+    codePostal: primaryCodePostal,
+    codesPostaux: input.codesPostaux.length > 0 ? input.codesPostaux : null,
     etiquetteDpe,
     etiquetteGes,
     consoEpMin: input.consoEp,
@@ -140,7 +149,7 @@ export async function POST(request: Request) {
         ademeNumero: m.numeroDpe,
         identifiantBan: m.identifiantBan,
         adresse: m.adresseBan,
-        codePostal: m.codePostalBan ?? input.codePostal,
+        codePostal: m.codePostalBan ?? primaryCodePostal,
         latitude: m.latitude,
         longitude: m.longitude,
         consoEp: m.consoEp,
@@ -168,5 +177,9 @@ export async function POST(request: Request) {
     }
   }
 
+  // TODO(quota) : brief refonte UI — "5 recherches gratuites par mois" sur /.
+  // Aucun quota n'est encore appliqué ici (pas d'objet de ce checkpoint UI).
+  // Quand il existera, une recherche qui ne retourne aucun candidat
+  // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
   return NextResponse.json({ queryId, candidateCount: ademeMatches.length }, { status: 201 });
 }

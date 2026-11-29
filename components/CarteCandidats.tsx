@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { scoreTier, SCORE_TIER_COLORS, type ScoredCandidate } from '@/lib/scoring';
+import type { ScoredCandidate } from '@/lib/scoring';
 import { toTitleCase } from '@/lib/format-address';
 
 // Tuiles IGN Plan v2, Géoplateforme, licence ouverte — aucune clé requise.
@@ -15,7 +15,7 @@ import { toTitleCase } from '@/lib/format-address';
 const IGN_TILES_URL = 'https://data.geopf.fr/tms/1.0.0/GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2/{z}/{x}/{y}.png';
 const IGN_ATTRIBUTION = '© <a href="https://www.ign.fr/" target="_blank" rel="noreferrer">IGN</a>';
 
-function popupHtml(c: ScoredCandidate): string {
+function popupHtml(c: ScoredCandidate, rank: number): string {
   const streetView =
     c.latitude != null && c.longitude != null
       ? `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c.latitude},${c.longitude}`
@@ -26,8 +26,8 @@ function popupHtml(c: ScoredCandidate): string {
   const pappers = `https://immobilier.pappers.fr/recherche?q=${encodeURIComponent(adresse)}`;
 
   return `
-    <div style="font-size:13px;line-height:1.5;min-width:190px">
-      <div style="font-weight:600;margin-bottom:4px">${escapeHtml(adresse)}</div>
+    <div style="font-family:inherit;font-size:13px;line-height:1.5;min-width:190px;color:#14213D">
+      <div style="font-weight:800;margin-bottom:4px">${rank}. ${escapeHtml(adresse)}</div>
       <div>DPE ${escapeHtml(c.consoEp?.toString() ?? '–')} kWh/m²/an · ${escapeHtml(c.emissionGes?.toString() ?? '–')} kgCO2/m²/an</div>
       <div>Nb niveaux : ${c.bdnbNbNiveau ?? '–'} · Nb lots : ${c.bdnbNbLots ?? '–'} · Année : ${c.bdnbAnneeConstruction ?? '–'}</div>
       <div style="margin-top:6px;display:flex;gap:10px">
@@ -43,27 +43,45 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => map[c]);
 }
 
+/**
+ * Pin numéroté (ordre de la liste de résultats) : le n°1 (meilleur classé)
+ * en accent et plus gros, les autres en blanc/encre. Un élément custom
+ * (plutôt que le marker SVG par défaut de MapLibre) doit être enveloppé
+ * nous-mêmes dans un conteneur extérieur : MapLibre pose son translate() de
+ * positionnement directement SUR l'élément fourni, un transform CSS dessus
+ * (survol, cf. .dpe-marker-highlighted) l'écraserait sinon — même piège que
+ * l'ancien marker SVG, cf. app/globals.css.
+ */
+function createMarkerElement(rank: number, isTop: boolean): HTMLDivElement {
+  const outer = document.createElement('div');
+  const pin = document.createElement('div');
+  pin.className = [
+    'dpe-pin flex items-center justify-center rounded-full font-extrabold',
+    isTop
+      ? 'h-9 w-9 bg-primary text-base text-white shadow-[0_2px_6px_rgba(20,33,61,0.35)]'
+      : 'h-7 w-7 border-2 border-ink bg-white text-xs text-ink shadow-[0_2px_6px_rgba(20,33,61,0.25)]',
+  ].join(' ');
+  pin.textContent = String(rank);
+  outer.appendChild(pin);
+  return outer;
+}
+
 export function CarteCandidats({
   candidates,
-  hoveredId,
+  selectedId,
   onMarkerClick,
-  onMarkerHover,
 }: {
+  /** Déjà triés par probabilité décroissante — le rang affiché = position + 1. */
   candidates: ScoredCandidate[];
-  hoveredId: string | null;
+  selectedId: string | null;
   onMarkerClick: (id: string) => void;
-  onMarkerHover: (id: string | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map());
   const fittedRef = useRef(false);
-  // Callbacks stables lus depuis l'effet des markers sans le ré-exécuter à
-  // chaque render parent (évite de recréer tous les markers inutilement).
   const onMarkerClickRef = useRef(onMarkerClick);
-  const onMarkerHoverRef = useRef(onMarkerHover);
   onMarkerClickRef.current = onMarkerClick;
-  onMarkerHoverRef.current = onMarkerHover;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -103,31 +121,35 @@ export function CarteCandidats({
       markersRef.current.forEach((m) => m.remove());
       markersRef.current.clear();
 
-      const withCoords = candidates.filter(
-        (c): c is ScoredCandidate & { latitude: number; longitude: number } =>
-          c.latitude != null && c.longitude != null
-      );
+      const withCoords = candidates
+        .map((c, index) => ({ c, rank: index + 1 }))
+        .filter(
+          (e): e is { c: ScoredCandidate & { latitude: number; longitude: number }; rank: number } =>
+            e.c.latitude != null && e.c.longitude != null
+        );
 
-      for (const c of withCoords) {
-        const tier = scoreTier(c.score, c.total);
-        const marker = new maplibregl.Marker({ color: SCORE_TIER_COLORS[tier].marker })
+      for (const { c, rank } of withCoords) {
+        const element = createMarkerElement(rank, rank === 1);
+        const marker = new maplibregl.Marker({ element })
           .setLngLat([c.longitude, c.latitude])
-          .setPopup(new maplibregl.Popup({ offset: 24 }).setHTML(popupHtml(c)))
+          .setPopup(new maplibregl.Popup({ offset: 24 }).setHTML(popupHtml(c, rank)))
           .addTo(map);
 
-        const el = marker.getElement();
-        el.style.cursor = 'pointer';
-        el.addEventListener('click', () => onMarkerClickRef.current(c.id));
-        el.addEventListener('mouseenter', () => onMarkerHoverRef.current(c.id));
-        el.addEventListener('mouseleave', () => onMarkerHoverRef.current(null));
+        element.style.cursor = 'pointer';
+        element.addEventListener('click', () => onMarkerClickRef.current(c.id));
 
         markersRef.current.set(c.id, marker);
       }
 
       if (!fittedRef.current && withCoords.length > 0) {
+        // map.resize() avant fitBounds : le conteneur peut avoir changé de
+        // taille après l'initialisation de la carte (ex. bascule liste/carte
+        // mobile, chargement de police) sans que MapLibre ne recalcule tout
+        // seul à temps pour ce premier cadrage.
+        map.resize();
         const bounds = new maplibregl.LngLatBounds();
-        withCoords.forEach((c) => bounds.extend([c.longitude, c.latitude]));
-        map.fitBounds(bounds, { padding: 48, maxZoom: 17, duration: 0 });
+        withCoords.forEach(({ c }) => bounds.extend([c.longitude, c.latitude]));
+        map.fitBounds(bounds, { padding: 48, maxZoom: 16, duration: 0 });
         fittedRef.current = true;
       }
     }
@@ -139,13 +161,23 @@ export function CarteCandidats({
     }
   }, [candidates]);
 
-  // Surbrillance au survol d'une ligne du tableau (bordure + léger zoom visuel
-  // du marker, sans déplacer la caméra — voir .dpe-marker-highlighted).
+  // "Voir sur la carte" (ResultCard) -> centre la caméra sur le marker et
+  // ouvre sa popup, en plus de la surbrillance visuelle ci-dessous.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !selectedId) return;
+    const marker = markersRef.current.get(selectedId);
+    if (!marker) return;
+    const lngLat = marker.getLngLat();
+    map.easeTo({ center: lngLat, zoom: Math.max(map.getZoom(), 15), duration: 500 });
+    if (!marker.getPopup()?.isOpen()) marker.togglePopup();
+  }, [selectedId]);
+
   useEffect(() => {
     markersRef.current.forEach((marker, id) => {
-      marker.getElement().classList.toggle('dpe-marker-highlighted', id === hoveredId);
+      marker.getElement().classList.toggle('dpe-marker-highlighted', id === selectedId);
     });
-  }, [hoveredId]);
+  }, [selectedId]);
 
-  return <div ref={containerRef} className="h-[500px] w-full rounded-lg border border-border" />;
+  return <div ref={containerRef} className="h-[500px] w-full rounded-card border border-border lg:h-[640px]" />;
 }
