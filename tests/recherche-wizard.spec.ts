@@ -55,3 +55,74 @@ test('étape "conso" : le bouton Continuer reste désactivé tant que le champ e
   await expect(page.locator('button:has-text("Continuer")')).toBeEnabled();
   expect(stepOf(page.url())).toBe('conso');
 });
+
+// Non-régression : la barre de progression affichait "Question 1 sur 4" sur
+// l'étape finale "Dernière étape" (bug introduit par le correctif ci-dessus,
+// qui fixe `step` dans l'URL sans ajuster le calcul de X/N : `indexOf` d'une
+// étape hors de QUESTION_STEPS vaut -1, ramené à 0 par le `Math.max`
+// précédent). X/N doivent refléter le rang dans les questions réellement
+// posées, en tenant compte de ce qui est déjà détecté dans l'annonce collée.
+
+async function progressText(page: import('@playwright/test').Page): Promise<string> {
+  return page.locator('[role="progressbar"]').innerText();
+}
+
+test('parcours manuel complet : progression correcte à chaque écran', async ({ page }) => {
+  await page.goto('/recherche');
+  await page.waitForURL(/step=conso/);
+  expect(await progressText(page)).toBe('Question 1 sur 4');
+  await typeDigitByDigit(page, 'input[inputmode="decimal"]', '296');
+  await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=ges/);
+  expect(await progressText(page)).toBe('Question 2 sur 4');
+  await typeDigitByDigit(page, 'input[inputmode="decimal"]', '54');
+  await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=etage/);
+  expect(await progressText(page)).toBe('Question 3 sur 4');
+  await typeDigitByDigit(page, 'input[inputmode="numeric"]', '2');
+  await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=quartier/);
+  expect(await progressText(page)).toBe('Question 4 sur 4');
+  await page.locator('input[name="cp-13001"]').check();
+  await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=details/);
+  expect(await progressText(page)).toBe('Dernière étape');
+});
+
+test('annonce collée (conso + étage détectés) : ne reste que quartier et détails', async ({ page }) => {
+  // Page neutre d'abord (pas /recherche, qui déclenche déjà son propre
+  // router.replace vers ?step=conso dès le montage) : évite une course entre
+  // ce replace et la navigation suivante vers /recherche.
+  await page.goto('/mentions-legales');
+  await page.evaluate(() => {
+    window.sessionStorage.setItem(
+      'ouestcebien:recherche-draft',
+      JSON.stringify({
+        raw: "Bel appartement au 2e étage. Conso 296 kWh/m2/an. Marseille.",
+        parsed: { conso: 296, etage: 2, confidence: 0.5 },
+      })
+    );
+  });
+  await page.goto('/recherche');
+
+  // Récap : aucune "Question X sur N" parasite (pas de barre de progression
+  // du tout sur cet écran).
+  await page.waitForURL(/step=recap/);
+  await expect(page.locator('text=On a compris ça')).toBeVisible();
+  await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
+  await page.locator('button:has-text("Continuer")').click();
+
+  // conso et étage détectés -> ges considéré répondu (substituable par
+  // l'étage) -> seule la question "quartier" reste réellement posée.
+  await page.waitForURL(/step=quartier/);
+  expect(await progressText(page)).toBe('Question 1 sur 1');
+  await page.locator('input[name="cp-13001"]').check();
+  await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=details/);
+  expect(await progressText(page)).toBe('Dernière étape');
+});
