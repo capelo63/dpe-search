@@ -100,25 +100,11 @@ public non technique.
 
 ### Écarts/simplifications assumés par rapport au brief (à valider)
 
-- **Quartier "cases à cocher multiples"** : le brief décrit des checkboxes
-  (plusieurs arrondissements à la fois) mais le moteur de recherche
-  (`lib/ademe.ts::searchDpe`) ne supporte qu'un code postal unique OU les 16
-  arrondissements d'un coup — pas de sous-ensemble arbitraire. Implémenté
-  en vrais `<input type="checkbox">` (accessibilité honnête) mais
-  fonctionnellement contraint à une seule sélection individuelle à la fois
-  (cocher en décoche une autre), "Tout Marseille" décochant le reste —
-  reprend exactement la logique actuelle derrière une UI plus engageante.
-  Un vrai multi-arrondissement nécessiterait une évolution du moteur de
-  recherche, hors scope de ce checkpoint UI.
 - **Surcharge manuelle étiquette DPE/GES** supprimée du parcours (~5% de cas
   bord, ancien régime DPE) : le calcul automatique (`lib/dpe-labels.ts`)
   reste appliqué silencieusement à la soumission, mais il n'y a plus
   d'entrée UI pour la corriger à la main dans `/recherche`. À réintroduire
   si besoin (ex. dans l'étape détails).
-- **Statuts candidat** : `ResultCard` n'expose qu'un bouton binaire
-  "Garder"/"Gardée" (`confirme` ⇄ `a_verifier`). Les statuts `ecarte` et
-  `visite` restent supportés par l'API/le modèle de données mais ne sont
-  plus accessibles depuis cette carte simplifiée.
 - **Lien "← Nouvelle recherche"** de l'ancien header shortlist retiré (le
   logo du header global + "Mes recherches" couvrent déjà la navigation) ;
   seul "Modifier la recherche" reste dans la rangée de pastilles, comme
@@ -127,6 +113,38 @@ public non technique.
   pas appliqué (hors scope) — `TODO(quota)` commenté dans
   `app/api/queries/route.ts` rappelant qu'une recherche à 0 résultat ne
   devra pas être décomptée une fois le quota réellement implémenté.
+
+### Ajustements post-revue (deuxième passe)
+
+- **Quartier, vrai multi-select** : `lib/ademe.ts::searchDpeBySignature`
+  acceptait déjà une liste arbitraire de codes INSEE (la restriction à un
+  seul code postal était uniquement dans le wrapper `searchDpe` et le
+  schéma de saisie). `SearchDpeParams.codePostal` -> `codesPostaux: string[]`,
+  `newSearchQuerySchema.codePostal` -> `codesPostaux: z.array(...)`,
+  nouvelle colonne `dpe_search_query.codes_postaux` (tableau Postgres,
+  nullable — cf. `supabase/migrations/20261129_dpe_multi_arrondissements.sql`).
+  Les cases à cocher de l'étape quartier sont désormais un vrai multi-select
+  (coché A ET B simultanément, "Tout Marseille" décochant les deux).
+- **Statuts candidat** : `ResultCard` expose maintenant "Garder" ET
+  "Écarter" (en plus de "Voir sur la carte"). Les candidats `ecarte` sont
+  masqués par défaut de la liste principale (pas un résultat à part
+  entière) mais restent accessibles via un lien "Voir les candidats écartés
+  (N)" au-dessus de la liste — jamais perdus, juste mis de côté. Le statut
+  `visite` reste supporté par l'API/le modèle de données mais n'a pas de
+  bouton dédié dans cette carte (seuls Garder/Écarter sont exposés).
+- **Marque centralisée** (`lib/brand.ts` : `BRAND_NAME`, `BRAND_SUBTITLE`,
+  `BRAND_ACCENT_SUFFIX`) : un futur rebrand se résume à modifier ce fichier.
+  `components/ui/Logo.tsx` (nouveau) rend le logo texte partagé par le
+  header global et l'en-tête du parcours `/recherche`. `app/layout.tsx`
+  (title/description), le pied de page de l'accueil (nouvelle ligne de
+  marque + sous-titre) et le nom de fichier d'export de l'historique lisent
+  aussi ces constantes. Les clés localStorage/sessionStorage techniques
+  (`dpe-search:*`, `ouestcebien:recherche-draft`) ne sont volontairement
+  **pas** dérivées de `BRAND_NAME` — ce sont des identifiants internes, pas
+  de la marque visible, et les renommer casserait la compatibilité avec les
+  navigateurs des utilisateurs existants (même choix que lors du rebrand
+  dpe-search -> Ouestcebien).
+
 
 ## Historique (consignes antérieures, toujours valides)
 

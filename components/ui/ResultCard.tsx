@@ -8,23 +8,30 @@ import { Button } from './Button';
  * Carte d'adresse candidate (remplace l'ancien tableau, brief refonte UI) :
  * adresse en title-case, pastille de probabilité, 3 faits BDNB (masqués si
  * inconnus plutôt que d'afficher "null"), actions "Voir sur la carte" /
- * "Garder". La première carte de la liste (meilleur classement) porte une
- * bordure accent — piloté par le parent via `isTop`.
+ * "Garder" / "Écarter". La première carte de la liste (meilleur classement)
+ * porte une bordure accent — piloté par le parent via `isTop`. Une carte
+ * écartée reste affichable (cf. ShortlistView, bascule "Voir les écartés")
+ * mais s'affiche en retrait (opacité réduite) pour rester lisible comme
+ * "mise de côté" plutôt que comme un résultat à part entière.
  */
 export function ResultCard({
   candidate,
   rank,
   isTop,
   kept,
+  discarded,
   onLocate,
   onToggleKept,
+  onToggleDiscarded,
 }: {
   candidate: ScoredCandidate;
   rank: number;
   isTop: boolean;
   kept: boolean;
+  discarded: boolean;
   onLocate: () => void;
   onToggleKept: () => void;
+  onToggleDiscarded: () => void;
 }) {
   const level = probabilityLevel(candidate.score, candidate.total);
   const style = PROBABILITY_STYLES[level];
@@ -41,7 +48,8 @@ export function ResultCard({
     <div
       className={cn(
         'rounded-card border bg-card p-5',
-        isTop ? 'border-2 border-primary' : 'border border-border'
+        isTop && !discarded ? 'border-2 border-primary' : 'border border-border',
+        discarded && 'opacity-60'
       )}
     >
       <div className="flex items-start justify-between gap-3">
@@ -67,7 +75,7 @@ export function ResultCard({
         </div>
       )}
 
-      <div className="mt-4 flex gap-3">
+      <div className="mt-4 flex flex-wrap gap-3">
         <Button variant="secondary" type="button" onClick={onLocate} className="flex-1">
           Voir sur la carte
         </Button>
@@ -78,6 +86,14 @@ export function ResultCard({
           className="flex-1"
         >
           {kept ? 'Gardée' : 'Garder'}
+        </Button>
+        <Button
+          variant={discarded ? 'muted' : 'secondary'}
+          type="button"
+          onClick={onToggleDiscarded}
+          className="flex-1"
+        >
+          {discarded ? 'Écartée' : 'Écarter'}
         </Button>
       </div>
     </div>

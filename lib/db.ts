@@ -8,6 +8,7 @@ export type SearchQueryRow = {
   created_at: string;
   user_id: string | null;
   code_postal: string;
+  codes_postaux: string[] | null;
   etiquette_dpe: string;
   etiquette_ges: string | null;
   conso_ep_min: number | null;
@@ -35,6 +36,7 @@ export function searchQueryFromRow(row: SearchQueryRow): SearchQuery {
     createdAt: row.created_at,
     userId: row.user_id,
     codePostal: row.code_postal,
+    codesPostaux: row.codes_postaux,
     etiquetteDpe: row.etiquette_dpe as Etiquette,
     etiquetteGes: row.etiquette_ges as Etiquette | null,
     consoEpMin: row.conso_ep_min,
@@ -61,6 +63,7 @@ export function searchQueryToInsertRow(q: NewSearchQuery): Omit<SearchQueryRow, 
   return {
     user_id: q.userId,
     code_postal: q.codePostal,
+    codes_postaux: q.codesPostaux,
     etiquette_dpe: q.etiquetteDpe,
     etiquette_ges: q.etiquetteGes,
     conso_ep_min: q.consoEpMin,

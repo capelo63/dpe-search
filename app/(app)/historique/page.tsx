@@ -7,6 +7,7 @@ import type { CandidateStatus, SearchQuery } from '@/types/dpe';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { BRAND_NAME } from '@/lib/brand';
 
 type HistoryEntry = {
   query: SearchQuery;
@@ -95,7 +96,7 @@ export default function HistoriquePage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ouestcebien-historique-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `${BRAND_NAME}-historique-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -150,7 +151,9 @@ export default function HistoriquePage() {
 
 function HistoryRow({ entry }: { entry: HistoryEntry }) {
   const { query, candidateCount, statusCounts } = entry;
-  const cpLabel = query.chercherToutMarseille ? 'Tout Marseille' : query.codePostal;
+  const cpLabel = query.chercherToutMarseille
+    ? 'Tout Marseille'
+    : (query.codesPostaux ?? [query.codePostal]).join(', ');
   const etiquettes = query.etiquetteGes ? `${query.etiquetteDpe}/${query.etiquetteGes}` : query.etiquetteDpe;
   const signature =
     query.emissionGesMin != null

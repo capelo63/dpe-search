@@ -391,7 +391,9 @@ function buildSearchQueryStub(overrides: Partial<SearchQuery>): SearchQuery {
   return {
     id: 'test',
     createdAt: new Date().toISOString(),
+    userId: null,
     codePostal: FINGERPRINT.codePostal,
+    codesPostaux: [FINGERPRINT.codePostal],
     etiquetteDpe: 'D',
     etiquetteGes: null,
     consoEpMin: FINGERPRINT.consoEp,
@@ -434,7 +436,7 @@ async function runScenario(
 
   async function search(chercherToutMarseille: boolean): Promise<AdemeMatch[]> {
     return searchDpe({
-      codePostal: FINGERPRINT.codePostal,
+      codesPostaux: [FINGERPRINT.codePostal],
       consoEp: searchParams.consoEp,
       emissionGes: searchParams.emissionGes,
       chercherToutMarseille,
@@ -568,7 +570,7 @@ async function runApiFlowTest(): Promise<'ok' | 'fail' | 'skipped'> {
         // lib/dpe-labels.ts). Scénario "avec émission" -> pas besoin d'étage.
         consoEp: FINGERPRINT.consoEp,
         emissionGes: FINGERPRINT.emissionGes,
-        codePostal: FINGERPRINT.codePostal,
+        codesPostaux: [FINGERPRINT.codePostal],
         chercherToutMarseille: true,
         surfaceApprox: CONTRAINTES.surfaceApprox,
         surfaceTolerancePct: CONTRAINTES.surfaceTolerance * 100,

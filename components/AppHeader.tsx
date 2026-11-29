@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/supabase-server';
 import { Button } from '@/components/ui/Button';
+import { Logo } from '@/components/ui/Logo';
 
 /**
  * Nav minimale partagée (toutes les pages, cf. app/layout.tsx). Async (Server
@@ -14,10 +15,7 @@ export async function AppHeader() {
   return (
     <header className="border-b border-border">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-4">
-        <Link href="/" className="text-lg font-extrabold text-ink">
-          ouest<span className="text-primary">cebien</span>
-          <span className="text-primary">?</span>
-        </Link>
+        <Logo href="/" className="text-lg" />
         <nav className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-sm font-bold">
           {user && (
             <Link href="/historique" className="text-ink-secondary hover:text-ink">

@@ -63,7 +63,11 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
         {query.consoEpMin != null && <Chip>{query.consoEpMin} kWh/m²/an</Chip>}
         {query.emissionGesMin != null && <Chip>{query.emissionGesMin} kg CO₂/m²/an</Chip>}
         {query.etageMin != null && <Chip>Étage {query.etageMin}</Chip>}
-        <Chip>{query.chercherToutMarseille ? 'Tout Marseille' : query.codePostal}</Chip>
+        {query.chercherToutMarseille ? (
+          <Chip>Tout Marseille</Chip>
+        ) : (
+          (query.codesPostaux ?? [query.codePostal]).map((cp) => <Chip key={cp}>{cp}</Chip>)
+        )}
         <Link
           href={`/recherche?queryId=${query.id}`}
           className="ml-1 text-sm font-bold text-primary hover:underline"

@@ -8,6 +8,7 @@ import { writeRechercheDraft } from '@/lib/recherche-draft';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { AdoptionBanner } from '@/components/AdoptionBanner';
+import { BRAND_NAME, BRAND_SUBTITLE } from '@/lib/brand';
 
 const PLACEHOLDER_ANNONCE = `Bel appartement traversant au 2e étage d'une résidence calme.
 DPE : conso 296 kWh/m²/an, émissions 54 kg CO2/m²/an.
@@ -109,16 +110,21 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="mt-16 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-border pt-8 text-sm text-muted-foreground sm:mt-20">
-        <Link href="/mentions-legales" className="hover:text-foreground hover:underline">
-          Mentions légales
-        </Link>
-        <Link href="/confidentialite" className="hover:text-foreground hover:underline">
-          Confidentialité
-        </Link>
-        <Link href="/contact" className="hover:text-foreground hover:underline">
-          Contact
-        </Link>
+      <footer className="mt-16 border-t border-border pt-8 sm:mt-20">
+        <p className="text-center text-sm font-bold text-ink">
+          {BRAND_NAME} <span className="font-normal text-muted-foreground">— {BRAND_SUBTITLE}</span>
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+          <Link href="/mentions-legales" className="hover:text-foreground hover:underline">
+            Mentions légales
+          </Link>
+          <Link href="/confidentialite" className="hover:text-foreground hover:underline">
+            Confidentialité
+          </Link>
+          <Link href="/contact" className="hover:text-foreground hover:underline">
+            Contact
+          </Link>
+        </div>
       </footer>
     </main>
   );

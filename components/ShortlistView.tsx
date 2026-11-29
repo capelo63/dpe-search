@@ -19,6 +19,7 @@ export function ShortlistView({
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
+  const [showDiscarded, setShowDiscarded] = useState(false);
 
   const scored = useMemo<ScoredCandidate[]>(
     () => candidates.map((c) => ({ ...c, ...scoreCandidate(query, c) })),
@@ -72,9 +73,17 @@ export function ShortlistView({
 
   // Classement par probabilité décroissante (score/total) : le rang affiché
   // (cartes + pins numérotés) suit cet ordre, pas l'ordre de retour Supabase.
+  // Les candidats écartés sont masqués par défaut (pas un résultat à part
+  // entière) mais restent accessibles via "Voir les écartés" — un candidat
+  // écarté par erreur doit pouvoir être retrouvé, pas disparaître pour de bon.
+  const discardedCount = filtered.filter((c) => c.status === 'ecarte').length;
+  const displayed = useMemo(
+    () => (showDiscarded ? filtered : filtered.filter((c) => c.status !== 'ecarte')),
+    [filtered, showDiscarded]
+  );
   const ranked = useMemo(
-    () => [...filtered].sort((a, b) => b.score / b.total - a.score / a.total),
-    [filtered]
+    () => [...displayed].sort((a, b) => b.score / b.total - a.score / a.total),
+    [displayed]
   );
 
   const handleLocate = useCallback((id: string) => {
@@ -82,8 +91,7 @@ export function ShortlistView({
     setMobileView('map');
   }, []);
 
-  async function handleToggleKept(id: string, currentlyKept: boolean) {
-    const nextStatus: CandidateStatus = currentlyKept ? 'a_verifier' : 'confirme';
+  async function patchStatus(id: string, nextStatus: CandidateStatus) {
     const previous = candidates;
     setCandidates((cs) => cs.map((c) => (c.id === id ? { ...c, status: nextStatus } : c)));
     try {
@@ -96,6 +104,14 @@ export function ShortlistView({
     } catch {
       setCandidates(previous); // rollback si le PATCH échoue
     }
+  }
+
+  function handleToggleKept(id: string, currentlyKept: boolean) {
+    patchStatus(id, currentlyKept ? 'a_verifier' : 'confirme');
+  }
+
+  function handleToggleDiscarded(id: string, currentlyDiscarded: boolean) {
+    patchStatus(id, currentlyDiscarded ? 'a_verifier' : 'ecarte');
   }
 
   if (candidates.length === 0) {
@@ -121,6 +137,18 @@ export function ShortlistView({
         surfaceReferenceDisponible={surfaceReference != null}
       />
 
+      {discardedCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowDiscarded((v) => !v)}
+          className="text-sm font-bold text-primary hover:underline"
+        >
+          {showDiscarded
+            ? 'Masquer les candidats écartés'
+            : `Voir les candidats écartés (${discardedCount})`}
+        </button>
+      )}
+
       {ranked.length === 0 ? (
         <EmptyState
           title="Aucun candidat ne passe ces filtres"
@@ -139,8 +167,10 @@ export function ShortlistView({
                   rank={index + 1}
                   isTop={index === 0}
                   kept={c.status === 'confirme'}
+                  discarded={c.status === 'ecarte'}
                   onLocate={() => handleLocate(c.id)}
                   onToggleKept={() => handleToggleKept(c.id, c.status === 'confirme')}
+                  onToggleDiscarded={() => handleToggleDiscarded(c.id, c.status === 'ecarte')}
                 />
               ))}
             </div>

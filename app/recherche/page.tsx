@@ -12,6 +12,7 @@ import { ChoiceCard } from '@/components/ui/ChoiceCard';
 import { Chip } from '@/components/ui/Chip';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Highlight } from '@/components/ui/Highlight';
+import { Logo } from '@/components/ui/Logo';
 
 // Ordre des questions du parcours (brief refonte UI) — "quartier" regroupe
 // code postal + "tout Marseille" (une seule question, deux façons d'y
@@ -24,7 +25,7 @@ type Answers = {
   conso: string;
   ges: string;
   etage: string;
-  codePostal: string;
+  codesPostaux: string[];
   chercherToutMarseille: boolean;
   surfaceApprox: string;
   surfaceTolerancePct: string;
@@ -42,7 +43,7 @@ const EMPTY_ANSWERS: Answers = {
   conso: '',
   ges: '',
   etage: '',
-  codePostal: '',
+  codesPostaux: [],
   chercherToutMarseille: false,
   surfaceApprox: '',
   surfaceTolerancePct: '15',
@@ -80,7 +81,7 @@ function answersFromQuery(query: SearchQuery): Answers {
     conso: query.consoEpMin != null ? String(query.consoEpMin) : '',
     ges: query.emissionGesMin != null ? String(query.emissionGesMin) : '',
     etage: query.etageMin != null ? String(query.etageMin) : '',
-    codePostal: query.chercherToutMarseille ? '' : query.codePostal,
+    codesPostaux: query.chercherToutMarseille ? [] : query.codesPostaux ?? [query.codePostal],
     chercherToutMarseille: query.chercherToutMarseille,
     surfaceApprox,
     surfaceTolerancePct,
@@ -104,7 +105,7 @@ function isAnswered(step: StepId, answers: Answers): boolean {
     case 'etage':
       return answers.etage.trim() !== '';
     case 'quartier':
-      return answers.chercherToutMarseille || answers.codePostal !== '';
+      return answers.chercherToutMarseille || answers.codesPostaux.length > 0;
     default:
       return false;
   }
@@ -177,7 +178,7 @@ function RechercheWizard() {
         conso: draft.parsed.conso != null ? String(draft.parsed.conso) : '',
         ges: draft.parsed.ges != null ? String(draft.parsed.ges) : '',
         etage: draft.parsed.etage != null ? String(draft.parsed.etage) : '',
-        codePostal: draft.parsed.arrondissement ?? '',
+        codesPostaux: draft.parsed.arrondissement ? [draft.parsed.arrondissement] : [],
         surfaceApprox: draft.parsed.surface != null ? String(draft.parsed.surface) : '',
         listingPrix: draft.parsed.prix != null ? String(draft.parsed.prix) : '',
       }));
@@ -230,7 +231,7 @@ function RechercheWizard() {
       consoEp: answers.conso,
       emissionGes: answers.ges,
       etage: answers.etage,
-      codePostal: answers.codePostal,
+      codesPostaux: answers.codesPostaux,
       chercherToutMarseille: answers.chercherToutMarseille,
       surfaceApprox: answers.surfaceApprox,
       surfaceTolerancePct: answers.surfaceTolerancePct,
@@ -261,7 +262,7 @@ function RechercheWizard() {
         consoEp: 'conso',
         emissionGes: 'ges',
         etage: 'etage',
-        codePostal: 'quartier',
+        codesPostaux: 'quartier',
       };
       const erroredQuestion = Object.keys(errors)
         .map((key) => ERROR_KEY_TO_STEP[key])
@@ -311,9 +312,8 @@ function RechercheWizard() {
             <path d="M12.5 16 6 10l6.5-6" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
-        <p className="flex-1 text-center text-lg font-extrabold text-ink">
-          ouest<span className="text-primary">cebien</span>
-          <span className="text-primary">?</span>
+        <p className="flex-1 text-center text-lg">
+          <Logo />
         </p>
         <div className="w-11 shrink-0" aria-hidden="true" />
       </div>
@@ -448,7 +448,7 @@ function RechercheWizard() {
                   setAnswers((prev) => ({
                     ...prev,
                     chercherToutMarseille: checked,
-                    codePostal: checked ? '' : prev.codePostal,
+                    codesPostaux: checked ? [] : prev.codesPostaux,
                   }));
                 }}
               />
@@ -461,11 +461,13 @@ function RechercheWizard() {
                     label={cp}
                     description={arrondissementLabel(cp)}
                     disabled={answers.chercherToutMarseille}
-                    checked={answers.codePostal === cp}
+                    checked={answers.codesPostaux.includes(cp)}
                     onChange={(e) =>
                       setAnswers((prev) => ({
                         ...prev,
-                        codePostal: e.target.checked ? cp : '',
+                        codesPostaux: e.target.checked
+                          ? [...prev.codesPostaux, cp]
+                          : prev.codesPostaux.filter((existing) => existing !== cp),
                         chercherToutMarseille: false,
                       }))
                     }
@@ -473,12 +475,12 @@ function RechercheWizard() {
                 ))}
               </div>
             </div>
-            {fieldErrors.codePostal && <p className="mt-2 text-sm text-destructive">{fieldErrors.codePostal}</p>}
+            {fieldErrors.codesPostaux && <p className="mt-2 text-sm text-destructive">{fieldErrors.codesPostaux}</p>}
             <div className="mt-8">
               <Button
                 type="button"
                 className="w-full"
-                disabled={!answers.chercherToutMarseille && answers.codePostal === ''}
+                disabled={!answers.chercherToutMarseille && answers.codesPostaux.length === 0}
                 onClick={() => goNext(3)}
               >
                 Continuer
@@ -526,7 +528,7 @@ function RecapStep({ answers, onContinue }: { answers: Answers; onContinue: () =
   if (answers.conso) pills.push({ label: `${answers.conso} kWh/m²/an` });
   if (answers.ges) pills.push({ label: `${answers.ges} kg CO₂/m²/an` });
   if (answers.etage) pills.push({ label: `Étage ${answers.etage}` });
-  if (answers.codePostal) pills.push({ label: arrondissementLabel(answers.codePostal) });
+  answers.codesPostaux.forEach((cp) => pills.push({ label: arrondissementLabel(cp) }));
 
   return (
     <div>
