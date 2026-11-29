@@ -14,10 +14,13 @@ export type CandidateStatus = 'a_verifier' | 'ecarte' | 'confirme' | 'visite';
 export type SearchQuery = {
   id: string;
   createdAt: string;
-  // Nullable transitoirement (checkpoint auth V1, supabase/migrations/
-  // 20260906_dpe_auth_v1.sql) : les queries créées avant l'auth restent
-  // orphelines jusqu'à adoption (cf. app/api/queries/adopt). Deviendra
-  // NOT NULL au checkpoint suivant (RLS strictes).
+  // Nullable jusqu'au déploiement de la migration NOT NULL
+  // (supabase/migrations/<date>_rls_user_id_not_null.sql, cf.
+  // docs/rls-rollout.md) : les quelques queries orphelines créées avant
+  // l'auth (checkpoint V1) sont rattachées manuellement en base (étape A du
+  // rollout) avant que la contrainte soit posée. Toujours renseigné par le
+  // serveur à l'insertion (jamais par le client), jamais null pour une
+  // nouvelle query.
   userId: string | null;
   // Code postal "principal" (premier de codesPostaux, ou seul choisi) —
   // conservé pour l'affichage compact (historique, en-tête shortlist) sans
@@ -158,6 +161,12 @@ export const newSearchQuerySchema = z
       .optional()
       .transform((v) => (v ? v : undefined)),
   })
+  // .strict() : rejette tout champ inconnu au lieu de le retirer
+  // silencieusement — en particulier un éventuel `userId` envoyé par un
+  // client malveillant, qui n'a de toute façon aucun effet ici puisque
+  // POST /api/queries ignore le corps de la requête pour cette valeur et
+  // utilise toujours l'utilisateur de la session (cf. app/api/queries/route.ts).
+  .strict()
   .refine((data) => data.nbLotsMin == null || data.nbLotsMax == null || data.nbLotsMin <= data.nbLotsMax, {
     message: 'Le nb de lots min doit être ≤ au nb de lots max',
     path: ['nbLotsMax'],

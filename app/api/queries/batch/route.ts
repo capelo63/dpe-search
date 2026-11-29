@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getSupabaseServerClient, warnIfNotOwner } from '@/lib/supabase-server';
+import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
 import type { CandidateStatus, SearchQuery } from '@/types/dpe';
 
-const bodySchema = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(50),
-});
+const bodySchema = z
+  .object({
+    ids: z.array(z.string().uuid()).min(1).max(50),
+  })
+  .strict();
 
 export type QueryHistoryEntry = {
   query: SearchQuery;
@@ -23,10 +25,12 @@ export type QueryHistoryEntry = {
  * largement suffisant aux volumes V0 et évite une migration de plus à faire
  * jouer manuellement.
  *
- * Checkpoint auth V1 : session requise (401 sinon). Pas encore de filtrage
- * par user_id (RLS stricte au checkpoint suivant) : chaque query dont le
- * user_id ne correspond pas à l'utilisateur courant est tracée via
- * warnIfNotOwner plutôt que masquée.
+ * Session requise (401 sinon). L'isolation par utilisateur est assurée par
+ * les policies RLS (supabase/migrations/<date>_rls_strict.sql) : un id
+ * appartenant à un autre utilisateur est simplement absent de `queryRows`
+ * (filtré côté base), donc traité comme `missing` au même titre qu'un id
+ * inexistant — le client (app/(app)/historique/page.tsx) le retire déjà de
+ * son cache localStorage via `removeRecentQueries(body.missing)`.
  */
 export async function POST(request: Request) {
   let supabase;
@@ -84,7 +88,6 @@ export async function POST(request: Request) {
 
   const entries: QueryHistoryEntry[] = (queryRows ?? []).map((row) => {
     const query = searchQueryFromRow(row as SearchQueryRow);
-    warnIfNotOwner(user.id, query.userId, `POST /api/queries/batch`);
     const statusCounts = statusByQuery.get(query.id) ?? {};
     const candidateCount = Object.values(statusCounts).reduce((a, b) => a + (b ?? 0), 0);
     return { query, candidateCount, statusCounts };

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseServerClient, warnIfNotOwner } from '@/lib/supabase-server';
+import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
 
 /**
@@ -8,9 +8,12 @@ import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
  * et app/shortlist/[queryId]/page.tsx). Soumettre crée une nouvelle query
  * (pas d'UPDATE) : l'historique garde trace des tentatives successives.
  *
- * Checkpoint auth V1 : session requise (401 sinon). Pas encore de filtrage
- * par user_id (RLS stricte au checkpoint suivant) — un utilisateur peut
- * encore lire la query d'un autre, seulement tracé via warnIfNotOwner.
+ * Session requise (401 sinon). L'isolation par utilisateur est désormais
+ * assurée par les policies RLS (supabase/migrations/<date>_rls_strict.sql) :
+ * la query d'un autre utilisateur est simplement absente du résultat
+ * (`select` filtré côté base), d'où le même 404 "Recherche introuvable" que
+ * pour un id inexistant — ne révèle jamais qu'une ressource appartenant à
+ * quelqu'un d'autre existe.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -33,8 +36,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (error || !data) {
     return NextResponse.json({ error: 'Recherche introuvable' }, { status: 404 });
   }
-
-  warnIfNotOwner(user.id, (data as SearchQueryRow).user_id, `GET /api/queries/${id}`);
 
   return NextResponse.json(searchQueryFromRow(data as SearchQueryRow));
 }

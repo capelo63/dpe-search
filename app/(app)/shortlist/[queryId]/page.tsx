@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { getSupabaseServerClient, warnIfNotOwner } from '@/lib/supabase-server';
+import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type CandidateRow } from '@/lib/db';
 import { ShortlistView } from '@/components/ShortlistView';
 import { RecordRecentQuery } from '@/components/RecordRecentQuery';
@@ -10,18 +10,17 @@ import { Chip } from '@/components/ui/Chip';
 // a déjà tout persisté avant de renvoyer queryId). Le rendu interactif
 // (filtres, carte, liste, statut) est délégué à ShortlistView (client).
 //
-// Checkpoint auth V1 : route protégée par middleware.ts (redirection /login
-// déjà faite si pas de session) ; client Supabase lié à la session
-// utilisateur (pas l'anon global lib/supabase.ts) pour rester compatible
-// avec les RLS user-aware du checkpoint suivant. Pas encore de filtrage par
-// user_id ici (cf. non-objectifs) — juste un log si la query consultée
-// n'appartient pas à l'utilisateur courant.
+// Route protégée par middleware.ts (redirection /login déjà faite si pas de
+// session) ; client Supabase lié à la session utilisateur (pas l'anon
+// global lib/supabase.ts) pour que les policies RLS voient `auth.uid()`.
+// L'isolation par utilisateur est assurée par ces policies RLS
+// (supabase/migrations/<date>_rls_strict.sql) : la query d'un autre
+// utilisateur est simplement absente du résultat, d'où le même notFound()
+// que pour un id inexistant — ne révèle jamais qu'une ressource appartenant
+// à quelqu'un d'autre existe.
 export default async function ShortlistPage({ params }: { params: Promise<{ queryId: string }> }) {
   const { queryId } = await params;
   const supabase = await getSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   const { data: queryRow, error: queryError } = await supabase
     .from('dpe_search_query')
@@ -31,10 +30,6 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
 
   if (queryError || !queryRow) {
     notFound();
-  }
-
-  if (user) {
-    warnIfNotOwner(user.id, (queryRow as SearchQueryRow).user_id, `GET /shortlist/${queryId}`);
   }
 
   const { data: candidateRows, error: candidatesError } = await supabase

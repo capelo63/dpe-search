@@ -58,11 +58,12 @@ quel) — personnalisation en français à faire quand le temps le permet.
   tant qu'on ne stocke que l'email — déjà présent nativement. Une table de
   profil public n'a de sens qu'à partir du moment où on stocke autre chose
   (nom, préférences...), prévu à un checkpoint ultérieur.
-- **RLS toujours grand ouvertes à ce stade** (`dpe_v0_open_*`, cf.
-  `supabase/migrations/20260815_dpe_v0.sql`) : `user_id` est ajouté et
-  renseigné sur les nouvelles queries, mais rien n'empêche encore un
-  utilisateur authentifié de lire/modifier les données d'un autre — c'est
-  volontaire pour ce checkpoint (identification avant isolation), corrigé au
-  checkpoint suivant. Les endroits où un accès "pas le sien" est possible
-  sont tracés via `console.warn` (`lib/supabase-server.ts::warnIfNotOwner`)
-  pour donner de la visibilité avant d'activer le blocage.
+- **RLS stricte depuis le checkpoint sécurité** (`supabase/migrations/
+  20261130_rls_strict.sql`) : chaque utilisateur authentifié ne voit et ne
+  modifie plus que ses propres recherches/candidats (`user_id = auth.uid()`,
+  ou via la recherche parente pour les candidats). Le rôle `anon` n'a plus
+  aucun droit sur ces deux tables. Procédure de déploiement complète (ordre
+  exact, scripts de test d'isolation, retour en arrière) : voir
+  `docs/rls-rollout.md`. Les policies grand ouvertes historiques
+  (`dpe_v0_open_*`) et le traçage `warnIfNotOwner` (devenus obsolètes une
+  fois le blocage réel actif) ont été retirés à cette occasion.

@@ -14,6 +14,47 @@ function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
+// CSP générée par requête (nonce) plutôt que statiquement dans next.config —
+// nécessaire pour autoriser les scripts inline que Next.js génère lui-même
+// (bootstrap/hydratation) sans recourir à 'unsafe-inline' (testé : sans
+// nonce, le build de production bloque ces scripts et la page ne s'hydrate
+// pas). `strict-dynamic` + 'self' en repli pour les navigateurs qui ne le
+// supportent pas. Next.js propage automatiquement ce nonce à ses propres
+// scripts dès lors que l'en-tête CSP (avec le nonce) est présent sur la
+// réponse ET que la requête sortante porte le même nonce (x-nonce) — pattern
+// documenté Next.js, cf. https://nextjs.org/docs/app/guides/content-security-policy.
+//
+// Origines externes réellement chargées par le navigateur (vérifié en build
+// de production sur la page résultats, carte + pins MapLibre) :
+// - tuiles IGN (components/CarteCandidats.tsx), via fetch/XHR MapLibre ->
+//   connect-src ET img-src (texture WebGL).
+// - API Supabase appelée côté navigateur (lib/supabase-browser.ts, /login).
+// style-src garde 'unsafe-inline' : les marqueurs MapLibre (élément custom,
+// cf. createMarkerElement() dans CarteCandidats.tsx) sont positionnés par des
+// styles posés en JS (element.style.*), qui tombent sous CSP comme de
+// l'inline — pas de nonce praticable ici (généré par la lib, pas par nous).
+function buildCsp(nonce: string): string {
+  const supabaseOrigin = (() => {
+    try {
+      return process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : '';
+    } catch {
+      return '';
+    }
+  })();
+
+  return [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "img-src 'self' data: https://data.geopf.fr",
+    `connect-src 'self' https://data.geopf.fr${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
+  ].join('; ');
+}
+
 /**
  * Pattern officiel Supabase pour Next.js middleware : rafraîchit la session
  * (cookies signés) à chaque requête, puis protège les routes applicatives en
@@ -22,14 +63,34 @@ function isPublicPath(pathname: string): boolean {
  * Supabase dashboard associée.
  */
 export async function updateSession(request: NextRequest): Promise<NextResponse> {
+  // CSP seulement en production : `next dev` (Fast Refresh/HMR) injecte ses
+  // propres scripts inline et un client WebSocket que cette CSP stricte
+  // bloque entièrement (testé : avec elle active, aucun JS client ne
+  // s'exécute en dev, y compris les tests Playwright qui tournent sur
+  // `next dev`, cf. docs/testing-conventions.md). Aucune perte de sécurité
+  // réelle : le dev local n'est jamais exposé publiquement.
+  const isProduction = process.env.NODE_ENV === 'production';
+  const nonce = crypto.randomUUID().replace(/-/g, '');
+  const csp = isProduction ? buildCsp(nonce) : null;
+
   // x-pathname : relayé dans les headers de la requête (pas juste la
   // réponse) pour que les Server Components en aval (ex. AppHeader, qui n'a
   // pas accès au pathname autrement depuis un layout partagé) puissent le
-  // lire via `headers()` de next/headers.
+  // lire via `headers()` de next/headers. x-nonce : idem, lu par Next.js
+  // lui-même pour appliquer le nonce à ses propres scripts.
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-pathname', request.nextUrl.pathname);
+  if (csp) {
+    requestHeaders.set('x-nonce', nonce);
+    requestHeaders.set('Content-Security-Policy', csp);
+  }
 
-  let response = NextResponse.next({ request: { headers: requestHeaders } });
+  function withCsp(res: NextResponse): NextResponse {
+    if (csp) res.headers.set('Content-Security-Policy', csp);
+    return res;
+  }
+
+  let response = withCsp(NextResponse.next({ request: { headers: requestHeaders } }));
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -48,7 +109,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
       },
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request: { headers: requestHeaders } });
+        response = withCsp(NextResponse.next({ request: { headers: requestHeaders } }));
         cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       },
     },
@@ -64,7 +125,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   if (!user && !isPublicPath(request.nextUrl.pathname)) {
     const redirectUrl = new URL('/login', request.url);
     redirectUrl.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
-    return NextResponse.redirect(redirectUrl);
+    return withCsp(NextResponse.redirect(redirectUrl));
   }
 
   return response;
