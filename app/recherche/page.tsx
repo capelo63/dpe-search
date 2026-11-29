@@ -105,6 +105,12 @@ function isAnswered(step: StepId, answers: Answers): boolean {
     case 'conso':
       return answers.conso.trim() !== '';
     case 'ges':
+      // Question toujours posée (facultative, "Je ne sais pas, passer")
+      // sauf si la valeur a déjà été détectée dans l'annonce collée : la
+      // connaître affine la recherche, donc on ne la saute jamais au seul
+      // prétexte que l'étage est connu (contrairement à l'étage, qui lui
+      // peut être évité une fois le GES connu — règle asymétrique, voir
+      // le step 'etage' juste en dessous).
       return answers.ges.trim() !== '';
     case 'etage':
       return answers.etage.trim() !== '';
@@ -213,6 +219,19 @@ function RechercheWizard() {
     router.replace(`/recherche?step=${initialStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
   }, [stepParam, initialized, hasDraft, answers, queryIdParam, router]);
 
+  // Questions "réellement posées" (pour la barre de progression, pas pour la
+  // navigation) : capturées une seule fois dès que les réponses initiales
+  // sont connues (brouillon d'annonce ou ?queryId=), jamais recalculées
+  // ensuite — sinon répondre à une question en ferait disparaître une autre
+  // du compte en cours de route (même classe de bug que l'avance automatique
+  // corrigée ci-dessus). Calculé pendant le rendu plutôt que dans un effet :
+  // disponible dès le premier rendu utile, pas un rendu de retard.
+  const preAnsweredStepsRef = useRef<Set<StepId> | null>(null);
+  if (initialized && preAnsweredStepsRef.current === null) {
+    preAnsweredStepsRef.current = new Set(QUESTION_STEPS.filter((s) => isAnswered(s, answers)));
+  }
+  const realQuestionSteps = QUESTION_STEPS.filter((s) => !preAnsweredStepsRef.current?.has(s));
+
   function goTo(nextStep: StepId) {
     router.push(`/recherche?step=${nextStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
   }
@@ -307,8 +326,8 @@ function RechercheWizard() {
     }
   }
 
-  const totalQuestions = QUESTION_STEPS.length;
-  const stepIndex = QUESTION_STEPS.indexOf(step as (typeof QUESTION_STEPS)[number]);
+  const totalQuestions = realQuestionSteps.length;
+  const stepIndex = realQuestionSteps.indexOf(step as (typeof QUESTION_STEPS)[number]);
 
   if (prefilling || !initialized) {
     return (
@@ -337,9 +356,15 @@ function RechercheWizard() {
         <div className="w-11 shrink-0" aria-hidden="true" />
       </div>
 
-      {step !== 'recap' && (
+      {step !== 'recap' && step !== 'details' && (
         <div className="mt-6">
-          <ProgressBar step={Math.max(stepIndex, 0) + 1} total={totalQuestions} />
+          <ProgressBar step={stepIndex + 1} total={totalQuestions} />
+        </div>
+      )}
+
+      {step === 'details' && (
+        <div className="mt-6">
+          <ProgressBar step={totalQuestions} total={totalQuestions} label="Dernière étape" />
         </div>
       )}
 
