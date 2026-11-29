@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { sanitizeNextPath } from '@/lib/safe-redirect';
 
 /**
  * Retour du magic link (flow PKCE, cf. lib/supabase-browser.ts /
@@ -12,10 +13,10 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
-  const next = searchParams.get('next') ?? '/';
   // next vient d'un paramètre d'URL contrôlable par l'utilisateur : on ne
-  // suit qu'un chemin relatif interne, jamais une URL absolue externe.
-  const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  // suit qu'un chemin relatif interne, jamais une URL absolue externe (cf.
+  // lib/safe-redirect.ts, même validation que /login).
+  const safeNext = sanitizeNextPath(searchParams.get('next'));
 
   if (code) {
     const supabase = await getSupabaseServerClient();

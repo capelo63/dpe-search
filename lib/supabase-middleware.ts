@@ -2,9 +2,13 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 // Routes accessibles sans session. Le reste de l'app est protégé par
-// défaut (préparation de l'ouverture à des utilisateurs tiers) : la
-// landing publique arrive au checkpoint 3, pour l'instant `/` est privé.
-const PUBLIC_PATHS = ['/login', '/auth/callback', '/logout'];
+// défaut (préparation de l'ouverture à des utilisateurs tiers) — en
+// particulier /recherche, /shortlist/*, /historique et les routes
+// /api/queries*, /api/candidates*, qui exigent toujours une session.
+// `/` (landing publique) + pages légales/info : un visiteur déconnecté doit
+// pouvoir les consulter sans être redirigé vers /login (seul l'envoi de la
+// recherche, géré côté client par HomeHero, exige une session).
+const PUBLIC_PATHS = ['/', '/login', '/auth/callback', '/logout', '/mentions-legales', '/confidentialite', '/contact'];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
