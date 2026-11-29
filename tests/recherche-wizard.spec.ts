@@ -93,21 +93,31 @@ test('parcours manuel complet : progression correcte à chaque écran', async ({
   expect(await progressText(page)).toBe('Dernière étape');
 });
 
-test('annonce collée (conso + étage détectés) : ne reste que quartier et détails', async ({ page }) => {
-  // Page neutre d'abord (pas /recherche, qui déclenche déjà son propre
-  // router.replace vers ?step=conso dès le montage) : évite une course entre
-  // ce replace et la navigation suivante vers /recherche.
+/**
+ * Page neutre (pas /recherche, qui déclenche déjà son propre router.replace
+ * vers ?step=conso dès le montage) avant d'injecter le brouillon en
+ * sessionStorage : évite une course entre ce replace et la navigation
+ * suivante vers /recherche.
+ */
+async function seedDraftAndGoToRecherche(page: import('@playwright/test').Page, parsed: object, raw: string) {
   await page.goto('/mentions-legales');
-  await page.evaluate(() => {
-    window.sessionStorage.setItem(
-      'ouestcebien:recherche-draft',
-      JSON.stringify({
-        raw: "Bel appartement au 2e étage. Conso 296 kWh/m2/an. Marseille.",
-        parsed: { conso: 296, etage: 2, confidence: 0.5 },
-      })
-    );
-  });
+  await page.evaluate(
+    ({ parsed, raw }) => {
+      window.sessionStorage.setItem('ouestcebien:recherche-draft', JSON.stringify({ raw, parsed }));
+    },
+    { parsed, raw }
+  );
   await page.goto('/recherche');
+}
+
+test('annonce collée (conso + étage détectés, pas de GES) : GES reste posée, quartier puis détails', async ({
+  page,
+}) => {
+  await seedDraftAndGoToRecherche(
+    page,
+    { conso: 296, etage: 2, confidence: 0.5 },
+    "Bel appartement au 2e étage. Conso 296 kWh/m2/an. Marseille."
+  );
 
   // Récap : aucune "Question X sur N" parasite (pas de barre de progression
   // du tout sur cet écran).
@@ -116,8 +126,37 @@ test('annonce collée (conso + étage détectés) : ne reste que quartier et dé
   await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
   await page.locator('button:has-text("Continuer")').click();
 
-  // conso et étage détectés -> ges considéré répondu (substituable par
-  // l'étage) -> seule la question "quartier" reste réellement posée.
+  // GES n'est jamais sautée au seul prétexte que l'étage est connu — elle ne
+  // l'est que si le GES lui-même a déjà été détecté (ce n'est pas le cas
+  // ici). Conso et étage détectés -> il ne reste que GES et quartier à
+  // demander -> "sur 2".
+  await page.waitForURL(/step=ges/);
+  expect(await progressText(page)).toBe('Question 1 sur 2');
+  await typeDigitByDigit(page, 'input[inputmode="decimal"]', '54');
+  await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=quartier/);
+  expect(await progressText(page)).toBe('Question 2 sur 2');
+  await page.locator('input[name="cp-13001"]').check();
+  await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=details/);
+  expect(await progressText(page)).toBe('Dernière étape');
+});
+
+test('annonce collée (conso + GES + étage détectés) : ne reste que quartier, puis détails', async ({ page }) => {
+  await seedDraftAndGoToRecherche(
+    page,
+    { conso: 296, ges: 54, etage: 2, confidence: 0.7 },
+    "Bel appartement au 2e étage. Conso 296 kWh/m2/an, GES 54 kg CO2/m2/an. Marseille."
+  );
+
+  await page.waitForURL(/step=recap/);
+  await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
+  await page.locator('button:has-text("Continuer")').click();
+
+  // conso, GES et étage tous détectés -> seule la question "quartier" reste
+  // réellement posée.
   await page.waitForURL(/step=quartier/);
   expect(await progressText(page)).toBe('Question 1 sur 1');
   await page.locator('input[name="cp-13001"]').check();

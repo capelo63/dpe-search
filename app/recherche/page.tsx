@@ -105,11 +105,13 @@ function isAnswered(step: StepId, answers: Answers): boolean {
     case 'conso':
       return answers.conso.trim() !== '';
     case 'ges':
-      // Substituable par l'étage, symétriquement à la règle existante
-      // ("étage obligatoire seulement si GES absent") : si l'étage est déjà
-      // connu (ex. détecté dans l'annonce collée), inutile de redemander le
-      // GES, qui ne sert qu'à éviter d'avoir à demander l'étage.
-      return answers.ges.trim() !== '' || answers.etage.trim() !== '';
+      // Question toujours posée (facultative, "Je ne sais pas, passer")
+      // sauf si la valeur a déjà été détectée dans l'annonce collée : la
+      // connaître affine la recherche, donc on ne la saute jamais au seul
+      // prétexte que l'étage est connu (contrairement à l'étage, qui lui
+      // peut être évité une fois le GES connu — règle asymétrique, voir
+      // le step 'etage' juste en dessous).
+      return answers.ges.trim() !== '';
     case 'etage':
       return answers.etage.trim() !== '';
     case 'quartier':
