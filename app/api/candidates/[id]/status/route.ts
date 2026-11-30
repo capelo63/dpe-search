@@ -1,19 +1,25 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getSupabaseServerClient, warnIfNotOwner } from '@/lib/supabase-server';
+import { getSupabaseServerClient } from '@/lib/supabase-server';
 
-const bodySchema = z.object({
-  status: z.enum(['a_verifier', 'ecarte', 'confirme', 'visite']),
-});
+const bodySchema = z
+  .object({
+    status: z.enum(['a_verifier', 'ecarte', 'confirme', 'visite']),
+  })
+  .strict();
 
 /**
  * Matérialise le workflow multi-passes (à vérifier / écarté / à visiter /
  * confirmé) : mise à jour optimiste côté client (ShortlistView), ce PATCH
  * persiste le choix. Statut par défaut à l'insertion : 'a_verifier'.
  *
- * Checkpoint auth V1 : session requise (401 sinon). Pas encore de filtrage
- * par user_id (RLS stricte au checkpoint suivant) — un select préalable sur
- * la query parente permet de tracer (warnIfNotOwner) sans bloquer.
+ * Session requise (401 sinon). L'isolation par utilisateur est assurée par
+ * les policies RLS (supabase/migrations/<date>_rls_strict.sql, via la
+ * recherche parente) : un `update` sur un candidat qui n'existe pas ou
+ * n'appartient pas à l'utilisateur courant touche 0 ligne — indiscernable
+ * l'un de l'autre, d'où le `.select('id')` pour le détecter et répondre 404
+ * dans les deux cas, sans jamais révéler qu'une ressource appartenant à
+ * quelqu'un d'autre existe.
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -38,29 +44,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: 'Authentification requise' }, { status: 401 });
   }
 
-  const { data: candidateRow } = await supabase
-    .from('dpe_candidate')
-    .select('query_id')
-    .eq('id', id)
-    .single();
-  if (candidateRow) {
-    const { data: queryRow } = await supabase
-      .from('dpe_search_query')
-      .select('user_id')
-      .eq('id', candidateRow.query_id)
-      .single();
-    if (queryRow) {
-      warnIfNotOwner(user.id, queryRow.user_id as string | null, `PATCH /api/candidates/${id}/status`);
-    }
-  }
-
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('dpe_candidate')
     .update({ status: parsed.data.status })
-    .eq('id', id);
+    .eq('id', id)
+    .select('id');
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+  if (!data || data.length === 0) {
+    return NextResponse.json({ error: 'Candidat introuvable' }, { status: 404 });
   }
 
   return NextResponse.json({ ok: true });

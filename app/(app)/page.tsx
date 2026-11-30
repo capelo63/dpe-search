@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/supabase-server';
 import { HomeHero } from '@/components/HomeHero';
-import { AdoptionBanner } from '@/components/AdoptionBanner';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { BRAND_NAME, BRAND_SUBTITLE } from '@/lib/brand';
@@ -25,8 +24,6 @@ export default async function Home() {
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-12 sm:py-16">
-      <AdoptionBanner />
-
       <HomeHero isAuthenticated={!!user} />
 
       <section id="comment-ca-marche" className="mt-20 scroll-mt-20 sm:mt-28">

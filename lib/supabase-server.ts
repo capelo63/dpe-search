@@ -67,18 +67,3 @@ export async function getCurrentUser(): Promise<User | null> {
   } = await supabase.auth.getUser();
   return user;
 }
-
-/**
- * Log de préparation au checkpoint RLS strictes (pas de blocage ici) : trace
- * les accès à une ressource dont le user_id ne correspond pas à
- * l'utilisateur courant. Ignore les ressources encore orphelines
- * (user_id null, cf. migration douce) — attendu tant que tout le monde n'a
- * pas adopté ses queries.
- */
-export function warnIfNotOwner(userId: string, resourceUserId: string | null, context: string): void {
-  if (resourceUserId != null && resourceUserId !== userId) {
-    console.warn(
-      `[auth] user ${userId} a accédé à une ressource appartenant à ${resourceUserId} (${context}) — RLS stricte pas encore active, aucun blocage.`
-    );
-  }
-}

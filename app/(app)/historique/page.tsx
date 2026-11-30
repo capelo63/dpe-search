@@ -54,6 +54,12 @@ export default function HistoriquePage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    // getRecentQueryIds() ne fournit que des UUID (lib/recent-queries.ts) :
+    // le contenu réellement affiché (entries ci-dessous) vient toujours de
+    // POST /api/queries/batch, qui lit en base via un client lié à la
+    // session, donc filtré par les policies RLS — jamais directement de ce
+    // localStorage, qui peut au pire contenir des ids d'un autre compte
+    // ayant partagé ce navigateur (sans conséquence, cf. lib/recent-queries.ts).
     const ids = getRecentQueryIds();
     if (ids.length === 0) {
       setState('empty');

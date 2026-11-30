@@ -6,6 +6,7 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 /**
  * Flow synchrone V0 (budget round-trip cible : ≤4s) : valide la saisie,
@@ -15,9 +16,10 @@ import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
  * attend la réponse puis redirige vers /shortlist/[queryId] qui SSR-fetche
  * depuis Supabase.
  *
- * Checkpoint auth V1 : session requise (401 sinon), user_id assigné
- * automatiquement sur la query créée. Pas encore de RLS stricte (policies
- * grand ouvertes, cf. supabase/migrations/20260906_dpe_auth_v1.sql).
+ * Session requise (401 sinon), user_id assigné automatiquement sur la query
+ * créée depuis la session — jamais depuis le corps de la requête (cf.
+ * newSearchQuerySchema, qui ne porte d'ailleurs aucun champ userId). Limite
+ * de débit par utilisateur avant d'appeler ADEME/BDNB (cf. lib/rate-limit.ts).
  */
 export async function POST(request: Request) {
   let supabase;
@@ -32,6 +34,14 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) {
     return NextResponse.json({ error: 'Authentification requise' }, { status: 401 });
+  }
+
+  const rateLimit = checkRateLimit(user.id);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: 'Trop de recherches, réessaie dans un instant.' },
+      { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
+    );
   }
 
   const json = await request.json().catch(() => null);
