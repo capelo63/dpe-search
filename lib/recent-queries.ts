@@ -1,6 +1,18 @@
-// Pas d'auth en V0 : le seul lien entre un navigateur et ses recherches
-// passées est ce localStorage. /app/historique/page.tsx en fait
-// l'intersection avec dpe_search_query en base (POST /api/queries/batch).
+// Confort d'affichage uniquement, jamais une source de données : ce
+// localStorage ne contient QUE des UUID de recherche (jamais leur contenu —
+// pas de code postal, de valeurs DPE, d'URL/agence d'annonce ni de notes),
+// pour que /app/historique/page.tsx sache quels ids demander à
+// POST /api/queries/batch, qui lui lit en base via un client lié à la
+// session et donc soumis aux policies RLS (supabase/migrations/
+// 20261130_rls_strict.sql) : la liste réellement affichée à l'écran est
+// toujours celle que l'utilisateur courant a le droit de voir, jamais celle
+// que ce localStorage énumère. Sur un navigateur partagé entre deux
+// comptes, un id appartenant à l'autre compte peut rester dans cette liste,
+// mais ne révèle rien (UUID opaque) et est silencieusement retiré au
+// premier chargement de /historique sous l'autre session, puisqu'il
+// ressort alors comme `missing` (filtré par RLS, indiscernable d'un id
+// inexistant) — cf. removeRecentQueries() ci-dessous, appelée par
+// app/(app)/historique/page.tsx avec ce champ `missing`.
 
 const STORAGE_KEY = 'dpe-search:recent-queries';
 const MAX_ENTRIES = 50;

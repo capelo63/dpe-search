@@ -23,6 +23,7 @@
 // Run: npm run e2e-test
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { searchDpe, normalizeAdemeLine, type AdemeMatch, type RawAdemeLine } from '../lib/ademe.ts';
 import { enrichBuildings, normalizeBdnbLine, type BdnbEnrichment, type RawBdnbLine } from '../lib/bdnb.ts';
@@ -32,6 +33,7 @@ import { toTitleCase } from '../lib/format-address.ts';
 import { parseAnnonce } from '../lib/parse-annonce.ts';
 import { sanitizeNextPath } from '../lib/safe-redirect.ts';
 import { resolveLoginMessage } from '../lib/login-messages.ts';
+import { checkRateLimit } from '../lib/rate-limit.ts';
 import type { Candidate, SearchQuery } from '../types/dpe.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -220,6 +222,54 @@ function runSafeRedirectTest(): 'ok' | 'fail' {
   console.log(
     ok
       ? '[Phase 0] ✅  sanitizeNextPath()/resolveLoginMessage() bloquent toute redirection/texte externe.'
+      : '[Phase 0] ⚠️  régression détectée.'
+  );
+  return ok ? 'ok' : 'fail';
+}
+
+function runRateLimitTest(): 'ok' | 'fail' {
+  let ok = true;
+
+  function check(label: string, actual: unknown, expected: unknown) {
+    const pass = actual === expected;
+    console.log(`  ${pass ? '✓' : '✗'} ${label} : "${actual}" (attendu "${expected}")`);
+    if (!pass) ok = false;
+  }
+
+  // checkRateLimit() ne porte aucune notion d'arrondissement/codesPostaux —
+  // sa clé est juste un user_id. Une recherche "Tout Marseille" (16
+  // arrondissements) ou multi-arrondissements ne peut donc consommer qu'UNE
+  // seule unité du quota, exactement comme une recherche sur un seul
+  // arrondissement : la fonction ne reçoit jamais le contenu de la
+  // recherche, seulement l'identité de l'appelant.
+  const key = `rate-test-${Date.now()}`;
+  for (let i = 0; i < 5; i++) {
+    const r = checkRateLimit(key);
+    check(`requête ${i + 1}/5 autorisée`, r.allowed, true);
+  }
+  const sixth = checkRateLimit(key);
+  check('6e requête bloquée (quota atteint)', sixth.allowed, false);
+  check('retryAfterSeconds > 0 sur la requête bloquée', sixth.retryAfterSeconds > 0, true);
+
+  // Un POST /api/queries "Tout Marseille" ou multi-arrondissements passe par
+  // EXACTEMENT un seul point d'appel à checkRateLimit() dans
+  // app/api/queries/route.ts, posé avant même la lecture de
+  // codesPostaux/chercherToutMarseille dans le corps de la requête —
+  // structurellement, un seul appel par recherche est donc possible, quel
+  // que soit le nombre d'arrondissements demandés. Vérifié en comptant les
+  // occurrences du nom de la fonction dans le fichier source : si une
+  // régression future la déplaçait dans une boucle sur codesPostaux, ce
+  // compte passerait à plus d'une occurrence (ou resterait à une seule
+  // occurrence textuelle mais appelée plusieurs fois à l'exécution — ce
+  // test ne couvre que le premier cas, le plus probable en pratique ; voir
+  // aussi le test ci-dessus, qui couvre le comportement réel du compteur).
+  const routeSource = readFileSync(`${REPO_ROOT}app/api/queries/route.ts`, 'utf-8');
+  const callCount = (routeSource.match(/checkRateLimit\(/g) ?? []).length;
+  check('checkRateLimit() appelé une seule fois dans POST /api/queries', callCount, 1);
+
+  console.log(
+    ok
+      ? "[Phase 0] ✅  checkRateLimit() compte par appelant, pas par arrondissement : une recherche Tout Marseille/multi-arrondissements ne consomme qu'une unité de quota."
       : '[Phase 0] ⚠️  régression détectée.'
   );
   return ok ? 'ok' : 'fail';
@@ -700,6 +750,8 @@ async function main() {
   const phase0ParseAnnonce = runParseAnnonceTest();
   console.log('');
   const phase0SafeRedirect = runSafeRedirectTest();
+  console.log('');
+  const phase0RateLimit = runRateLimitTest();
   const phase0 = [
     phase0Bdnb,
     phase0Labels,
@@ -707,6 +759,7 @@ async function main() {
     phase0Surface,
     phase0ParseAnnonce,
     phase0SafeRedirect,
+    phase0RateLimit,
   ].every((r) => r === 'ok')
     ? 'ok'
     : 'fail';
