@@ -11,8 +11,7 @@ export type RechercheDraft = {
  * Pont entre le collage de l'annonce sur / et le parcours /recherche :
  * sessionStorage plutôt que l'URL (texte potentiellement long) ou un store
  * global (pas de besoin au-delà de cette seule navigation). Lu une fois au
- * montage du parcours puis effacé (lib/recent-queries.ts garde, lui, un
- * historique durable — rôle différent, pas de confusion de clé).
+ * montage du parcours puis effacé.
  */
 export function writeRechercheDraft(draft: RechercheDraft): void {
   try {

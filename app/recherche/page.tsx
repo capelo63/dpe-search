@@ -4,7 +4,6 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
-import { addRecentQuery } from '@/lib/recent-queries';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { readAndClearRechercheDraft } from '@/lib/recherche-draft';
 import { Button } from '@/components/ui/Button';
@@ -318,7 +317,6 @@ function RechercheWizard() {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
-      addRecentQuery(body.queryId);
       router.push(`/shortlist/${body.queryId}`);
     } catch (err) {
       setSubmitError((err as Error).message);

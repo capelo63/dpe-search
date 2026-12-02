@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type CandidateRow } from '@/lib/db';
 import { ShortlistView } from '@/components/ShortlistView';
-import { RecordRecentQuery } from '@/components/RecordRecentQuery';
 import { Chip } from '@/components/ui/Chip';
 
 // SSR : fetch direct Supabase (pas de polling/SSE, cf. POST /api/queries qui
@@ -47,8 +46,6 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">
-      <RecordRecentQuery queryId={query.id} />
-
       {candidates.length > 0 && (
         <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">
           {candidates.length} adresse{candidates.length !== 1 ? 's' : ''} possible
