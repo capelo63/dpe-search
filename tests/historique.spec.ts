@@ -1,0 +1,96 @@
+import { test, expect, type Page } from '@playwright/test';
+import type { CandidateStatus, SearchQuery } from '../types/dpe';
+
+// Non-régression : /historique listait les recherches dont l'id était
+// mémorisé dans le localStorage du navigateur (lib/recent-queries.ts,
+// supprimé) — faux pour un service avec comptes, un utilisateur connecté
+// doit voir TOUTES ses recherches, depuis n'importe quel appareil. La liste
+// vient maintenant de GET /api/queries/history (filtré par RLS côté
+// serveur), avec pagination et un total calculé en base. On simule ici un
+// jeu de données de plus de 20 recherches (37) sans toucher à Supabase, en
+// interceptant cette route.
+
+const TOTAL = 37;
+const PAGE_SIZE = 20;
+
+function mockQuery(index: number): SearchQuery {
+  return {
+    id: `11111111-1111-1111-1111-${String(index).padStart(12, '0')}`,
+    createdAt: new Date(Date.now() - index * 60_000).toISOString(),
+    userId: '00000000-0000-0000-0000-000000000000',
+    codePostal: '13001',
+    codesPostaux: ['13001'],
+    etiquetteDpe: 'C',
+    etiquetteGes: 'C',
+    consoEpMin: 200,
+    consoEpMax: 200,
+    emissionGesMin: 8,
+    emissionGesMax: 8,
+    surfaceMin: null,
+    surfaceMax: null,
+    etageMin: null,
+    etageMax: null,
+    nbLotsMin: null,
+    nbLotsMax: null,
+    nbNiveauMax: null,
+    anneeConstructionMax: null,
+    chercherToutMarseille: false,
+    listingUrl: null,
+    listingAgence: null,
+    listingPrix: null,
+    notes: null,
+  };
+}
+
+function mockEntry(index: number) {
+  const statusCounts: Partial<Record<CandidateStatus, number>> = { a_verifier: 1 };
+  return { query: mockQuery(index), candidateCount: 1, statusCounts };
+}
+
+async function mockHistoryRoute(page: Page) {
+  await page.route('**/api/queries/history**', async (route) => {
+    const url = new URL(route.request().url());
+    const offset = Number(url.searchParams.get('offset') ?? '0');
+    const limit = Number(url.searchParams.get('limit') ?? String(PAGE_SIZE));
+    const entries = Array.from({ length: TOTAL }, (_, i) => mockEntry(i)).slice(offset, offset + limit);
+    const hasMore = offset + entries.length < TOTAL;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entries, total: TOTAL, hasMore }) });
+  });
+}
+
+test('total et pagination : "Voir plus" charge la suite, le total vient de la base', async ({ page }) => {
+  await mockHistoryRoute(page);
+  await page.goto('/historique');
+
+  await expect(page.locator(`text=${TOTAL} recherches`)).toBeVisible();
+  await expect(page.locator('ul > li')).toHaveCount(PAGE_SIZE);
+  await expect(page.locator('button:has-text("Voir plus")')).toBeVisible();
+
+  await page.locator('button:has-text("Voir plus")').click();
+
+  await expect(page.locator('ul > li')).toHaveCount(TOTAL);
+  // Toutes les pages chargées : le total affiché ne change pas, le bouton disparaît.
+  await expect(page.locator(`text=${TOTAL} recherches`)).toBeVisible();
+  await expect(page.locator('button:has-text("Voir plus")')).toHaveCount(0);
+});
+
+test('la liste ne dépend pas du localStorage (vide ou rempli de côté)', async ({ page }) => {
+  await mockHistoryRoute(page);
+
+  // 1er chargement, localStorage vide.
+  await page.goto('/historique');
+  await expect(page.locator(`text=${TOTAL} recherches`)).toBeVisible();
+  const countWithEmptyStorage = await page.locator('ul > li').count();
+
+  // On y dépose un vieux localStorage d'avant ce correctif (anciennes clés,
+  // ids d'une autre recherche) pour vérifier qu'il n'a plus aucune influence.
+  await page.evaluate(() => {
+    window.localStorage.setItem('dpe-search:recent-queries', JSON.stringify(['some-other-id-1', 'some-other-id-2']));
+  });
+  await page.reload();
+  await expect(page.locator(`text=${TOTAL} recherches`)).toBeVisible();
+  const countWithGarbageStorage = await page.locator('ul > li').count();
+
+  expect(countWithGarbageStorage).toBe(countWithEmptyStorage);
+  expect(countWithGarbageStorage).toBe(PAGE_SIZE);
+});

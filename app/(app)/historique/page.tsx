@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { getRecentQueryIds, removeRecentQueries, clearRecentQueries } from '@/lib/recent-queries';
 import type { CandidateStatus, SearchQuery } from '@/types/dpe';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
@@ -16,6 +15,8 @@ type HistoryEntry = {
 };
 
 type LoadState = 'loading' | 'empty' | 'loaded' | 'error';
+
+const PAGE_SIZE = 20;
 
 const STATUS_ORDER: CandidateStatus[] = ['a_verifier', 'visite', 'confirme', 'ecarte'];
 
@@ -51,50 +52,48 @@ function formatRelativeDate(iso: string): string {
 export default function HistoriquePage() {
   const [state, setState] = useState<LoadState>('loading');
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    // getRecentQueryIds() ne fournit que des UUID (lib/recent-queries.ts) :
-    // le contenu réellement affiché (entries ci-dessous) vient toujours de
-    // POST /api/queries/batch, qui lit en base via un client lié à la
-    // session, donc filtré par les policies RLS — jamais directement de ce
-    // localStorage, qui peut au pire contenir des ids d'un autre compte
-    // ayant partagé ce navigateur (sans conséquence, cf. lib/recent-queries.ts).
-    const ids = getRecentQueryIds();
-    if (ids.length === 0) {
-      setState('empty');
-      return;
+  // Toujours depuis la base (GET /api/queries/history, filtré par les
+  // policies RLS) : jamais depuis un id mémorisé côté navigateur — un
+  // utilisateur connecté doit voir TOUTES ses recherches, depuis n'importe
+  // quel appareil, pas seulement celles lancées depuis ce navigateur-ci.
+  async function fetchPage(offset: number, replace: boolean) {
+    if (replace) {
+      setState('loading');
+    } else {
+      setLoadingMore(true);
     }
+    try {
+      const res = await fetch(`/api/queries/history?offset=${offset}&limit=${PAGE_SIZE}`);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
+      const { entries: pageEntries, total: pageTotal, hasMore: pageHasMore } = body as {
+        entries: HistoryEntry[];
+        total: number;
+        hasMore: boolean;
+      };
+      setTotal(pageTotal);
+      setHasMore(pageHasMore);
+      setEntries((prev) => (replace ? pageEntries : [...prev, ...pageEntries]));
+      setState(pageTotal === 0 ? 'empty' : 'loaded');
+    } catch (err) {
+      setErrorMessage((err as Error).message);
+      setState('error');
+    } finally {
+      if (!replace) setLoadingMore(false);
+    }
+  }
 
-    fetch('/api/queries/batch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids }),
-    })
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
-        return body as { entries: HistoryEntry[]; missing: string[] };
-      })
-      .then((body) => {
-        if (body.missing.length > 0) removeRecentQueries(body.missing);
-        setEntries(body.entries);
-        setState(body.entries.length === 0 ? 'empty' : 'loaded');
-      })
-      .catch((err: Error) => {
-        setErrorMessage(err.message);
-        setState('error');
-      });
+  useEffect(() => {
+    fetchPage(0, true);
   }, []);
 
-  function handleClearHistory() {
-    const confirmed = window.confirm(
-      "Vider l'historique local ? Les recherches restent en base, mais tu ne les verras plus ici depuis ce navigateur."
-    );
-    if (!confirmed) return;
-    clearRecentQueries();
-    setEntries([]);
-    setState('empty');
+  function handleLoadMore() {
+    fetchPage(entries.length, false);
   }
 
   function handleExport() {
@@ -110,7 +109,14 @@ export default function HistoriquePage() {
   return (
     <main className="mx-auto max-w-4xl px-6 py-12">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold text-ink">Mes recherches</h1>
+        <div>
+          <h1 className="text-2xl font-extrabold text-ink">Mes recherches</h1>
+          {state === 'loaded' && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {total} recherche{total !== 1 ? 's' : ''}
+            </p>
+          )}
+        </div>
         {state !== 'empty' && <Button href="/recherche">Nouvelle recherche</Button>}
       </div>
 
@@ -133,19 +139,26 @@ export default function HistoriquePage() {
         )}
 
         {state === 'loaded' && (
-          <ul className="space-y-3">
-            {entries.map((entry) => (
-              <HistoryRow key={entry.query.id} entry={entry} />
-            ))}
-          </ul>
+          <>
+            <ul className="space-y-3">
+              {entries.map((entry) => (
+                <HistoryRow key={entry.query.id} entry={entry} />
+              ))}
+            </ul>
+
+            {hasMore && (
+              <div className="mt-6 flex justify-center">
+                <Button variant="secondary" type="button" onClick={handleLoadMore} disabled={loadingMore}>
+                  {loadingMore ? 'Chargement…' : 'Voir plus'}
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </div>
 
       {state === 'loaded' && (
         <div className="mt-10 flex gap-4 text-sm font-bold text-muted-foreground">
-          <button type="button" onClick={handleClearHistory} className="hover:underline">
-            Vider l&apos;historique local
-          </button>
           <button type="button" onClick={handleExport} className="hover:underline">
             Exporter en JSON
           </button>
