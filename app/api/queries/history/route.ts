@@ -64,7 +64,14 @@ export async function GET(request: Request) {
   } = await supabase
     .from('dpe_search_query')
     .select('*', { count: 'exact' })
+    // Tri stable pour une pagination par offset : created_at seul ne suffit
+    // pas, deux recherches peuvent partager exactement le même timestamp
+    // (même now() au tick près) — sans tiebreaker, Postgres est alors libre
+    // de les rendre dans un ordre différent d'une requête à l'autre, ce qui
+    // peut dupliquer une ligne sur deux pages ou en faire disparaître une.
+    // id (clé primaire, toujours unique) élimine toute égalité.
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .range(offset, offset + limit - 1);
 
   if (queryError) {

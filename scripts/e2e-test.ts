@@ -275,6 +275,96 @@ function runRateLimitTest(): 'ok' | 'fail' {
   return ok ? 'ok' : 'fail';
 }
 
+/**
+ * Simule le tri que Postgres/PostgREST applique réellement pour
+ * GET /api/queries/history, sur un jeu de lignes où plusieurs partagent
+ * exactement le même created_at (cas explicitement demandé : deux
+ * recherches créées à la même date) — pas une requête Supabase réelle (pas
+ * d'accès à la base dans cet environnement), mais le même comparateur à
+ * deux clés que la route pose en base (created_at desc, id desc).
+ */
+function sortLikeHistoryRoute<T extends { createdAt: string; id: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
+    return a.id < b.id ? 1 : -1;
+  });
+}
+
+function runHistoryPaginationOrderTest(): 'ok' | 'fail' {
+  let ok = true;
+
+  function check(label: string, actual: unknown, expected: unknown) {
+    const pass = actual === expected;
+    console.log(`  ${pass ? '✓' : '✗'} ${label} : "${actual}" (attendu "${expected}")`);
+    if (!pass) ok = false;
+  }
+
+  // Garde structurelle : la route doit trier par created_at PUIS par id (le
+  // seul champ garanti unique sur cette table), dans cet ordre précis, avant
+  // le .range() qui pagine — sinon deux recherches partageant exactement le
+  // même created_at (même tick de now()) n'ont aucun ordre relatif garanti
+  // d'une requête à l'autre : Postgres peut les rendre dans un ordre
+  // différent selon le plan d'exécution, ce qui duplique ou fait disparaître
+  // une ligne entre deux pages d'une pagination par offset.
+  const routeSource = readFileSync(`${REPO_ROOT}app/api/queries/history/route.ts`, 'utf-8');
+  const orderCreatedAtIdx = routeSource.indexOf(".order('created_at'");
+  const orderIdIdx = routeSource.indexOf(".order('id'");
+  const rangeIdx = routeSource.indexOf('.range(');
+  check('tri par created_at présent', orderCreatedAtIdx !== -1, true);
+  check('tri par id (tiebreaker) présent', orderIdIdx !== -1, true);
+  check('created_at trié avant id', orderCreatedAtIdx < orderIdIdx, true);
+  check('les deux tris précèdent .range() (pagination)', orderIdIdx < rangeIdx, true);
+
+  // Cas de test demandé : plusieurs recherches avec un created_at identique,
+  // à cheval sur une frontière de page. Avec le tiebreaker id, le tri est
+  // total (jamais deux lignes à égalité) : découper le résultat trié en
+  // pages consécutives ne peut donc ni dupliquer ni sauter une ligne, quel
+  // que soit le nombre de dates identiques.
+  const SAME_DATE = '2026-12-02T10:00:00.000Z';
+  const rows = [
+    { id: 'a', createdAt: '2026-12-02T11:00:00.000Z' },
+    { id: 'b', createdAt: SAME_DATE },
+    { id: 'c', createdAt: SAME_DATE },
+    { id: 'd', createdAt: SAME_DATE },
+    { id: 'e', createdAt: '2026-12-02T09:00:00.000Z' },
+  ];
+  // Rejoue le tri plusieurs fois à partir d'un ordre d'entrée différent à
+  // chaque fois : un tri non déterministe (pas de tiebreaker, ou un
+  // tiebreaker dont le sens changerait) produirait un ordre relatif
+  // différent entre les lignes à égalité d'une fois sur l'autre.
+  const shuffledInputs = [rows, [...rows].reverse(), [rows[2], rows[0], rows[4], rows[1], rows[3]]];
+  const sortedResults = shuffledInputs.map((input) => sortLikeHistoryRoute(input).map((r) => r.id));
+  check(
+    'tri identique quel que soit l\'ordre d\'entrée (dates à égalité départagées par id)',
+    JSON.stringify(sortedResults[0]),
+    JSON.stringify(sortedResults[1])
+  );
+  check(
+    'tri identique (3e permutation)',
+    JSON.stringify(sortedResults[0]),
+    JSON.stringify(sortedResults[2])
+  );
+
+  // Pagine le résultat trié en pages de 2 (offset 0, 2, 4) : chaque id ne
+  // doit apparaître que dans exactement une page.
+  const sorted = sortLikeHistoryRoute(rows);
+  const pageSize = 2;
+  const pages: string[][] = [];
+  for (let offset = 0; offset < sorted.length; offset += pageSize) {
+    pages.push(sorted.slice(offset, offset + pageSize).map((r) => r.id));
+  }
+  const flattened = pages.flat();
+  check('aucune recherche dupliquée entre les pages', new Set(flattened).size, flattened.length);
+  check('aucune recherche manquante entre les pages', flattened.length, rows.length);
+
+  console.log(
+    ok
+      ? '[Phase 0] ✅  GET /api/queries/history trie par (created_at, id) : pagination stable même avec des dates identiques.'
+      : '[Phase 0] ⚠️  régression détectée.'
+  );
+  return ok ? 'ok' : 'fail';
+}
+
 function rawAdemeLine(overrides: Partial<RawAdemeLine>): RawAdemeLine {
   return {
     numero_dpe: 'DPE-TEST',
@@ -752,6 +842,8 @@ async function main() {
   const phase0SafeRedirect = runSafeRedirectTest();
   console.log('');
   const phase0RateLimit = runRateLimitTest();
+  console.log('');
+  const phase0HistoryOrder = runHistoryPaginationOrderTest();
   const phase0 = [
     phase0Bdnb,
     phase0Labels,
@@ -760,6 +852,7 @@ async function main() {
     phase0ParseAnnonce,
     phase0SafeRedirect,
     phase0RateLimit,
+    phase0HistoryOrder,
   ].every((r) => r === 'ok')
     ? 'ok'
     : 'fail';

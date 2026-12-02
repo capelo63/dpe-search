@@ -94,3 +94,32 @@ test('la liste ne dépend pas du localStorage (vide ou rempli de côté)', async
   expect(countWithGarbageStorage).toBe(countWithEmptyStorage);
   expect(countWithGarbageStorage).toBe(PAGE_SIZE);
 });
+
+test('dates identiques à cheval sur une page : aucune recherche dupliquée ni manquante', async ({ page }) => {
+  // 4 recherches avec exactement le même created_at, à cheval sur la
+  // frontière page 1 / page 2 (offset 20) : simule ce que renvoie
+  // GET /api/queries/history une fois trié par (created_at desc, id desc,
+  // cf. app/api/queries/history/route.ts) — un ordre total malgré l'égalité
+  // des dates, donc jamais de doublon ni de trou entre deux pages.
+  const SAME_DATE = new Date().toISOString();
+  await page.route('**/api/queries/history**', async (route) => {
+    const url = new URL(route.request().url());
+    const offset = Number(url.searchParams.get('offset') ?? '0');
+    const limit = Number(url.searchParams.get('limit') ?? String(PAGE_SIZE));
+    const allEntries = Array.from({ length: TOTAL }, (_, i) => mockEntry(i));
+    for (const i of [18, 19, 20, 21]) {
+      allEntries[i].query.createdAt = SAME_DATE;
+    }
+    const entries = allEntries.slice(offset, offset + limit);
+    const hasMore = offset + entries.length < TOTAL;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entries, total: TOTAL, hasMore }) });
+  });
+
+  await page.goto('/historique');
+  await expect(page.locator(`text=${TOTAL} recherches`)).toBeVisible();
+  await page.locator('button:has-text("Voir plus")').click();
+  await expect(page.locator('ul > li')).toHaveCount(TOTAL);
+
+  const hrefs = await page.locator('ul > li a').evaluateAll((links) => links.map((l) => l.getAttribute('href')));
+  expect(new Set(hrefs).size).toBe(TOTAL);
+});
