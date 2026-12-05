@@ -122,7 +122,10 @@ test('annonce collée (conso + étage détectés, pas de GES) : GES reste posée
   // Récap : aucune "Question X sur N" parasite (pas de barre de progression
   // du tout sur cet écran).
   await page.waitForURL(/step=recap/);
-  await expect(page.locator('text=On a compris ça')).toBeVisible();
+  // Par rôle, pas par texte : `text=` matchait aussi #__next-route-announcer__
+  // (zone aria-live de Next qui répète le titre après une navigation client,
+  // présente ou non selon le timing) -> violation du mode strict intermittente.
+  await expect(page.getByRole('heading', { name: /On a compris ça/ })).toBeVisible();
   await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
   await page.locator('button:has-text("Continuer")').click();
 
