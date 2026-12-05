@@ -4,6 +4,7 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type CandidateRow } from '@/lib/db';
 import { ShortlistView } from '@/components/ShortlistView';
 import { Chip } from '@/components/ui/Chip';
+import { resultsHeading } from '@/lib/copy';
 
 // SSR : fetch direct Supabase (pas de polling/SSE, cf. POST /api/queries qui
 // a déjà tout persisté avant de renvoyer queryId). Le rendu interactif
@@ -44,13 +45,26 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
   const query = searchQueryFromRow(queryRow as SearchQueryRow);
   const candidates = (candidateRows ?? []).map((r) => candidateFromRow(r as CandidateRow));
 
+  // Titre calculé à partir des candidats : un seul arrondissement -> « ce
+  // quartier » + son nom ; plusieurs (ou « Tout Marseille ») -> « le quartier »
+  // sans nom (cf. lib/copy.ts). Seul le code postal par candidat est connu.
+  const heading = resultsHeading(
+    candidates.map((c) => c.codePostal),
+    query.chercherToutMarseille
+  );
+  const count = `${candidates.length} adresse${candidates.length !== 1 ? 's' : ''} possible${
+    candidates.length !== 1 ? 's' : ''
+  }`;
+
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">
       {candidates.length > 0 && (
-        <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">
-          {candidates.length} adresse{candidates.length !== 1 ? 's' : ''} possible
-          {candidates.length !== 1 ? 's' : ''}
-        </h1>
+        <>
+          <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">{heading.title}</h1>
+          <p data-testid="results-subtitle" className="mt-1 text-base text-ink-secondary">
+            {heading.district ? `${heading.district} · ${count}` : count}
+          </p>
+        </>
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">

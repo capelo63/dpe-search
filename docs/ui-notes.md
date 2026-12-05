@@ -1,5 +1,7 @@
 # Notes UI
 
+Les textes sont dans `lib/copy.ts` ; le nom dans `lib/brand.ts`.
+
 ## Refonte Ouestcebien (checkpoint UI, cf. PR "refonte de l'interface")
 
 Passage d'un formulaire d'outil perso à un parcours grand public, guidé,
