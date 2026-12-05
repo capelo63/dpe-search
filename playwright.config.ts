@@ -52,7 +52,7 @@ export default defineConfig({
     },
     {
       name: 'homepage-public',
-      testMatch: 'homepage-public.spec.ts',
+      testMatch: ['homepage-public.spec.ts', 'copy.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

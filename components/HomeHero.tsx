@@ -7,6 +7,7 @@ import { parseAnnonce } from '@/lib/parse-annonce';
 import { writeRechercheDraft } from '@/lib/recherche-draft';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
+import { COPY } from '@/lib/copy';
 
 const PLACEHOLDER_ANNONCE = `Bel appartement traversant au 2e étage d'une résidence calme.
 DPE : conso 296 kWh/m²/an, émissions 54 kg CO2/m²/an.
@@ -43,15 +44,17 @@ export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
     <section className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
       <div>
         <p className="text-sm font-extrabold uppercase tracking-wide text-primary">
-          Pour les acheteurs et les curieux
+          {COPY.home.eyebrow}
         </p>
         <h1 className="mt-3 text-4xl font-extrabold leading-snug text-ink sm:text-5xl">
-          L&apos;annonce n&apos;a pas d&apos;adresse. <Highlight>On la retrouve !</Highlight>
+          <span lang="en">
+            {COPY.home.h1Before}
+            <Highlight>{COPY.home.h1Highlight}</Highlight>
+            {COPY.home.h1After}
+          </span>
         </h1>
-        <p className="mt-5 text-lg text-ink-secondary">
-          Colle l&apos;annonce, réponds à trois questions sur le diagnostic énergétique, et vois les
-          logements qui correspondent, sur une carte.
-        </p>
+        <p className="mt-3 text-2xl font-extrabold text-ink">{COPY.home.answer}</p>
+        <p className="mt-5 text-lg text-ink-secondary">{COPY.home.explainer}</p>
       </div>
 
       <form

@@ -8,6 +8,7 @@ import { CarteCandidats } from './CarteCandidats';
 import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
+import { COPY } from '@/lib/copy';
 
 export function ShortlistView({
   query,
@@ -119,10 +120,13 @@ export function ShortlistView({
       <div className="mt-8">
         <EmptyState
           icon={<SearchIllustration />}
-          title={<>Aucune adresse pour l&apos;instant</>}
-          description="Le diagnostic n'est peut-être pas encore publié, ou une valeur est légèrement différente de celle de l'annonce."
+          title={COPY.empty.title}
+          description={COPY.empty.text}
         >
-          <Essaie query={query} />
+          <Button href={`/recherche?queryId=${query.id}`}>Modifier la recherche</Button>
+          <Button variant="secondary" href="/">
+            Nouvelle annonce
+          </Button>
         </EmptyState>
       </div>
     );
@@ -199,25 +203,6 @@ export function ShortlistView({
       <p className="text-center text-xs text-muted-foreground">
         Résultats classés par probabilité, d&apos;après les diagnostics publics.
       </p>
-    </div>
-  );
-}
-
-function Essaie({ query }: { query: SearchQuery }) {
-  return (
-    <div className="w-full text-center">
-      <p className="mb-3 text-sm font-bold text-ink">Essaie plutôt :</p>
-      <ul className="mx-auto inline-block list-disc space-y-1 pl-5 text-left text-sm text-muted-foreground">
-        {!query.chercherToutMarseille && <li>Élargir à tout Marseille</li>}
-        {query.etageMin != null && <li>Retirer l&apos;étage, si tu n&apos;es pas sûr</li>}
-        <li>Vérifier la consommation et les émissions dans l&apos;annonce</li>
-      </ul>
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-        <Button href={`/recherche?queryId=${query.id}`}>Modifier la recherche</Button>
-        <Button variant="secondary" href="/">
-          Nouvelle annonce
-        </Button>
-      </div>
     </div>
   );
 }

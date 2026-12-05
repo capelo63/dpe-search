@@ -4,7 +4,7 @@ import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
 import { sanitizeNextPath } from '@/lib/safe-redirect';
-import { resolveLoginMessage } from '@/lib/login-messages';
+import { resolveLoginMessage, sendErrorMessageKey } from '@/lib/login-messages';
 import { Button } from '@/components/ui/Button';
 
 // Magic link email uniquement (pas de mot de passe, pas d'OAuth en V1, cf.
@@ -45,7 +45,9 @@ function LoginForm() {
       if (error) throw error;
       setStatus('sent');
     } catch (err) {
-      setErrorMessage((err as Error).message);
+      // Jamais le message technique brut (« email rate limit exceeded »,
+      // « NetworkError… ») : toujours un texte de la liste blanche.
+      setErrorMessage(resolveLoginMessage(sendErrorMessageKey(err)));
       setStatus('error');
     }
   }

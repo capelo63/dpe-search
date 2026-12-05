@@ -1,3 +1,5 @@
+import { COPY } from '@/lib/copy';
+
 /**
  * Messages affichables sur /login (ex. "connecte-toi pour lancer ta
  * recherche" quand HomeHero redirige un visiteur déconnecté). Jamais le
@@ -9,6 +11,10 @@
  */
 const LOGIN_MESSAGES = {
   'connexion-requise': 'Connecte-toi pour lancer ta recherche',
+  // Clés internes (jamais lues depuis l'URL par le flux normal, mais
+  // résolues par la même liste blanche que les autres) : erreurs d'envoi.
+  'limite-envoi': COPY.login.rateLimited,
+  'envoi-impossible': COPY.login.sendFailed,
 } as const satisfies Record<string, string>;
 
 export type LoginMessageKey = keyof typeof LOGIN_MESSAGES;
@@ -19,4 +25,23 @@ export function resolveLoginMessage(key: string | null): string | null {
     return LOGIN_MESSAGES[key as LoginMessageKey];
   }
   return null;
+}
+
+/**
+ * Clé de message pour une erreur d'envoi du lien magique. Supabase renvoie
+ * un statut 429 (code `over_email_send_rate_limit`, ou `over_request_rate_limit`
+ * selon la limite atteinte) quand on redemande un lien trop vite ; tout le
+ * reste (réseau coupé, serveur indisponible…) retombe sur le message
+ * générique — jamais le texte technique de l'erreur.
+ */
+export function sendErrorMessageKey(err: unknown): LoginMessageKey {
+  const e = err as { status?: number; code?: string } | null;
+  if (
+    e?.status === 429 ||
+    e?.code === 'over_email_send_rate_limit' ||
+    e?.code === 'over_request_rate_limit'
+  ) {
+    return 'limite-envoi';
+  }
+  return 'envoi-impossible';
 }
