@@ -16,7 +16,12 @@ test('visiteur déconnecté sur / : pas de redirection, la page s\'affiche', asy
   const response = await page.goto('/');
   expect(response?.status()).toBe(200);
   expect(new URL(page.url()).pathname).toBe('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText("On la retrouve");
+  const h1 = page.getByRole('heading', { level: 1 });
+  await expect(h1).toContainText('Where is bien ?');
+  // Fragment anglais dans une page française : balisé lang="en".
+  await expect(h1.locator('span[lang="en"]')).toHaveCount(1);
+  await expect(page.locator('body')).toContainText('Le bien est dans ce quartier !');
+  await expect(page).toHaveTitle('Where is bien ? — retrouve l\u2019adresse d\u2019une annonce');
   // En-tête : "Comment ça marche" + "Connexion", jamais "Mes recherches".
   await expect(page.locator('header a[href="/login"]')).toBeVisible();
   await expect(page.locator('header a[href="/historique"]')).toHaveCount(0);
@@ -89,4 +94,36 @@ test('/login?message=clé-inconnue : n\'affiche aucun texte arbitraire', async (
   // La bulle de message ne doit tout simplement pas exister quand la clé est
   // inconnue (pas de texte vide ou de bulle "fantôme" non plus).
   await expect(page.locator('[data-testid="login-message"]')).toHaveCount(0);
+});
+
+// Limite d'envoi (429, code over_email_send_rate_limit) : jamais le texte
+// technique brut de Supabase, toujours le message de lib/copy.ts.
+test('/login : limite d\'envoi 429 -> message de patience, pas « email rate limit exceeded »', async ({ page }) => {
+  await page.route('**/auth/v1/otp**', (route) =>
+    route.fulfill({
+      status: 429,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 429,
+        error_code: 'over_email_send_rate_limit',
+        msg: 'email rate limit exceeded',
+      }),
+    })
+  );
+  await page.goto('/login');
+  await page.locator('#email').fill('visiteur@example.com');
+  await page.locator('button[type="submit"]').click();
+  await expect(page.locator('body')).toContainText('Patiente une minute avant de redemander un lien.');
+  await expect(page.locator('body')).not.toContainText(/rate limit/i);
+});
+
+test('/login : erreur réseau à l\'envoi -> message générique, pas « NetworkError »', async ({ page }) => {
+  await page.route('**/auth/v1/otp**', (route) => route.abort('failed'));
+  await page.goto('/login');
+  await page.locator('#email').fill('visiteur@example.com');
+  await page.locator('button[type="submit"]').click();
+  await expect(page.locator('body')).toContainText(
+    'Impossible d\u2019envoyer le lien pour le moment. Réessaie dans un instant.'
+  );
+  await expect(page.locator('body')).not.toContainText(/NetworkError|Failed to fetch/i);
 });

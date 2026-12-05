@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
-import { BRAND_NAME, BRAND_SUBTITLE } from '@/lib/brand';
+import { COPY } from '@/lib/copy';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -10,8 +10,8 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: BRAND_NAME,
-  description: BRAND_SUBTITLE,
+  title: COPY.meta.title,
+  description: COPY.meta.description,
 };
 
 // Header global délégué à app/(app)/layout.tsx : /recherche (hors du groupe
