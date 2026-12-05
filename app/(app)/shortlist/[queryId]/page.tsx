@@ -4,7 +4,7 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type CandidateRow } from '@/lib/db';
 import { ShortlistView } from '@/components/ShortlistView';
 import { Chip } from '@/components/ui/Chip';
-import { resultsHeading } from '@/lib/copy';
+import { COPY, resultsHeading } from '@/lib/copy';
 
 // SSR : fetch direct Supabase (pas de polling/SSE, cf. POST /api/queries qui
 // a déjà tout persisté avant de renvoyer queryId). Le rendu interactif
@@ -52,9 +52,7 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
     candidates.map((c) => c.codePostal),
     query.chercherToutMarseille
   );
-  const count = `${candidates.length} adresse${candidates.length !== 1 ? 's' : ''} possible${
-    candidates.length !== 1 ? 's' : ''
-  }`;
+  const count = COPY.resultsCount(candidates.length);
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">

@@ -27,6 +27,10 @@ export const COPY = {
     titleManyDistricts: 'Le bien est dans le quartier !',
   },
 
+  // Décompte affiché sous le titre des résultats : « probables », jamais
+  // « exactes » (le produit propose des adresses probables).
+  resultsCount: (n: number) => `${n} adresse${n !== 1 ? 's' : ''} probable${n !== 1 ? 's' : ''}`,
+
   empty: {
     title: 'Le bien reste introuvable.',
     text: "Aucune adresse ne correspond à ces critères. Essaie d'élargir le quartier ou de retirer l'étage.",
@@ -42,7 +46,7 @@ export const COPY = {
     description:
       "Retrouve les adresses probables d'une annonce immobilière à partir de son diagnostic énergétique.",
   },
-} as const;
+};
 
 /**
  * Nom d'arrondissement affiché pour un code postal marseillais
