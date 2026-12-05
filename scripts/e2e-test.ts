@@ -410,7 +410,7 @@ function runAdemeSurfaceSanityTest(): 'ok' | 'fail' {
 
 /**
  * lib/parse-annonce.ts::parseAnnonce() — pré-remplissage du parcours
- * /recherche depuis le texte collé d'une annonce (refonte UI Ouestcebien).
+ * /recherche depuis le texte collé d'une annonce (refonte UI).
  * Onze formulations réalistes, dont le cas de référence 25 Boulevard
  * Boisson et le piège explicitement demandé : "immeuble de 5 étages" ne
  * doit jamais être pris pour l'étage du logement.

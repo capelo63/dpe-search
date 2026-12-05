@@ -1,8 +1,8 @@
 # Notes UI
 
-Les textes sont dans `lib/copy.ts` ; le nom dans `lib/brand.ts`.
+Nom : `lib/brand.ts` (nom, logo, domaine, URL publique) ; textes : `lib/copy.ts`.
 
-## Refonte Ouestcebien (checkpoint UI, cf. PR "refonte de l'interface")
+## Refonte de l'interface (checkpoint UI, cf. PR "refonte de l'interface")
 
 Passage d'un formulaire d'outil perso à un parcours grand public, guidé,
 mobile d'abord. Le fonctionnement métier (recherche, scoring, auth,
@@ -134,8 +134,8 @@ public non technique.
   (N)" au-dessus de la liste — jamais perdus, juste mis de côté. Le statut
   `visite` reste supporté par l'API/le modèle de données mais n'a pas de
   bouton dédié dans cette carte (seuls Garder/Écarter sont exposés).
-- **Marque centralisée** (`lib/brand.ts` : `BRAND_NAME`, `BRAND_SUBTITLE`,
-  `BRAND_ACCENT_SUFFIX`) : un futur rebrand se résume à modifier ce fichier.
+- **Marque centralisée** (`lib/brand.ts` : `BRAND_NAME`, `BRAND_LOGO_PARTS`,
+  `BRAND_DOMAIN`, `BRAND_URL`, `BRAND_SUBTITLE`) : un futur rebrand se résume à modifier ce fichier.
   `components/ui/Logo.tsx` (nouveau) rend le logo texte partagé par le
   header global et l'en-tête du parcours `/recherche`. `app/layout.tsx`
   (title/description), le pied de page de l'accueil (nouvelle ligne de

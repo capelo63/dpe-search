@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
-// Design system Ouestcebien : principal = fond accent plein, hauteur min 56px,
+// Design system : principal = fond accent plein, hauteur min 56px,
 // poids 800 ; secondaire = contour 2px encre, fond transparent, hauteur min 44px.
 // "muted" : état actif discret (ex. "Écarté"), fond gris clair sans accent —
 // jamais utilisé comme bouton principal d'un écran.

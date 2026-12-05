@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    /* Palette Ouestcebien (brief refonte UI) — équivalents HSL des hex validés :
+    /* Palette (brief refonte UI) — équivalents HSL des hex validés :
        encre #14213D, texte secondaire #3F4A63, fond #F6F7FB, cartes #FFFFFF,
        bordure douce #DCE0EC, accent #2B44FF, sélection #EEF1FF. */
     --background: 228 25% 98%;

@@ -24,7 +24,7 @@ en prod) :
 |--------------------------------------------|----------------------|----------|
 | `http://localhost:3000/**`                 | checkpoint auth V1   | dev local |
 | `https://dpe-search.vercel.app/**`         | checkpoint auth V1   | prod actuelle (Vercel) |
-| `https://ouestcebien.fr/**`                | checkpoint 3 (rebrand)| domaine marchand, à ajouter quand il sera configuré — **ne pas retirer l'URL Vercel à ce moment-là** si elle reste accessible |
+| `https://whereisbien.fr/**`                 | checkpoint 3 (rebrand)| domaine marchand (« Where is bien ? »), à ajouter quand il sera configuré — **ne pas retirer l'URL Vercel à ce moment-là** si elle reste accessible |
 
 ## 3. Site URL
 
@@ -32,7 +32,7 @@ Authentication → URL Configuration → **Site URL** :
 
 - Dev : `http://localhost:3000`
 - Prod actuelle : `https://dpe-search.vercel.app`
-- À reconfigurer en `https://ouestcebien.fr` au checkpoint 3.
+- À reconfigurer en `https://whereisbien.fr` au checkpoint 3.
 
 ## 4. Templates d'email
 
