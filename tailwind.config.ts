@@ -38,7 +38,7 @@ const config: Config = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
-        // Tokens de marque explicites (brief refonte UI Ouestcebien) : utiles
+        // Tokens de marque explicites (brief refonte UI) : utiles
         // là où le nommage shadcn générique (primary/accent/muted...) ne
         // suffit pas à exprimer une intention précise du design (ex. le
         // jaune de surlignage, distinct de tout bouton/accent).

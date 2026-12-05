@@ -127,3 +127,17 @@ test('/login : erreur réseau à l\'envoi -> message générique, pas « Network
   );
   await expect(page.locator('body')).not.toContainText(/NetworkError|Failed to fetch/i);
 });
+
+// Nom et logo (lib/brand.ts) : « where is bien ? » en en-tête, « Where is bien ? »
+// en pied de page, aucune trace de l'ancien nom dans l'interface.
+test('/ : logo et nom « Where is bien ? », plus d\'ancien nom', async ({ page }) => {
+  await page.goto('/');
+  const logo = page.locator('header [lang="en"]').first();
+  await expect(logo).toHaveText(/where is bien\s\?/);
+  await expect(logo.locator('span.text-primary')).toHaveText('bien');
+  await expect(page.locator('footer')).toContainText(/Where is bien\s\?/);
+  await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', /Where is bien/);
+  await expect(page.locator('body')).not.toContainText(/ouestcebien/i);
+  const html = await page.content();
+  expect(html).not.toMatch(/ouestcebien/i);
+});

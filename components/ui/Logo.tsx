@@ -1,32 +1,35 @@
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import { BRAND_NAME, BRAND_ACCENT_SUFFIX } from '@/lib/brand';
+import { BRAND_LOGO_PARTS } from '@/lib/brand';
 
 /**
- * Logo texte partagé (header global, en-tête du parcours /recherche) : nom
- * de marque en 800, suffixe + "?" en accent. Un seul endroit à changer
- * (lib/brand.ts) pour un futur rebrand.
+ * Logo texte partagé (header global, en-tête du parcours /recherche) :
+ * « where is » et « ? » en encre, « bien » en accent, poids 800. Le nom est
+ * en anglais dans une page française : lang="en". Pas de retour à la ligne
+ * (whitespace-nowrap). Un seul endroit à changer (lib/brand.ts) pour un
+ * futur rebrand.
  */
 export function Logo({ className, href }: { className?: string; href?: string }) {
-  const splitIndex = BRAND_NAME.length - BRAND_ACCENT_SUFFIX.length;
-  const prefix = BRAND_NAME.slice(0, splitIndex);
-  const accentSuffix = BRAND_NAME.slice(splitIndex);
-
+  const classes = cn('whitespace-nowrap font-extrabold text-ink', className);
   const content = (
     <>
-      {prefix}
-      <span className="text-primary">{accentSuffix}</span>
-      <span className="text-primary">?</span>
+      {BRAND_LOGO_PARTS.before}
+      <span className="text-primary">{BRAND_LOGO_PARTS.accent}</span>
+      {BRAND_LOGO_PARTS.after}
     </>
   );
 
   if (href) {
     return (
-      <Link href={href} className={cn('font-extrabold text-ink', className)}>
+      <Link href={href} lang="en" className={classes}>
         {content}
       </Link>
     );
   }
 
-  return <span className={cn('font-extrabold text-ink', className)}>{content}</span>;
+  return (
+    <span lang="en" className={classes}>
+      {content}
+    </span>
+  );
 }
