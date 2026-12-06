@@ -93,6 +93,10 @@ export function ShortlistView({
     groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === key)));
   const noDateMatch = Boolean(effectiveQuery.dateDpe) && groups.length > 0 && !hasConfirmed('date');
   const noSurfaceMatch = surfaceReference != null && groups.length > 0 && !hasConfirmed('surface');
+  const BDNB_KEYS = ['annee', 'niveaux', 'lots'];
+  const bdnbUnavailable = groups.some((g) =>
+    g.members.some((m) => m.unverified.some((c) => BDNB_KEYS.includes(c.key)))
+  );
   const allUnlikely = ranked.length > 0 && ranked.every((g) => g.primary.level === 'peu_probable');
 
   const handleLocate = useCallback((id: string) => {
@@ -182,6 +186,12 @@ export function ShortlistView({
           {noSurfaceMatch && <p>{COPY.results.noSurfaceMatch}</p>}
           {allUnlikely && <p className="mt-1 font-normal text-ink-secondary">{COPY.results.unlikelyOnly}</p>}
         </div>
+      )}
+
+      {bdnbUnavailable && (
+        <p data-testid="bdnb-notice" role="status" className="text-sm text-muted-foreground">
+          {COPY.results.bdnbUnavailable}
+        </p>
       )}
 
       {ranked.length === 0 ? (

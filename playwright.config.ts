@@ -35,6 +35,28 @@ export default defineConfig({
         NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
       },
     },
+    // Faux backend (Supabase en mémoire + ADEME/BDNB simulés, BDNB en 504) et
+    // un serveur Next dédié branché dessus, pour tests/resultats.spec.ts. Le
+    // préchargement redirige les appels sortants ADEME/BDNB du serveur vers le
+    // faux backend (aucun appel réseau réel).
+    {
+      command: 'node tests/fixtures/mock-backend.cjs',
+      url: 'http://127.0.0.1:4010/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 15_000,
+    },
+    {
+      command: 'npx next dev -p 3921',
+      url: 'http://localhost:3921',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:4010',
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
+        NODE_OPTIONS: '--require ./tests/fixtures/redirect-external-fetch.cjs',
+      NEXT_DIST_DIR: '.next-resultats',
+      },
+    },
   ],
   projects: [
     {
@@ -49,6 +71,11 @@ export default defineConfig({
       name: 'mobile-chromium',
       testMatch: 'recherche-wizard.spec.ts',
       use: { ...devices['Pixel 7'], baseURL: 'http://localhost:3919' },
+    },
+    {
+      name: 'resultats-mock',
+      testMatch: 'resultats.spec.ts',
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3921' },
     },
     {
       name: 'homepage-public',

@@ -106,14 +106,13 @@ function fmt(n: number): string {
  * Évalue chaque critère saisi sur la recherche, puis en déduit un niveau :
  *  - « peu_probable » : au moins un critère saisi est contredit ;
  *  - « tres_probable » : rien n'est contredit ET au moins un critère
- *    discriminant (surface ±2 %, date du DPE, étage, année ±1 an) est
- *    confirmé ;
+ *    discriminant (surface ±2 %, date du DPE, année ±1 an) est confirmé ;
  *  - « possible » : rien n'est contredit, mais rien de discriminant n'est
  *    confirmé (conso et GES sont déjà des pré-filtres de la recherche : ils
  *    ne départagent pas les candidats).
  * Conso EP et émission GES apparaissent comme critères (confirmés si égaux à
  * la valeur saisie, « non vérifiés » si seulement proches — repli ±0,5) mais
- * ne sont jamais discriminants.
+ * ne sont jamais discriminants — l'étage non plus (pré-filtre exact ADEME).
  */
 export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate): CandidateScore {
   const criteria: Criterion[] = [];
@@ -190,7 +189,9 @@ function gesCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | nu
 /**
  * L'étage est un filtre exact côté ADEME (numero_etage_appartement) : tout
  * candidat renvoyé pour une recherche avec étage a donc la donnée, et elle
- * correspond. Confirmé dès que l'étage est saisi.
+ * correspond. Affiché « confirmé » dès que l'étage est saisi, mais NON
+ * discriminant : étant déjà un pré-filtre, il ne départage pas les
+ * candidats et ne suffit pas à porter un candidat à « Très probable ».
  */
 function etageCriterion(query: ScoringQuery): Criterion | null {
   if (query.etageMin == null) return null;
@@ -198,7 +199,7 @@ function etageCriterion(query: ScoringQuery): Criterion | null {
     key: 'etage',
     label: query.etageMin === 0 ? 'Rez-de-chaussée' : `Étage ${query.etageMin}`,
     status: 'confirmed',
-    discriminating: true,
+    discriminating: false,
   };
 }
 

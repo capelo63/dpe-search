@@ -30,6 +30,10 @@ export const COPY = {
     noDateMatch: 'Aucun logement ne correspond à cette date.',
     noSurfaceMatch: 'Aucun logement ne correspond à cette surface (±2 %).',
     unlikelyOnly: 'Les adresses ci-dessous sont peu probables : un critère saisi ne correspond pas.',
+    // Données bâtiment (BDNB) indisponibles pour certains candidats (timeout,
+    // bâtiment non apparié…) : les critères concernés restent « non vérifiés ».
+    bdnbUnavailable:
+      "Certaines informations sur les bâtiments n'ont pas pu être récupérées. Les critères concernés sont affichés « non vérifiés ».",
     diagnostics: (n: number) => `${n} diagnostics`,
     confirmed: 'Confirmé',
     contradicted: 'Contredit',

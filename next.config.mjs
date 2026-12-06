@@ -8,6 +8,9 @@
 // session), cf. ce fichier pour le détail des directives et pourquoi.
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Dossier de build distinct pour le serveur de test des résultats (Playwright) :
+  // plusieurs `next dev` ne doivent pas partager le même .next.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   async headers() {
     return [
       {
