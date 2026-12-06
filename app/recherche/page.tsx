@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { MAX_ADDRESSES } from '@/lib/group';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { readAndClearRechercheDraft } from '@/lib/recherche-draft';
 import { Button } from '@/components/ui/Button';
@@ -326,7 +327,9 @@ function RechercheWizard() {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
-      router.push(`/shortlist/${body.queryId}`);
+      // totalAddresses : adresses avant la limite des 100 meilleures (affiché seulement si dépassée).
+      const total = Number(body.totalAddresses);
+      router.push(`/shortlist/${body.queryId}${Number.isFinite(total) && total > MAX_ADDRESSES ? `?total=${total}` : ''}`);
     } catch (err) {
       setSubmitError((err as Error).message);
       setLoading(false);

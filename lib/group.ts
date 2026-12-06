@@ -1,5 +1,5 @@
 import type { ScoredCandidate } from '@/lib/scoring';
-import { compareRelevance } from '@/lib/scoring';
+import { compareRelevance, type CandidateScore } from '@/lib/scoring';
 
 /**
  * Plusieurs DPE peuvent décrire le même logement (même clé d'adresse, mêmes
@@ -44,4 +44,34 @@ export function rankGroups(groups: CandidateGroup[]): CandidateGroup[] {
     .map((g, i) => ({ g, i }))
     .sort((a, b) => compareRelevance(a.g.primary, b.g.primary) || a.i - b.i)
     .map(({ g }) => g);
+}
+
+/** Nombre maximal d'adresses (logements regroupés) enregistrées et affichées par recherche. */
+export const MAX_ADDRESSES = 100;
+
+/**
+ * Limite aux `max` meilleures adresses, APRÈS calcul des niveaux et classement
+ * (jamais avant : le bon bien ne doit pas être coupé parce qu'il arrive tard
+ * dans l'ordre ADEME). Les diagnostics d'une même adresse restent ensemble.
+ * Renvoie les index conservés (ordre d'origine) et le nombre total d'adresses.
+ */
+export function keepBestAddresses<T extends Pick<ScoredCandidate, 'identifiantBan' | 'adresse' | 'latitude' | 'longitude'>>(
+  items: { candidate: T; score: CandidateScore }[],
+  max: number = MAX_ADDRESSES
+): { keptIndexes: number[]; totalAddresses: number } {
+  const byKey = new Map<string, number[]>();
+  items.forEach((it, i) => {
+    const key = groupKey(it.candidate);
+    const list = byKey.get(key);
+    if (list) list.push(i);
+    else byKey.set(key, [i]);
+  });
+  const groups = Array.from(byKey.values()).map((indexes, order) => ({
+    indexes,
+    order,
+    best: indexes.map((i) => items[i].score).sort(compareRelevance)[0],
+  }));
+  groups.sort((a, b) => compareRelevance(a.best, b.best) || a.order - b.order);
+  const kept = new Set(groups.slice(0, max).flatMap((g) => g.indexes));
+  return { keptIndexes: items.map((_, i) => i).filter((i) => kept.has(i)), totalAddresses: groups.length };
 }

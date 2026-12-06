@@ -20,8 +20,15 @@ import { groupKey } from '@/lib/group';
 // utilisateur est simplement absente du résultat, d'où le même notFound()
 // que pour un id inexistant — ne révèle jamais qu'une ressource appartenant
 // à quelqu'un d'autre existe.
-export default async function ShortlistPage({ params }: { params: Promise<{ queryId: string }> }) {
+export default async function ShortlistPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ queryId: string }>;
+  searchParams: Promise<{ total?: string }>;
+}) {
   const { queryId } = await params;
+  const { total } = await searchParams;
   const supabase = await getSupabaseServerClient();
 
   const { data: queryRow, error: queryError } = await supabase
@@ -56,6 +63,11 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
     query.chercherToutMarseille
   );
 
+  // « 100 meilleures adresses sur N » : N transmis par la recherche qui vient d'aboutir (?total=),
+  // affiché seulement s'il dépasse bien ce qui est enregistré. Purement informatif.
+  const totalParam = Number(total);
+  const totalAddresses = Number.isInteger(totalParam) && totalParam > distinctLogements.length ? totalParam : null;
+
   const surface = surfaceTarget(query);
   const chips = (
     <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -81,7 +93,13 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">
-      <ShortlistView query={query} candidates={candidates} defaultSubtitle={subtitle} chips={chips} />
+      <ShortlistView
+        query={query}
+        candidates={candidates}
+        defaultSubtitle={subtitle}
+        chips={chips}
+        totalAddresses={totalAddresses}
+      />
     </main>
   );
 }

@@ -3,6 +3,7 @@ import { newSearchQuerySchema, type NewCandidate, type NewSearchQuery } from '@/
 import { searchDpe } from '@/lib/ademe';
 import { enrichBuildings, BDNB_ENRICHMENT_LIMIT, type BdnbEnrichment } from '@/lib/bdnb';
 import { compareRelevance, scoreCandidate, type ScoringQuery } from '@/lib/scoring';
+import { keepBestAddresses } from '@/lib/group';
 import type { AdemeMatch } from '@/lib/ademe';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
@@ -183,13 +184,19 @@ export async function POST(request: Request) {
 
   const queryId = queryRow.id as string;
 
-  if (ademeMatches.length > 0) {
-    const now = new Date().toISOString();
-    const candidateRows = ademeMatches.map((m, i) => {
-      const enrichment = enrichments[i];
-      const candidate = buildCandidate(queryId, m, enrichment, primaryCodePostal, now);
-      return candidateToInsertRow(candidate);
-    });
+  // Niveaux calculés avec l'enrichissement BDNB, classement, PUIS limite aux
+  // 100 meilleures adresses (jamais avant le classement).
+  const now = new Date().toISOString();
+  const allCandidates = ademeMatches.map((m, i) =>
+    buildCandidate(queryId, m, enrichments[i], primaryCodePostal, now)
+  );
+  const { keptIndexes, totalAddresses } = keepBestAddresses(
+    allCandidates.map((candidate) => ({ candidate, score: scoreCandidate(scoringQuery, candidate) }))
+  );
+  const keptCandidates = keptIndexes.map((i) => allCandidates[i]);
+
+  if (keptCandidates.length > 0) {
+    const candidateRows = keptCandidates.map((candidate) => candidateToInsertRow(candidate));
 
     const { error: candidatesError } = await supabase.from('dpe_candidate').insert(candidateRows);
     if (candidatesError) {
@@ -204,8 +211,9 @@ export async function POST(request: Request) {
   // Aucun quota n'est encore appliqué ici (pas d'objet de ce checkpoint UI).
   // Quand il existera, une recherche qui ne retourne aucun candidat
   // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
+  // `totalAddresses` : adresses trouvées avant la limite des 100 meilleures.
   return NextResponse.json(
-    { queryId, candidateCount: ademeMatches.length, bdnbFailures: bdnbStats.failed },
+    { queryId, candidateCount: keptCandidates.length, totalAddresses, bdnbFailures: bdnbStats.failed },
     { status: 201 }
   );
 }

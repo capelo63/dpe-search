@@ -124,8 +124,8 @@ function fmt(n: number): string {
  *  - « possible » : rien n'est contredit, mais rien de discriminant n'est
  *    confirmé (conso et GES sont déjà des pré-filtres de la recherche : ils
  *    ne départagent pas les candidats).
- * Conso EP et émission GES apparaissent comme critères (confirmés si égaux à
- * la valeur saisie, « non vérifiés » si seulement proches — repli ±0,5) mais
+ * Conso EP et émission GES apparaissent comme critères (confirmés dès que la
+ * valeur du DPE arrondie est celle saisie, soit ±0,5 ; « non vérifiés » sinon) mais
  * ne sont jamais discriminants. L'étage n'est pas un critère : simple indicateur (etageIndicator).
  */
 export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate): CandidateScore {
@@ -175,6 +175,10 @@ export function compareRelevance(a: CandidateScore, b: CandidateScore): number {
   return a.surfaceGap - b.surfaceGap;
 }
 
+/** Écart d'arrondi toléré sur conso et GES (la valeur d'une annonce est arrondie). */
+export const ROUNDING_TOLERANCE = 0.5;
+const within = (value: number, target: number) => Math.abs(value - target) <= ROUNDING_TOLERANCE + 1e-6;
+
 function consoCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
   if (query.consoEpMin == null) return null;
   const label = `Conso ${fmt(query.consoEpMin)} kWh/m²/an`;
@@ -182,7 +186,7 @@ function consoCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | 
   return {
     key: 'conso',
     label,
-    status: c.consoEp === query.consoEpMin ? 'confirmed' : 'unverified',
+    status: within(c.consoEp, query.consoEpMin) ? 'confirmed' : 'unverified',
     discriminating: false,
   };
 }
@@ -194,7 +198,7 @@ function gesCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | nu
   return {
     key: 'ges',
     label,
-    status: c.emissionGes === query.emissionGesMin ? 'confirmed' : 'unverified',
+    status: within(c.emissionGes, query.emissionGesMin) ? 'confirmed' : 'unverified',
     discriminating: false,
   };
 }

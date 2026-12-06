@@ -12,20 +12,14 @@ const USER_AGENT = 'dpe-search/0.1 (+contact: cyril@hugon.link)';
 // affichée (arrondie) sur une annonce et la valeur réellement stockée côté
 // ADEME (parfois décimale, cf. docs/api-notes.md).
 //
-// ⚠️ Vérifié empiriquement (cas réel 25 Boulevard Boisson, conso=206,
-// émission=8) : une plage ±0.5 sur CHAQUE requête, sans filtre étiquette,
-// remonte des centaines de candidats bruts dès qu'on élargit à tout
-// Marseille (478 avec émission, 1300+ sans), et le bâtiment recherché peut
-// se retrouver n'importe où dans un ordre de retour ADEME qui n'a aucun
-// rapport avec la pertinence (position 466/478 observée) — largement au-delà
-// de ce que BDNB peut enrichir en une seule requête synchrone (120 req/min,
-// voir lib/bdnb.ts). D'où la stratégie "exact d'abord" ci-dessous : la
-// plupart des annonces affichent des valeurs déjà stockées telles quelles
-// côté ADEME (validé sur ce cas réel : conso_5_usages_par_m2_ep vaut
-// exactement 206, pas 205.6 arrondi) donc un match exact suffit et reste
-// précis ; la tolérance ±0.5 ne sert plus qu'en repli, pour les cas plus
-// rares où la valeur stockée est réellement décimale.
+// Mesuré sur données réelles (conso stockée en décimales dans ~47 % des DPE,
+// GES dans ~10 %) : l'égalité exacte écartait les bons biens (SeLoger 172/26 :
+// 3 lignes en exact, 35 en ±0,5). Une SEULE requête en ±0,5, sans repli
+// conditionnel ; le volume est maîtrisé en aval (pré-classement, enrichissement
+// BDNB plafonné, 100 meilleures adresses : cf. app/api/queries/route.ts).
 const ROUNDING_TOLERANCE = 0.5;
+/** Marge minuscule : une valeur pile à la limite (171,5) ne doit pas être exclue par une comparaison décimale. */
+const TOLERANCE_EPSILON = 0.001;
 
 export const ademeSignatureSchema = z.object({
   consoEp: z.number(),
@@ -196,43 +190,26 @@ async function runAdemeQuery(qs: string): Promise<AdemeMatch[]> {
   return body.results.map(normalizeAdemeLine);
 }
 
-function buildClauses(
-  inseeClause: string,
-  parsed: AdemeSignature,
-  useTolerance: boolean
-): string {
-  const clauses = [`(${inseeClause})`];
+function rangeClause(field: string, value: number): string {
+  const margin = ROUNDING_TOLERANCE + TOLERANCE_EPSILON;
+  return `${field}:[${Math.round((value - margin) * 1000) / 1000} TO ${Math.round((value + margin) * 1000) / 1000}]`;
+}
 
-  clauses.push(
-    useTolerance
-      ? `conso_5_usages_par_m2_ep:[${parsed.consoEp - ROUNDING_TOLERANCE} TO ${parsed.consoEp + ROUNDING_TOLERANCE}]`
-      : `conso_5_usages_par_m2_ep:${parsed.consoEp}`
-  );
-
+function buildClauses(inseeClause: string, parsed: AdemeSignature): string {
+  const clauses = [`(${inseeClause})`, rangeClause('conso_5_usages_par_m2_ep', parsed.consoEp)];
   if (parsed.emissionGes != null) {
-    clauses.push(
-      useTolerance
-        ? `emission_ges_5_usages_par_m2:[${parsed.emissionGes - ROUNDING_TOLERANCE} TO ${parsed.emissionGes + ROUNDING_TOLERANCE}]`
-        : `emission_ges_5_usages_par_m2:${parsed.emissionGes}`
-    );
+    clauses.push(rangeClause('emission_ges_5_usages_par_m2', parsed.emissionGes));
   }
-
   return clauses.join(' AND ');
 }
 
 /**
- * Recherche par signature numérique (conso EP obligatoire, émission GES et
- * optionnelle ; l'étage n'est JAMAIS un filtre), sur un ensemble de codes INSEE arrondissement donné.
- * Ne filtre plus sur les étiquettes DPE/GES (V1.1) : elles sont désormais
- * calculées à partir des mêmes valeurs numériques (lib/dpe-labels.ts), donc
- * un filtre par étiquette serait redondant avec le filtre numérique.
- *
- * Stratégie en deux passes (voir le commentaire sur ROUNDING_TOLERANCE pour
- * le pourquoi) : égalité stricte d'abord — rapide, précis, suffisant dans la
- * plupart des cas puisque les valeurs affichées sur une annonce correspondent
- * souvent exactement à ce qu'ADEME a stocké. Si ça ne renvoie rien, repli sur
- * une tolérance ±0.5 (arrondi d'affichage) — plus large, mais seulement
- * déclenché pour les cas qui en ont réellement besoin.
+ * Recherche par signature numérique (conso EP obligatoire, émission GES
+ * optionnelle ; l'étage n'est JAMAIS un filtre), sur un ensemble de codes
+ * INSEE arrondissement donné. Une seule requête, tolérance constante ±0,5 sur
+ * la conso et sur le GES (arrondi d'affichage des annonces), sans repli.
+ * Ne filtre pas sur les étiquettes DPE/GES : elles sont calculées à partir
+ * des mêmes valeurs numériques (lib/dpe-labels.ts).
  */
 export async function searchDpeBySignature(
   signature: AdemeSignature,
@@ -248,12 +225,7 @@ export async function searchDpeBySignature(
   // diagnostiqueur peu fiable qui fait perdre ~1-2% de lignes légitimes en
   // bordure d'arrondissement. Voir docs/api-notes.md.
   const inseeClause = codesInsee.map((c) => `code_insee_ban:${c}`).join(' OR ');
-
-  const exact = await runAdemeQuery(buildClauses(inseeClause, parsed, false));
-  if (exact.length > 0) {
-    return exact;
-  }
-  return runAdemeQuery(buildClauses(inseeClause, parsed, true));
+  return runAdemeQuery(buildClauses(inseeClause, parsed));
 }
 
 export type SearchDpeParams = {

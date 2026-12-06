@@ -12,9 +12,9 @@ import { test, expect, type Page } from '@playwright/test';
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-async function signIn(page: Page) {
+async function signIn(page: Page, userId = `u-${Math.random().toString(36).slice(2)}`) {
   const exp = Math.floor(Date.now() / 1000) + 86400;
-  const jwt = [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub: 'u1', aud: 'authenticated', role: 'authenticated', exp }), 'sig'].join('.');
+  const jwt = [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub: userId, aud: 'authenticated', role: 'authenticated', exp }), 'sig'].join('.');
   const session = {
     access_token: jwt,
     refresh_token: 'r',
@@ -269,21 +269,21 @@ const SELOGER = {
 test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat que sans étage), indicateur « différent » / « non renseigné »', async ({ page }) => {
   const sans = await createQuery(page, SELOGER);
   expect(sans.status).toBe(201);
-  expect(sans.body.candidateCount).toBe(3);
+  expect(sans.body.candidateCount).toBe(5); // 3 exacts + 171,6 et 171,5 (arrondis à 172) ; 172,6 exclu
   await page.goto(`/shortlist/${sans.body.queryId}`);
   const cardsSans = page.locator('[data-testid="result-card"]');
-  await expect(cardsSans).toHaveCount(3);
+  await expect(cardsSans).toHaveCount(5);
   await expect(page.locator('[data-testid="etage-indicator"]')).toHaveCount(0);
   const badgesSans = await page.locator('[data-testid="confidence-badge"]').allInnerTexts();
   const titresSans = await cardsSans.locator('p.font-extrabold').allInnerTexts();
 
   const avec = await createQuery(page, { ...SELOGER, etage: 5 });
   expect(avec.status).toBe(201);
-  expect(avec.body.candidateCount).toBe(3); // l'étage n'élimine personne
+  expect(avec.body.candidateCount).toBe(5); // l'étage n'élimine personne
   await page.goto(`/shortlist/${avec.body.queryId}`);
   await expect(page.getByText('Le bien reste introuvable')).toHaveCount(0);
   const cards = page.locator('[data-testid="result-card"]');
-  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveCount(5);
 
   // Mêmes niveaux, même classement que sans étage.
   expect(await page.locator('[data-testid="confidence-badge"]').allInnerTexts()).toEqual(badgesSans);
@@ -303,4 +303,67 @@ test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat q
   const chaveRdc = page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' });
   await expect(chaveRdc.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
   await expect(chaveRdc.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+});
+
+test('tolérance ±0,5 : un DPE à 171,6 pour 172 saisi apparaît, avec l\'exact ; 172,6 jamais ; valeurs du DPE affichées', async ({ page }) => {
+  const { status, body } = await createQuery(page, SELOGER);
+  expect(status).toBe(201);
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+
+  // La ligne exacte (Chave, 172) ET la ligne à 171,6 sont toutes deux là ; 171,5 (pile à la limite) aussi.
+  await expect(cards.filter({ hasText: '301 Boulevard Chave' })).toHaveCount(1);
+  const arrondie = cards.filter({ hasText: '12 Rue Arrondie' });
+  await expect(arrondie).toHaveCount(1);
+  await expect(cards.filter({ hasText: '3 Rue Limite' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'Rue Trop Loin' })).toHaveCount(0);
+
+  // « Conso 172 confirmée » comme pour l'exact ; valeur réelle du DPE en détail.
+  await expect(arrondie).toContainText('Conso 172 kWh/m²/an');
+  await expect(arrondie.locator('[data-testid="dpe-values"]')).toHaveText(' · 171,6 kWh/m²/an · 26 kg CO₂/m²/an dans le DPE');
+  await expect(cards.filter({ hasText: '301 Boulevard Chave' }).locator('[data-testid="dpe-values"]')).toContainText('172 kWh/m²/an');
+  // Aucun « Conso proche » : l'écart d'arrondi n'est pas un état distinct.
+  await expect(page.getByText('proche')).toHaveCount(0);
+
+  // Sans effet sur le niveau : même niveau que l'exact (surface à ±2 % pour les deux).
+  await expect(arrondie.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(cards.filter({ hasText: '301 Boulevard Chave' }).locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+});
+
+test('cas Figaro 177/29 : la ligne exacte et la ligne à 176,6 apparaissent', async ({ page }) => {
+  const { status, body } = await createQuery(page, {
+    consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15,
+  });
+  expect(status).toBe(201);
+  expect(body.candidateCount).toBe(2);
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.filter({ hasText: '21 Avenue du Prado' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: '8 Rue Paradis' }).locator('[data-testid="dpe-values"]')).toContainText('176,6 kWh/m²/an');
+  await expect(page.locator('[data-testid="limit-notice"]')).toHaveCount(0);
+});
+
+test('plus de 100 adresses : limite appliquée après le classement, message « 100 meilleures adresses sur N »', async ({ page }) => {
+  const { status, body } = await createQuery(page, {
+    consoEp: 199, emissionGes: 20, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 60, surfaceTolerancePct: 15,
+  });
+  expect(status).toBe(201);
+  expect(body.totalAddresses).toBe(130);
+  expect(body.candidateCount).toBe(100);
+
+  await page.goto(`/shortlist/${body.queryId}?total=${body.totalAddresses}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(100);
+  await expect(page.locator('[data-testid="limit-notice"]')).toHaveText('100 meilleures adresses sur 130');
+
+  // Les 3 meilleurs (surface à ±2 %) arrivaient en dernier chez l'ADEME : ils sont gardés et classés en tête.
+  await expect(page.locator('[data-testid="confidence-badge"]').nth(0)).toHaveText('Très probable');
+  await expect(page.locator('[data-testid="confidence-badge"]').nth(2)).toHaveText('Très probable');
+  await expect(page.locator('[data-testid="confidence-badge"]').nth(3)).toHaveText('Peu probable');
+  for (const n of [128, 129, 130]) await expect(cards.filter({ hasText: `${n} Rue de la Masse` })).toHaveCount(1);
+
+  // Sans le paramètre (historique), pas de message : jamais d'affirmation sans donnée.
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.locator('[data-testid="limit-notice"]')).toHaveCount(0);
 });
