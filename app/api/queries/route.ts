@@ -107,13 +107,19 @@ export async function POST(request: Request) {
     .sort((a, b) => compareRelevance(a.score, b.score) || a.index - b.index);
   const toEnrich = new Set(preScored.slice(0, BDNB_ENRICHMENT_LIMIT).map((p) => p.index));
 
+  // BDNB indisponible (timeout, 504, quota) : enrichBuildings ne lève pas, il
+  // renvoie null pour les clés en échec — la recherche aboutit, les critères
+  // BDNB restent « non vérifiés » (cf. lib/scoring.ts). `bdnbFailures` est
+  // renvoyé au client à titre informatif.
+  const bdnbStats = { failed: 0 };
   let enrichments;
   try {
     enrichments = await enrichBuildings(
       ademeMatches.map((m, i) => ({
         codeInsee: m.codeInseeBan,
         identifiantBan: toEnrich.has(i) ? m.identifiantBan : null,
-      }))
+      })),
+      bdnbStats
     );
   } catch (err) {
     return NextResponse.json(
@@ -200,7 +206,10 @@ export async function POST(request: Request) {
   // Aucun quota n'est encore appliqué ici (pas d'objet de ce checkpoint UI).
   // Quand il existera, une recherche qui ne retourne aucun candidat
   // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
-  return NextResponse.json({ queryId, candidateCount: ademeMatches.length }, { status: 201 });
+  return NextResponse.json(
+    { queryId, candidateCount: ademeMatches.length, bdnbFailures: bdnbStats.failed },
+    { status: 201 }
+  );
 }
 
 /** AdemeMatch (+ enrichissement BDNB éventuel) -> candidat à persister. */

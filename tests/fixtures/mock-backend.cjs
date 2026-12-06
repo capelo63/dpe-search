@@ -1,0 +1,124 @@
+// Faux backend local pour tests/resultats.spec.ts : API Supabase minimale
+// (auth + tables dpe_search_query / dpe_candidate, en lecture et écriture,
+// stockées en mémoire) et faux ADEME / BDNB (via redirect-external-fetch.cjs).
+// BDNB répond toujours 504 : la recherche doit aboutir quand même, avec les
+// critères BDNB « non vérifiés ».
+const http = require('http');
+
+const store = { dpe_search_query: new Map(), dpe_candidate: [] };
+let seq = 0;
+
+const query = (id, o = {}) => ({
+  id, created_at: '2026-12-06T10:00:00Z', user_id: 'u1', code_postal: '13004', codes_postaux: ['13004'],
+  etiquette_dpe: 'C', etiquette_ges: 'D', conso_ep_min: 148, conso_ep_max: 148, emission_ges_min: 32,
+  emission_ges_max: 32, surface_min: null, surface_max: null, etage_min: null, etage_max: null,
+  nb_lots_min: null, nb_lots_max: null, nb_niveau_max: null, annee_construction_max: null, date_dpe: null,
+  chercher_tout_marseille: false, listing_url: null, listing_agence: null, listing_prix: null, notes: null, ...o,
+});
+const cand = (qid, i, o = {}) => ({
+  id: `${qid}-c${i}`, query_id: qid, ademe_numero: `N${i}`, identifiant_ban: `k${i}`, adresse: 'ADRESSE',
+  code_postal: '13004', latitude: 43.3, longitude: 5.39, conso_ep: 148, emission_ges: 32, surface_habitable: null,
+  date_etablissement_dpe: null, date_visite_diagnostiqueur: null, date_reception_dpe: null,
+  ademe_annee_construction: null, ademe_periode_construction: null, bdnb_annee_construction: null,
+  bdnb_hauteur_moyenne: null, bdnb_surface_batie: null, bdnb_nb_lots: null, bdnb_nb_niveau: null,
+  bdnb_dpe_batiment: null, bdnb_enriched_at: null, status: 'a_verifier', notes: null,
+  created_at: `2026-12-06T10:0${i}:00Z`, ...o,
+});
+
+// --- Fixtures statiques (lecture seule) ---
+const fixtures = {
+  'q-etage-seul': {
+    q: query('q-etage-seul', { etage_min: 0, etage_max: 0 }),
+    cands: [cand('q-etage-seul', 1, { adresse: '1 RUE A 13004 MARSEILLE', identifiant_ban: 'a1' })],
+  },
+  // Boisson : surface 86 ±15 %, année 1900, 3 niveaux max, 10 à 15 logements. Données BDNB présentes.
+  'q-boisson': {
+    q: query('q-boisson', {
+      code_postal: '13004', conso_ep_min: 206, conso_ep_max: 206, emission_ges_min: 8, emission_ges_max: 8,
+      surface_min: 86 * 0.85, surface_max: 86 * 1.15, nb_niveau_max: 3, nb_lots_min: 10, nb_lots_max: 15,
+      annee_construction_max: 1900,
+    }),
+    cands: [
+      cand('q-boisson', 1, {
+        ademe_numero: '2613E1799295J', identifiant_ban: '13204_1262_00025', adresse: '25 BOULEVARD BOISSON 13004 MARSEILLE',
+        conso_ep: 206, emission_ges: 8, surface_habitable: 85.9, date_etablissement_dpe: '2026-07-02',
+        date_visite_diagnostiqueur: '2026-07-01', ademe_periode_construction: 'avant 1948',
+        bdnb_annee_construction: 1900, bdnb_nb_niveau: 3, bdnb_nb_lots: 10, bdnb_enriched_at: '2026-12-06T10:00:00Z',
+      }),
+    ],
+  },
+};
+
+// --- Faux ADEME (réponses selon la signature demandée) ---
+const ademe = (o) => ({
+  numero_dpe: 'X', identifiant_ban: 'k', adresse_ban: 'A', code_postal_ban: '13004', code_insee_ban: '13204',
+  etiquette_dpe: 'C', etiquette_ges: 'D', conso_5_usages_par_m2_ep: 148, emission_ges_5_usages_par_m2: 32,
+  surface_habitable_logement: 60, type_batiment: 'appartement', numero_etage_appartement: 0,
+  _geopoint: '43.30,5.39', ...o,
+});
+const ADEME_BIENICI = [
+  // Deux DPE du même logement (Impasse Fissiaux) + 3 autres ; 2 diagnostics Clemenceau (76,9 m²) écartés par la surface.
+  ademe({ numero_dpe: '2113E0772401G', identifiant_ban: '13204_4041_00009', adresse_ban: '9 Boulevard Georges Clemenceau 13004 Marseille', surface_habitable_logement: 76.9, date_etablissement_dpe: '2021-11-25', date_visite_diagnostiqueur: '2021-11-24', date_reception_dpe: '2021-11-25', annee_construction: 1947, periode_construction: 'avant 1948', _geopoint: '43.30124,5.39761' }),
+  ademe({ numero_dpe: '2113E0771136P', identifiant_ban: '13204_4041_00009', adresse_ban: '9 Boulevard Georges Clemenceau 13004 Marseille', surface_habitable_logement: 76.9, date_etablissement_dpe: '2021-11-25', date_visite_diagnostiqueur: '2021-11-24', date_reception_dpe: '2021-11-25', annee_construction: 1947, periode_construction: 'avant 1948', _geopoint: '43.30124,5.39761' }),
+  ademe({ numero_dpe: '2613E0458551H', identifiant_ban: '13204_3495', adresse_ban: 'Impasse fissiaux 13004 Marseille', surface_habitable_logement: 63.1, surface_habitable_immeuble: 10257, date_etablissement_dpe: '2026-02-17', date_visite_diagnostiqueur: '2025-08-27', date_reception_dpe: '2026-02-17', periode_construction: '1948-1974', _geopoint: '43.302314,5.396102' }),
+  ademe({ numero_dpe: '2613E0458515X', identifiant_ban: '13204_3495', adresse_ban: 'Impasse fissiaux 13004 Marseille', surface_habitable_logement: 63.1, surface_habitable_immeuble: 10257, date_etablissement_dpe: '2026-02-17', date_visite_diagnostiqueur: '2025-08-27', date_reception_dpe: '2026-02-17', periode_construction: '1948-1974', _geopoint: '43.302314,5.396102' }),
+  ademe({ numero_dpe: '2513E2344791Y', identifiant_ban: '13204_8167', adresse_ban: 'Boulevard de roux prolonge 13004 Marseille', surface_habitable_logement: 52.3, date_etablissement_dpe: '2025-07-16', date_visite_diagnostiqueur: '2025-07-15', date_reception_dpe: '2025-07-16', annee_construction: 1957, periode_construction: '1948-1974', _geopoint: '43.308535,5.408798' }),
+  ademe({ numero_dpe: '2613E2488625B', identifiant_ban: '13204_3015_00014', adresse_ban: '14 Rue edouard deiss 13004 Marseille', surface_habitable_logement: 60.9, date_etablissement_dpe: '2026-09-29', date_reception_dpe: '2026-09-29', periode_construction: '1948-1974', _geopoint: '43.311661,5.402175' }),
+];
+const ADEME_BOISSON = [
+  ademe({ numero_dpe: '2613E1799295J', identifiant_ban: '13204_1262_00025', adresse_ban: '25 Boulevard boisson 13004 Marseille', conso_5_usages_par_m2_ep: 206, emission_ges_5_usages_par_m2: 8, surface_habitable_logement: 85.9, date_etablissement_dpe: '2026-07-02', date_visite_diagnostiqueur: '2026-07-01', date_reception_dpe: '2026-07-02', periode_construction: 'avant 1948', _geopoint: '43.30,5.40' }),
+];
+
+function send(res, status, body) {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json');
+  res.end(body === undefined ? '' : JSON.stringify(body));
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    let data = '';
+    req.on('data', (c) => (data += c));
+    req.on('end', () => resolve(data ? JSON.parse(data) : null));
+  });
+}
+
+http
+  .createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const p = u.pathname;
+    if (p === '/health') return send(res, 200, { ok: true });
+    if (p === '/auth/v1/user') {
+      return send(res, 200, { id: 'u1', aud: 'authenticated', role: 'authenticated', email: 'test@example.com', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' });
+    }
+    if (p === '/ademe') {
+      const qs = u.searchParams.get('qs') || '';
+      const rows = qs.includes('conso_5_usages_par_m2_ep:206') ? ADEME_BOISSON : ADEME_BIENICI;
+      return send(res, 200, { total: rows.length, results: rows });
+    }
+    if (p === '/bdnb') return send(res, 504); // BDNB indisponible : la recherche doit aboutir quand même.
+
+    if (p === '/rest/v1/dpe_search_query') {
+      if (req.method === 'POST') {
+        const row = await readBody(req);
+        const id = `q-created-${++seq}`;
+        store.dpe_search_query.set(id, { ...query(id), ...row, id });
+        return send(res, 201, { id });
+      }
+      const id = (u.searchParams.get('id') || '').replace('eq.', '');
+      const found = fixtures[id]?.q ?? store.dpe_search_query.get(id) ?? null;
+      return send(res, 200, found);
+    }
+    if (p === '/rest/v1/dpe_candidate') {
+      if (req.method === 'POST') {
+        const rows = await readBody(req);
+        (Array.isArray(rows) ? rows : [rows]).forEach((r, i) => store.dpe_candidate.push({ ...cand(r.query_id, i), ...r, id: `${r.query_id}-c${store.dpe_candidate.length}`, created_at: new Date(Date.now() + store.dpe_candidate.length).toISOString() }));
+        return send(res, 201);
+      }
+      const qid = (u.searchParams.get('query_id') || '').replace('eq.', '');
+      const rows = fixtures[qid]?.cands ?? store.dpe_candidate.filter((c) => c.query_id === qid);
+      return send(res, 200, rows);
+    }
+    send(res, 404, {});
+  })
+  .listen(4010, '127.0.0.1');

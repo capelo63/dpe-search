@@ -5,7 +5,8 @@ import type { ScoredCandidate } from '../lib/scoring';
 
 // Niveaux de confiance (fiabilité du moteur). Tests purs : aucune
 // donnée manquante ne compte comme « réussie », seuls les critères
-// discriminants confirmés (surface ±2 %, date, étage, année ±1) portent
+// discriminants confirmés (surface ±2 %, date, année ±1 ; pas l'étage, déjà un
+// pré-filtre ADEME) portent
 // « Très probable », un critère contredit donne « Peu probable ».
 
 const BASE_QUERY: ScoringQuery = {
@@ -71,10 +72,17 @@ test('surface inconnue : non vérifiée, ne contredit pas', () => {
   expect(s.level).toBe('possible');
 });
 
-test('étage saisi (donnée garantie par le pré-filtre ADEME) : confirmé et discriminant', () => {
+test('étage saisi (déjà filtre exact ADEME) : affiché confirmé, mais ne suffit pas à « Très probable »', () => {
   const s = scoreCandidate({ ...BASE_QUERY, etageMin: 0 }, candidate());
   expect(s.confirmed.map((c) => c.key)).toContain('etage');
-  expect(s.level).toBe('tres_probable');
+  expect(s.confirmed.find((c) => c.key === 'etage')?.discriminating).toBe(false);
+  expect(s.level).toBe('possible');
+  // Avec une surface à ±2 % en plus, c'est la surface qui porte « Très probable ».
+  const withSurface = scoreCandidate(
+    { ...BASE_QUERY, etageMin: 0, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15 },
+    candidate({ surfaceHabitable: 55 })
+  );
+  expect(withSurface.level).toBe('tres_probable');
 });
 
 test('date : confirmée par l’une des trois dates ADEME (établissement, visite, réception)', () => {
