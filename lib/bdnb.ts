@@ -66,7 +66,7 @@ export function normalizeBdnbLine(line: RawBdnbLine): BdnbEnrichment {
     batimentGroupeId: line.batiment_groupe_id,
     libelleAdresse: line.libelle_adr_principale_ban,
     hauteurMoyenne: line.hauteur_mean,
-    anneeConstruction: line.annee_construction,
+    anneeConstruction: roundOrNull(line.annee_construction),
     nbLog,
     nbLogRnc,
     nbLots: nbLogRnc ?? nbLog,
