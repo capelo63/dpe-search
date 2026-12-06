@@ -3,20 +3,27 @@
 // choisie — jamais sur la page d'accueil nue. Worker, cœur WebAssembly et
 // données de langue sont auto-hébergés dans /ocr/v1/ (aucun CDN tiers).
 import { CaptureError } from './file-check';
-import { parseCapture } from './parser';
+import { applyRereads, findRereadTargets, isSatisfying, mergeParse, normalizeWords, parseCapture } from './parser';
 import { prepareBinarized, prepareMain } from './preprocess';
-import { hasDiagnosticFigures } from './types';
-import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord } from './types';
+import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome } from './types';
 
 export const OCR_BASE = '/ocr/v1';
 /** Au-delà : message + saisie à la main (cible v1 : < 10 s sur une capture d'écran courante). */
 export const OCR_TIMEOUT_MS = 25_000;
 
+export type RereadInfo = { text: string; reread: string; conf: number; origConf: number; x: number; y: number; kept: boolean };
+
 export type DetailedRead = {
   extracted: ExtractedDpe;
   decisions: FieldDecision[];
+  /** Mots bruts de la passe 1 (sans relecture) : c'est ce JSON qui sert de fixture de test. */
   ocr: OcrResult;
-  pass: 1 | 2;
+  /** Mots bruts de la passe 2, si elle a eu lieu. */
+  ocr2?: OcrResult;
+  /** Passe dont viennent les valeurs : « 1 », « 2 » ou « 1+2 » (meilleur des deux, champ par champ). */
+  pass: '1' | '2' | '1+2';
+  rereads: RereadInfo[];
+  timings: { prepareMs: number; pass1Ms: number; pass2Ms: number | null; totalMs: number };
 };
 
 type TessWord = { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } };
@@ -40,6 +47,7 @@ export class OcrReader implements CaptureReader {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let worker: { terminate(): Promise<unknown> } | undefined;
     const run = async (): Promise<DetailedRead> => {
+      const t0 = performance.now();
       const { createWorker } = await import('tesseract.js');
       const w = await createWorker('fra', 1, {
         workerPath: `${OCR_BASE}/worker.min.js`,
@@ -51,20 +59,65 @@ export class OcrReader implements CaptureReader {
       });
       worker = w;
       const main = await prepareMain(image);
+      const tPrepared = performance.now();
       const recognize = async (canvas: HTMLCanvasElement): Promise<OcrResult> => {
         const { data } = await w.recognize(canvas, {}, { blocks: true });
         return { width: canvas.width, height: canvas.height, words: flatten(data.blocks as unknown as TessBlocks) };
       };
-      const ocr1 = await recognize(main.canvas);
-      const out1 = parseCapture(ocr1);
-      if (hasDiagnosticFigures(out1.extracted) && out1.extracted.consoKwh != null && out1.extracted.gesKg != null) {
-        return { ...out1, ocr: ocr1, pass: 1 };
+
+      // Relecture numérique ciblée : recadrage élargi, ×3/×4, liste blanche de chiffres, une seule ligne.
+      const rereadInfos: RereadInfo[] = [];
+      const readPass = async (canvas: HTMLCanvasElement): Promise<{ raw: OcrResult; out: ParseOutcome }> => {
+        const raw = await recognize(canvas);
+        const norm = normalizeWords(raw);
+        const targets = findRereadTargets(norm);
+        const patches: Record<number, { text?: string; conf?: number; doubt?: boolean }> = {};
+        if (targets.length) {
+          await w.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '7' as never });
+          for (const t of targets) {
+            const crop = cropForReread(canvas, t);
+            const { data } = await w.recognize(crop);
+            const digits = (data.text ?? '').replace(/\D/g, '');
+            const conf = Math.round(data.confidence ?? 0);
+            const readable = digits.length >= 1 && digits.length <= 4 && conf >= 50;
+            const orig = norm.words[t.id];
+            const origDigits = t.text.replace(/\D/g, '');
+            // La relecture ne remplace que ce qui est douteux (confiance basse, chiffre unique = case coupée) ;
+            // si elle contredit une lecture confiante, on garde l'OCR mais la valeur sera « à vérifier ».
+            const suspicious = orig.conf < 80 || origDigits.length <= 1;
+            const differs = readable && digits !== origDigits && conf >= orig.conf;
+            if (readable && suspicious) patches[t.id] = { text: digits, conf };
+            else if (differs) patches[t.id] = { doubt: true };
+            rereadInfos.push({ text: t.text, reread: digits, conf, origConf: Math.round(orig.conf), x: t.x0, y: t.y0, kept: !(readable && suspicious) });
+          }
+          await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' as never });
+        }
+        return { raw, out: parseCapture(applyRereads(norm, patches)) };
+      };
+
+      const r1 = await readPass(main.canvas);
+      const tPass1 = performance.now();
+      if (isSatisfying(r1.out.extracted)) {
+        return {
+          ...r1.out,
+          ocr: r1.raw,
+          pass: '1',
+          rereads: rereadInfos,
+          timings: { prepareMs: Math.round(tPrepared - t0), pass1Ms: Math.round(tPass1 - tPrepared), pass2Ms: null, totalMs: Math.round(tPass1 - t0) },
+        };
       }
-      // Seconde passe (binarisée / inversée) si les deux valeurs principales ne sont pas toutes lues.
-      const ocr2 = await recognize(prepareBinarized(main.canvas));
-      const out2 = parseCapture(ocr2);
-      const score = (e: ExtractedDpe) => (e.consoKwh != null ? 1 : 0) + (e.gesKg != null ? 1 : 0);
-      return score(out2.extracted) > score(out1.extracted) ? { ...out2, ocr: ocr2, pass: 2 } : { ...out1, ocr: ocr1, pass: 1 };
+      // Deuxième passe (binarisée / inversée) dès qu'une valeur manque ou qu'un contrôle échoue ;
+      // on garde le meilleur des deux, champ par champ.
+      const r2 = await readPass(prepareBinarized(main.canvas));
+      const tPass2 = performance.now();
+      const merged = mergeParse(r1.out, r2.out);
+      return {
+        ...merged,
+        ocr: r1.raw,
+        ocr2: r2.raw,
+        rereads: rereadInfos,
+        timings: { prepareMs: Math.round(tPrepared - t0), pass1Ms: Math.round(tPass1 - tPrepared), pass2Ms: Math.round(tPass2 - tPass1), totalMs: Math.round(tPass2 - t0) },
+      };
     };
     try {
       return await Promise.race([
@@ -81,4 +134,25 @@ export class OcrReader implements CaptureReader {
       await worker?.terminate().catch(() => undefined); // libère le worker
     }
   }
+}
+
+/** Recadre une boîte numérique (marges élargies), l'agrandit ×3/×4 sur fond blanc. */
+function cropForReread(src: HTMLCanvasElement, t: { x0: number; y0: number; x1: number; y1: number; h: number }): HTMLCanvasElement {
+  const padX = 0.2 * t.h;
+  const padY = 0.2 * t.h;
+  const sx = Math.max(0, Math.floor(t.x0 - padX));
+  const sy = Math.max(0, Math.floor(t.y0 - padY));
+  const sw = Math.min(src.width - sx, Math.ceil(t.x1 - t.x0 + 2 * padX));
+  const sh = Math.min(src.height - sy, Math.ceil(t.y1 - t.y0 + 2 * padY));
+  const scale = t.h < 40 ? 4 : 3;
+  const margin = 24;
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, sw * scale + 2 * margin);
+  c.height = Math.max(1, sh * scale + 2 * margin);
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, sx, sy, sw, sh, margin, margin, sw * scale, sh * scale);
+  return c;
 }

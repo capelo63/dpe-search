@@ -53,7 +53,8 @@ export const ExtractedDpeSchema = z
 export type ExtractedDpe = z.infer<typeof ExtractedDpeSchema>;
 
 /** Mot reconnu par l'OCR, avec sa boîte (pixels de l'image analysée). */
-export type OcrWord = { text: string; x0: number; y0: number; x1: number; y1: number; conf: number };
+/** `doubt` : la relecture ciblée a donné un autre chiffre que celui de l'OCR (on garde l'OCR mais la valeur sera « à vérifier »). */
+export type OcrWord = { text: string; x0: number; y0: number; x1: number; y1: number; conf: number; doubt?: boolean };
 
 export type OcrResult = { width: number; height: number; words: OcrWord[] };
 

@@ -68,3 +68,129 @@ test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
     );
   });
 });
+
+// ---------- Cas observés sur de vraies captures (reproductions synthétiques) ----------
+import { applyRereads, cleanNumber, mergeParse, normalizeWords } from '../lib/capture/parser';
+
+const wd = (text: string, x: number, y: number, h: number, conf = 90) => ({ text, x0: x, y0: y, x1: x + Math.round(h * 0.55 * text.length), y1: y + h, conf });
+const ocr = (...words: ReturnType<typeof wd>[]): OcrResult => ({ width: 1200, height: 800, words });
+
+test.describe('Robustesse OCR (échecs observés en réel)', () => {
+  test('nettoyage des jetons numériques : « 148| », « 177] », « 32* », « (26) »', () => {
+    expect(cleanNumber('148|')?.value).toBe(148);
+    expect(cleanNumber('177]')?.value).toBe(177);
+    expect(cleanNumber('32*')).toMatchObject({ value: 32, star: true });
+    expect(cleanNumber('(26)')?.value).toBe(26);
+    expect(cleanNumber('148°')?.value).toBe(148);
+    expect(cleanNumber('1a8')).toBeNull();
+    expect(cleanNumber('kWh')).toBeNull();
+  });
+
+  test('Bien’ici (trait collé, unité déformée à confiance 0) : 148 / 32, jamais conso = 32 ; « à vérifier »', () => {
+    const e = run('bienici-trait-colle-synth');
+    expect(e.consoKwh).toBe(148);
+    expect(e.gesKg).toBe(32);
+    expect(e.reliability.consoKwh).not.toBe('ancre');
+    expect(e.reliability.gesKg).not.toBe('ancre');
+    // « 7415 kWh/m²/an (énergie finale) » et les montants en € n'alimentent rien
+    expect(e.prix).toBeNull();
+  });
+
+  test('« 148| » et « 177] » collés au chiffre sont lus comme nombres', () => {
+    const e = parseCapture(
+      ocr(wd('148|', 100, 100, 60), wd('32*', 260, 100, 60), wd('kWh/m²/an', 100, 170, 14), wd('kg CO₂/m²/an', 260, 170, 14)),
+      TODAY
+    ).extracted;
+    expect(e).toMatchObject({ consoKwh: 148, gesKg: 32 });
+    const f = parseCapture(
+      ocr(wd('177]', 100, 100, 60), wd('29', 260, 100, 60), wd('kWh/m²/an', 100, 170, 14), wd('kg CO₂/m²/an', 260, 170, 14)),
+      TODAY
+    ).extracted;
+    expect(f).toMatchObject({ consoKwh: 177, gesKg: 29 });
+    expect(f.reliability.consoKwh).toBe('ancre');
+  });
+
+  test('Figaro (GES de la case « 2 » coupé) : sans relecture, jamais « ancré » ; après relecture « 29 » → 177 / 29', () => {
+    const raw = load('figaro-case-coupee-synth');
+    const before = parseCapture(raw, TODAY).extracted;
+    expect(before.consoKwh).toBe(177);
+    expect(before.reliability.gesKg).not.toBe('ancre');
+    // la relecture ciblée (liste blanche de chiffres) rend « 29 » pour la boîte coupée
+    const norm = normalizeWords(raw);
+    const idx = norm.words.findIndex((w) => w.text === '2');
+    const after = parseCapture(applyRereads(norm, { [idx]: { text: '29', conf: 80 } }), TODAY).extracted;
+    expect(after).toMatchObject({ consoKwh: 177, gesKg: 29 });
+  });
+
+  test('unités déformées reconnues, sans confondre kWh et kg CO₂', () => {
+    for (const [conso, ges] of [
+      ['kwhymŸan', 'kaCOy/mŸ'],
+      ["Kwh/m'.an", 'kgCO2/m*an'],
+      ['kWh/m².an', 'ke CO,/m\'an'],
+    ]) {
+      const e = parseCapture(ocr(wd('172', 100, 100, 50), wd(conso, 100, 160, 14, 30), wd('26', 400, 100, 50), wd(ges, 400, 160, 14, 30)), TODAY).extracted;
+      expect(e, `${conso} / ${ges}`).toMatchObject({ consoKwh: 172, gesKg: 26 });
+      expect(e.reliability.consoKwh, 'unité déformée = à vérifier').toBe('repli');
+    }
+    // un chiffre rattaché à une unité kg CO₂ ne devient jamais la consommation, et inversement
+    const onlyGes = parseCapture(ocr(wd('26', 100, 100, 50), wd('kg CO₂/m²/an', 100, 160, 14)), TODAY).extracted;
+    expect(onlyGes.consoKwh).toBeNull();
+    expect(onlyGes.gesKg).toBe(26);
+    const onlyConso = parseCapture(ocr(wd('172', 100, 100, 50), wd('kWh/m²/an', 100, 160, 14)), TODAY).extracted;
+    expect(onlyConso.gesKg).toBeNull();
+    expect(onlyConso.consoKwh).toBe(172);
+  });
+
+  test('cohérence : conso ≤ GES → « à vérifier », jamais « ancré »', () => {
+    const e = parseCapture(ocr(wd('20', 100, 100, 50), wd('kWh/m²/an', 100, 160, 14), wd('90', 400, 100, 50), wd('kg CO₂/m²/an', 400, 160, 14)), TODAY).extracted;
+    expect(e.reliability.consoKwh).toBe('repli');
+    expect(e.reliability.gesKg).toBe('repli');
+  });
+
+  test('GES lu à deux endroits avec deux valeurs différentes → « à vérifier »', () => {
+    const e = parseCapture(
+      ocr(wd('172', 100, 100, 50), wd('kWh/m²/an', 100, 160, 14), wd('26', 400, 100, 50), wd('kg CO₂/m²/an', 400, 160, 14), wd('29', 800, 100, 50), wd('kg CO₂/m²/an', 800, 160, 14)),
+      TODAY
+    ).extracted;
+    expect(e.reliability.gesKg).toBe('repli');
+  });
+
+  test('montants (« € ») et milliers (« 7 415 kWh/m²/an ») ignorés', () => {
+    const e = parseCapture(ocr(wd('7', 100, 100, 20), wd('415', 120, 100, 20), wd('kWh/m²/an', 160, 100, 14), wd('154', 100, 200, 20), wd('€', 160, 200, 20), wd('kg CO₂/m²/an', 220, 200, 14)), TODAY).extracted;
+    expect(e.consoKwh).toBeNull();
+    expect(e.gesKg).toBeNull();
+  });
+
+  test('« ² » mal lu (m?, m*) : unité toujours canonique → ancré ; relecture discordante → à vérifier', () => {
+    const base = [wd('148', 100, 100, 60), wd('32*', 260, 100, 60), wd('kWh/m?/an', 100, 170, 14), wd('kg COz/m*/an', 260, 170, 14)];
+    const e = parseCapture(ocr(...base), TODAY).extracted;
+    expect(e).toMatchObject({ consoKwh: 148, gesKg: 32 });
+    expect(e.reliability.consoKwh).toBe('ancre');
+    const n = normalizeWords(ocr(...base));
+    const d = parseCapture(applyRereads(n, { 0: { doubt: true } }), TODAY).extracted;
+    expect(d.consoKwh).toBe(148);
+    expect(d.reliability.consoKwh).toBe('repli');
+  });
+
+  test('fusion de deux passes : meilleur des deux, champ par champ', () => {
+    const p1 = parseCapture(ocr(wd('172', 100, 100, 50), wd('kWh/m²/an', 100, 160, 14)), TODAY);
+    const p2 = parseCapture(ocr(wd('26', 100, 100, 50), wd('kg CO₂/m²/an', 100, 160, 14)), TODAY);
+    const m = mergeParse(p1, p2);
+    expect(m.extracted).toMatchObject({ consoKwh: 172, gesKg: 26 });
+    expect(m.pass).toBe('1+2');
+  });
+
+  // Vraies captures : déposer `real-<nom>.json` (JSON brut du mode diagnostic) et
+  // `real-<nom>.expected.json` ({ "consoKwh": 172, "gesKg": 26 }) dans tests/fixtures/ocr/.
+  const dir = path.join(process.cwd(), 'tests/fixtures/ocr');
+  for (const f of fs.readdirSync(dir).filter((n) => /^real-.*\.json$/.test(n) && !n.endsWith('.expected.json'))) {
+    const name = f.replace(/\.json$/, '');
+    test(`capture réelle ${name}`, () => {
+      const exp = JSON.parse(fs.readFileSync(path.join(dir, `${name}.expected.json`), 'utf8'));
+      const t0 = performance.now();
+      const e = parseCapture(load(name), TODAY).extracted;
+      console.log(`${name}: parseur ${(performance.now() - t0).toFixed(1)} ms`);
+      expect(e).toMatchObject(exp);
+    });
+  }
+});

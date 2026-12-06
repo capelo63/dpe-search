@@ -30,9 +30,19 @@ Les deux chemins (texte collé, capture) convergent sur le même récap puis le 
 
 - S'ancre sur les **unités** : `kWh/m²/an` (et variantes bruitées) → consommation, `kg CO₂/m²/an` → GES. Le chiffre peut être **à gauche** de l'unité sur la même ligne (« 172 kWh/m².an ») ou **juste au-dessus** (« 148 | 32* » avec l'unité en petit dessous) ; on prend le plus proche/aligné, attribution gloutonne unique.
 - Ignore les astérisques, les totaux annuels (« 7 415 kWh/an »), « énergie finale », les coûts.
-- **Repli** : deux gros chiffres côte à côte séparés par une barre verticale = (conso, GES), marqués `repli` (« à vérifier »).
+- **Nettoyage des jetons** : les caractères parasites collés au chiffre (`|`, `]`, `)`, `*`, `°`…) sont retirés avant de décider si c'est un nombre (« 148| », « 177] », « 32* »). Les milliers (« 7 415 ») et les montants (« 154 € ») ne sont jamais lus comme conso/GES ; une unité « énergie finale » sur la même ligne est ignorée.
+- **Unités tolérantes ET strictes** : « kwhymŸan », « Kwh/m'.an », « kgCO2/m*an », « ke CO,/m'an », « kaCOy/mŸ » sont reconnues, mais un chiffre rattaché à une unité kg/CO₂ ne devient jamais la conso (et inversement).
+- **Deux gros nombres côte à côte** (même encadré, barre facultative, astérisque ignoré) : le premier est la conso, le second le GES ; ils corrigent une lecture par unité qui les contredit.
+- **Cohérence** : conso > GES, sinon « à vérifier ». GES lu à deux endroits avec deux valeurs → « à vérifier ».
+- **Fiabilité honnête** : `ancre` seulement si le chiffre ET son unité sont fiables (unité canonique à un caractère près pour « ² », confiance unité ≥ 50, chiffre ≥ 60, pas de lecture discordante, cohérence OK) ; sinon `repli` (valeur préremplie, « à vérifier »).
 - Champs texte : surface (« NN m² », virgule → point), étage (« Étage 5/6 » → 5, « Rez-de-chaussée » → 0), année (« Construit en 1950 »), date du DPE (« Date de réalisation du DPE : 19 mai 2026 » → 2026-05-19), prix (nombre + « € »), arrondissement (« Marseille 4e » ou 130NN).
 - **Plausibilité** (hors plage → `null`, sans erreur) : conso 1–1000, GES 0–300, surface 5–500, étage −1..60, année 1500..année courante, date 2006..aujourd'hui, prix 1 000–50 000 000.
+
+### Relecture numérique ciblée et deuxième passe (`lib/capture/ocr-reader.ts`)
+
+- Pour chaque boîte numérique rattachable à une unité (plausible ou non) et chaque gros nombre (8 au plus) : recadrage (marges réduites, caractères parasites exclus), agrandissement ×3/×4 sur fond blanc, relecture sur une ligne avec la liste blanche `0123456789`.
+- La relecture **remplace** le chiffre seulement s'il est douteux (confiance < 80 ou un seul chiffre, ex. case coupée « 2 » au lieu de « 29 ») ; si elle contredit une lecture confiante au moins aussi sûre, on garde l'OCR mais la valeur passe « à vérifier ».
+- **Deuxième passe** (binarisée/inversée) dès que conso/GES ne sont pas tous deux complets, `ancre` et cohérents ; on garde le meilleur des deux, champ par champ. Le mode diagnostic affiche la passe utilisée (`1`, `2` ou `1+2`), les durées et les relectures.
 
 ## Auto-hébergement du moteur (`public/ocr/v1/`)
 
@@ -65,7 +75,7 @@ Aucune origine externe ajoutée. Le middleware exclut `/ocr/` (fichiers publics,
 
 ## Mode diagnostic (`?ocr-debug=1`)
 
-Ajouter `?ocr-debug=1` à l'URL de l'accueil (aucun lien visible, utilisable en production), puis déposer une capture : l'accueil affiche l'image, les mots reconnus avec leurs boîtes, la décision du parseur pour chaque champ, et un bouton **« Copier le résultat brut (JSON) »** (mots + coordonnées, **sans l'image**). Ce JSON s'enregistre tel quel dans `tests/fixtures/ocr/<nom>.json` pour devenir une fixture de test texte (pas d'image tierce dans le dépôt). En mode diagnostic rien n'est enregistré ni navigué.
+Ajouter `?ocr-debug=1` à l'URL de l'accueil (aucun lien visible, utilisable en production), puis déposer une capture : l'accueil affiche l'image, les mots reconnus avec leurs boîtes, la décision du parseur pour chaque champ, et un bouton **« Copier le résultat brut (JSON) »** (mots + coordonnées, **sans l'image**). Ce JSON s'enregistre tel quel dans `tests/fixtures/ocr/real-<nom>.json` (+ `real-<nom>.expected.json`, ex. `{ "consoKwh": 148, "gesKg": 32 }`, rejoués automatiquement par `tests/capture-parser.spec.ts`) pour devenir une fixture de test texte (pas d'image tierce dans le dépôt). En mode diagnostic rien n'est enregistré ni navigué.
 
 ## Ajouter un second lecteur
 
