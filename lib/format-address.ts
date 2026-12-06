@@ -49,3 +49,13 @@ export function toTitleCase(address: string): string {
     )
     .join(' ');
 }
+
+/**
+ * Retire le code postal et la ville en fin d'adresse (« 25 boulevard boisson
+ * 13004 marseille » -> « 25 boulevard boisson ») : déjà affichés ailleurs.
+ * Sans code postal reconnaissable, l'adresse est rendue telle quelle.
+ */
+export function streetOnly(address: string): string {
+  const street = address.replace(/[\s,]*\b\d{5}\b[\s\S]*$/, '').trim();
+  return street || address.trim();
+}

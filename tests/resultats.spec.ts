@@ -55,7 +55,7 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
     surfaceApprox: 54.98,
     surfaceTolerancePct: 15,
     dateDpe: '2026-05-19',
-    anneeConstructionMax: 1950,
+    anneeConstruction: 1950,
   });
 
   // La recherche aboutit malgré BDNB en 504 : pas de 500, échec compté.
@@ -65,8 +65,21 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
   expect(body.candidateCount).toBe(4);
 
   await page.goto(`/shortlist/${body.queryId}`);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Le bien is in the quartier !');
-  await expect(page.locator('[data-testid="results-subtitle"]')).toContainText('3 adresses probables');
+  // Tous « Peu probable » : titre et sous-titre dédiés, plus de « probables » dans le sous-titre.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("On n'a pas trouvé le bien.");
+  const subtitle = page.locator('[data-testid="results-subtitle"]');
+  await expect(subtitle).toHaveText('3 adresses ont le même DPE, mais aucune ne correspond à la surface ni à la date.');
+  await expect(subtitle).not.toContainText('probables');
+
+  // Pastilles : toutes les valeurs saisies ; « Rez-de-chaussée » pour l'étage 0.
+  const chips = page.locator('main span.rounded-full').filter({ hasNotText: /probable|Possible/ });
+  await expect(chips.filter({ hasText: '148 kWh/m²/an' })).toHaveCount(1);
+  await expect(chips.filter({ hasText: '32 kg CO₂/m²/an' })).toHaveCount(1);
+  await expect(chips.filter({ hasText: /^Rez-de-chaussée$/ })).toHaveCount(1);
+  await expect(chips.filter({ hasText: /^55 m²$/ })).toHaveCount(1);
+  await expect(chips.filter({ hasText: 'Construit en 1950' })).toHaveCount(1);
+  await expect(chips.filter({ hasText: 'DPE du 19/05/2026' })).toHaveCount(1);
+  await expect(chips.filter({ hasText: /^13004$/ })).toHaveCount(1);
 
   // Date et surface saisies, rien ne correspond : dit avant la liste.
   const notice = page.locator('[data-testid="no-match-notice"]');
@@ -82,6 +95,14 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
   // (surface, date) passent avant Roux Prolongé, dont l'année ADEME (1957) contredit
   // aussi l'année saisie (1950) ; Deiss avant Fissiaux à écart de surface plus faible.
   await expect(cards.nth(0)).toContainText('14 Rue Edouard Deiss');
+  // Titre de carte : ni code postal ni ville (déjà en sous-titre).
+  await expect(cards.nth(0).locator('p').first()).toHaveText('1. 14 Rue Edouard Deiss');
+  await expect(cards.nth(0)).toContainText('13004 Marseille');
+  // Bloc bâtiment : uniquement les valeurs présentes (ici la seule période), alignées à gauche.
+  const facts = cards.nth(0).locator('[data-testid="building-facts"]');
+  await expect(facts.locator('> div')).toHaveCount(1);
+  await expect(facts).toContainText('1948-1974');
+  await expect(facts).toHaveClass(/text-left/);
   await expect(cards.nth(1)).toContainText('Impasse Fissiaux');
   await expect(cards.nth(2)).toContainText('Boulevard de Roux Prolonge');
   await expect(cards.nth(2)).toContainText('ce bâtiment : 1957');
@@ -133,7 +154,7 @@ test('cas Boisson (parcours réel, BDNB en 504) : la recherche aboutit, reste «
     nbNiveauMax: 3,
     nbLotsMin: 10,
     nbLotsMax: 15,
-    anneeConstructionMax: 1900,
+    anneeConstruction: 1900,
   });
   expect(status).toBe(201); // jamais 500 quand BDNB est en panne
   expect(body.bdnbFailures).toBe(1);
@@ -145,6 +166,9 @@ test('cas Boisson (parcours réel, BDNB en 504) : la recherche aboutit, reste «
   await expect(card).toContainText('Non vérifié');
   await expect(card).toContainText('Immeuble de 3 niveaux max');
   await expect(page.locator('[data-testid="bdnb-notice"]')).toBeVisible();
+  // Un candidat « Très probable » : titre habituel, sous-titre habituel.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Le bien is in the quartier !');
+  await expect(page.locator('[data-testid="results-subtitle"]')).toContainText('1 adresse probable');
 });
 
 test('étage seul : affiché « confirmé » mais le candidat reste « Possible »', async ({ page }) => {
@@ -153,4 +177,20 @@ test('étage seul : affiché « confirmé » mais le candidat reste « Possible 
   await expect(card).toContainText('Confirmé');
   await expect(card).toContainText('Rez-de-chaussée');
   await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
+});
+
+test('ancienne recherche (annee_construction_max = 1955) : champ année non prérempli, aucun effet sur la confiance', async ({ page }) => {
+  await page.goto('/shortlist/q-ancienne');
+  const card = page.locator('[data-testid="result-card"]').first();
+  // Si 1955 était lu comme une année ±1 an, le bâtiment de 1900 contredirait et le candidat serait « Peu probable ».
+  await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(card).not.toContainText('Contredit');
+  await expect(card).not.toContainText('Construit en 1955');
+  await expect(page.locator('main span.rounded-full').filter({ hasText: 'Construit en' })).toHaveCount(0);
+
+  await page.goto('/recherche?queryId=q-ancienne&step=details');
+  await page.locator('summary:has-text("Ajouter des détails")').click();
+  const champ = page.getByLabel('Année de construction (±1 an)');
+  await expect(champ).toBeVisible();
+  await expect(champ).toHaveValue('');
 });

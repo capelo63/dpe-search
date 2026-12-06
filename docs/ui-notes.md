@@ -169,3 +169,10 @@ public non technique.
 - **Migration** : `supabase/migrations/20261206_dpe_fiabilite_moteur.sql` (colonnes nullables) à jouer **avant** de déployer ce code, sinon `POST /api/queries` échoue.
 - **BDNB indisponible** (timeout, 504, quota) : `enrichBuildings` ne lève jamais ; la recherche aboutit (201), les critères BDNB sont « non vérifiés », la page affiche un message, la réponse de l'API porte `bdnbFailures`.
 - **Tests de l'écran de résultats** : `tests/resultats.spec.ts` tourne contre un faux backend (`tests/fixtures/mock-backend.cjs` : Supabase en mémoire + ADEME/BDNB simulés, BDNB en 504) via un serveur Next dédié (port 3921, `tests/fixtures/redirect-external-fetch.cjs`). Cas Bien'ici (3 cartes, « 2 diagnostics ») et Boisson (non-régression).
+
+## Finitions de l'écran de résultats
+
+- Aucun candidat « Très probable » ni « Possible » (tous « Peu probable ») : titre « On n'a pas trouvé le bien. » et sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … » (critères contredits pour chaque adresse : `noMatchSubtitle`, `lib/copy.ts`). Sinon titre et sous-titre habituels. Le titre est calculé dans `ShortlistView` (la date reste corrigeable en direct).
+- Pastilles du haut : conso, GES, étage (« Rez-de-chaussée » pour 0), surface, année, date du DPE, code postal.
+- Bloc bâtiment : seules les valeurs présentes, alignées à gauche. Titre de carte : rue seule (`streetOnly`).
+- Année de construction : nouvelle colonne `dpe_search_query.annee_construction` (migration `20261207_dpe_annee_construction.sql`, à jouer avant le déploiement). L'ancienne `annee_construction_max` (« construit avant X ») n'est plus lue ni écrite : les anciennes recherches s'affichent sans année, sans effet sur le scoring ni sur « Modifier la recherche ».
