@@ -14,6 +14,10 @@ export type ParsedAnnonce = {
   arrondissement?: string;
   surface?: number;
   prix?: number;
+  /** Date de réalisation du DPE (AAAA-MM-JJ) — lue uniquement par l'import de capture. */
+  dateDpe?: string;
+  /** Année de construction — lue uniquement par l'import de capture (±1 an côté recherche). */
+  anneeConstruction?: number;
   /** Proportion (0-1) des champs "question" (conso/ges/etage/arrondissement) trouvés. Purement informatif. */
   confidence: number;
 };

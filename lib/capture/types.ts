@@ -1,0 +1,73 @@
+// Import par capture d'écran — types partagés (lecture 100 % dans le navigateur).
+// Principe : on ne garde que des chiffres/dates, jamais de texte libre.
+import { z } from 'zod';
+
+/** Fiabilité d'une valeur lue : ancrée sur une unité, repli (à vérifier) ou absente. */
+export const RELIABILITIES = ['ancre', 'repli', 'absent'] as const;
+export type Reliability = (typeof RELIABILITIES)[number];
+
+export const FIELDS = [
+  'consoKwh',
+  'gesKg',
+  'surface',
+  'etage',
+  'anneeConstruction',
+  'dateDpe',
+  'prix',
+  'arrondissement',
+] as const;
+export type CaptureField = (typeof FIELDS)[number];
+
+const rel = z.enum(RELIABILITIES);
+
+export const ExtractedDpeSchema = z
+  .object({
+    consoKwh: z.number().nullable(),
+    gesKg: z.number().nullable(),
+    surface: z.number().nullable(),
+    etage: z.number().int().nullable(),
+    anneeConstruction: z.number().int().nullable(),
+    /** AAAA-MM-JJ */
+    dateDpe: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable(),
+    prix: z.number().nullable(),
+    /** 1..16 */
+    arrondissement: z.number().int().min(1).max(16).nullable(),
+    reliability: z
+      .object({
+        consoKwh: rel,
+        gesKg: rel,
+        surface: rel,
+        etage: rel,
+        anneeConstruction: rel,
+        dateDpe: rel,
+        prix: rel,
+        arrondissement: rel,
+      })
+      .strict(),
+  })
+  .strict();
+
+export type ExtractedDpe = z.infer<typeof ExtractedDpeSchema>;
+
+/** Mot reconnu par l'OCR, avec sa boîte (pixels de l'image analysée). */
+/** `doubt` : la relecture ciblée a donné un autre chiffre que celui de l'OCR (on garde l'OCR mais la valeur sera « à vérifier »). */
+export type OcrWord = { text: string; x0: number; y0: number; x1: number; y1: number; conf: number; doubt?: boolean };
+
+export type OcrResult = { width: number; height: number; words: OcrWord[] };
+
+/** Décision du parseur pour un champ (affichée en mode diagnostic). */
+export type FieldDecision = { field: CaptureField; value: number | string | null; reliability: Reliability; why: string };
+
+export type ParseOutcome = { extracted: ExtractedDpe; decisions: FieldDecision[] };
+
+export interface CaptureReader {
+  read(image: Blob): Promise<ExtractedDpe>;
+}
+
+/** Aucun chiffre de diagnostic (conso et GES) → pas de recherche possible. */
+export function hasDiagnosticFigures(e: ExtractedDpe): boolean {
+  return e.consoKwh != null || e.gesKg != null;
+}

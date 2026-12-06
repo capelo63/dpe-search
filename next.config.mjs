@@ -14,6 +14,21 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // Moteur OCR auto-hébergé (worker, cœur WebAssembly, données de langue) :
+        // versionné par dossier (/ocr/v1/), donc cache long et immuable. Le
+        // worker reçoit sa propre CSP (il ne passe pas par le middleware) :
+        // même origine uniquement, WebAssembly autorisé, rien d'autre.
+        source: '/ocr/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          {
+            key: 'Content-Security-Policy',
+            value: "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'",
+          },
+        ],
+      },
+      {
         source: '/:path*',
         headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },

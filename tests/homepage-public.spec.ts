@@ -6,7 +6,6 @@ import { test, expect } from '@playwright/test';
 // brouillon conservé pour être repris après connexion (cf.
 // lib/supabase-middleware.ts, components/HomeHero.tsx).
 
-const DRAFT_KEY = 'ouestcebien:recherche-draft';
 
 const ANNONCE = `Bel appartement traversant au 2e étage d'une résidence calme.
 DPE : conso 296 kWh/m²/an, émissions 54 kg CO2/m²/an.
@@ -27,31 +26,26 @@ test('visiteur déconnecté sur / : pas de redirection, la page s\'affiche', asy
   await expect(page.locator('header a[href="/historique"]')).toHaveCount(0);
 });
 
-test('visiteur déconnecté : "Trouver les adresses" sauvegarde le brouillon et redirige vers /login', async ({ page }) => {
-  // Préchauffe la compilation à la demande de /login (next dev) : sans ça,
-  // la 1ère compilation déclenchée par la navigation du clic entre en
-  // course avec le Fast Refresh et peut annuler la navigation en cours.
-  await page.goto('/login');
+test('visiteur déconnecté : "Trouver les adresses" ouvre le récap sans connexion (brouillon lu au montage)', async ({ page }) => {
+  // Préchauffe la compilation à la demande de /recherche (next dev).
+  await page.goto('/recherche');
   await page.goto('/');
 
+  await page.getByRole('button', { name: /Colle le texte de l/ }).click();
   await page.locator('#annonce').fill(ANNONCE);
   await page.locator('button:has-text("Trouver les adresses")').click();
 
-  await page.waitForURL(/\/login\?/);
-  const url = new URL(page.url());
-  expect(url.pathname).toBe('/login');
-  expect(url.searchParams.get('next')).toBe('/recherche');
-  // Clé connue (lib/login-messages.ts), jamais le texte brut dans l'URL.
-  expect(url.searchParams.get('message')).toBe('connexion-requise');
-  await expect(page.locator('body')).toContainText('Connecte-toi pour lancer ta recherche');
+  // Public : pas de passage par /login ; la connexion n'est demandée qu'au lancement de la recherche.
+  await page.waitForURL(/\/recherche/);
+  expect(new URL(page.url()).pathname).toBe('/recherche');
+  await expect(page.getByRole('heading', { name: /On a compris ça/ })).toBeVisible();
+  await expect(page.locator('body')).toContainText('296 kWh/m²/an');
+});
 
-  // Le brouillon doit être présent en sessionStorage pour que /recherche le
-  // retrouve ensuite (immédiatement ou après le retour du lien magique).
-  const draft = await page.evaluate((key) => window.sessionStorage.getItem(key), DRAFT_KEY);
-  expect(draft).not.toBeNull();
-  const parsedDraft = JSON.parse(draft!);
-  expect(parsedDraft.raw).toBe(ANNONCE);
-  expect(parsedDraft.parsed.conso).toBe(296);
+test('visiteur déconnecté : /recherche?queryId= (recherche enregistrée) exige toujours une session', async ({ page }) => {
+  await page.goto('/recherche?queryId=abc');
+  await page.waitForURL(/\/login\?/);
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/recherche?queryId=abc');
 });
 
 test('pages légales/info accessibles sans session', async ({ page }) => {

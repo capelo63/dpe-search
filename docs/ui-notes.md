@@ -190,3 +190,9 @@ Ouvre `?step=edition` : un seul écran avec tous les critères préremplis (cons
 - Date du DPE avant juillet 2021 ou dans le futur : avertissement non bloquant à la saisie (`dpeDateWarning`).
 - « Tout Marseille » coché : « Décoche pour choisir des arrondissements ».
 - Garde-fou de volume : GES ou surface requis pour lancer une recherche (la conso seule peut dépasser 2 000 lignes) ; l'étage n'est plus exigé.
+
+## Import par capture d'écran
+
+Carte principale de l'accueil : « Dépose une capture d'écran » (glisser-déposer, Ctrl/Cmd+V, fichier/galerie) ; « Colle le texte de l'annonce » devient un lien secondaire qui déplie le champ texte (`#annonce`). Aide « Comment faire ? » en 3 étapes avec schéma SVG dessiné pour l'occasion. Récap capture : voir `docs/import-capture.md` (valeurs éditables, badges lu / à vérifier / non lu / modifié, aperçu local, « C'est bon » / « Refaire une capture »).
+
+Captures d'écran : `docs/img/import-capture-*.png`.

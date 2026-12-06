@@ -1,0 +1,600 @@
+// Import par capture — analyse des mots reconnus par l'OCR (texte + boîtes).
+// Fonction pure, sans dépendance au navigateur : testable sur des fixtures JSON.
+//
+// Principes : on s'ancre sur les UNITÉS (kWh/m²/an, kg CO₂/m²/an), le chiffre
+// pouvant être à gauche de l'unité (même ligne) ou juste au-dessus ; en repli,
+// deux gros chiffres côte à côte séparés par une barre verticale. En cas de
+// doute on ne devine rien (null) : la valeur sera signalée sur le récap.
+import type { CaptureField, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, Reliability } from './types';
+import { ExtractedDpeSchema, FIELDS } from './types';
+
+// ---------- Plages de plausibilité (hors plage → null, sans erreur) ----------
+export function plausible(field: CaptureField, v: number, today = new Date()): boolean {
+  switch (field) {
+    case 'consoKwh':
+      return v >= 1 && v <= 1000;
+    case 'gesKg':
+      return v >= 0 && v <= 300;
+    case 'surface':
+      return v >= 5 && v <= 500;
+    case 'etage':
+      return Number.isInteger(v) && v >= -1 && v <= 60;
+    case 'anneeConstruction':
+      return Number.isInteger(v) && v >= 1500 && v <= today.getFullYear();
+    case 'prix':
+      return v >= 1000 && v <= 50_000_000;
+    case 'arrondissement':
+      return Number.isInteger(v) && v >= 1 && v <= 16;
+    default:
+      return false;
+  }
+}
+
+function plausibleDate(iso: string, today = new Date()): boolean {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return false;
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return y >= 2006 && dt.getTime() <= now;
+}
+
+// ---------- Géométrie ----------
+type W = OcrWord & { id: number; cx: number; cy: number; w: number; h: number };
+const mk = (o: OcrWord, id: number): W => ({ ...o, id, cx: (o.x0 + o.x1) / 2, cy: (o.y0 + o.y1) / 2, w: o.x1 - o.x0, h: o.y1 - o.y0 });
+
+/** Sépare les jetons collés autour d'une barre verticale ("148|32*"). */
+function splitBars(words: OcrWord[]): OcrWord[] {
+  const out: OcrWord[] = [];
+  for (const w of words) {
+    const t = w.text.trim();
+    if (!t) continue;
+    if (t.length > 1 && /\d[|¦]\d|[|¦]$|^[|¦]/.test(t)) {
+      const total = t.length;
+      let i = 0;
+      for (const part of t.split(/([|¦])/)) {
+        if (part === '') continue;
+        const x0 = w.x0 + ((w.x1 - w.x0) * i) / total;
+        const x1 = w.x0 + ((w.x1 - w.x0) * (i + part.length)) / total;
+        out.push({ ...w, text: part, x0, x1 });
+        i += part.length;
+      }
+    } else out.push({ ...w, text: t });
+  }
+  return out;
+}
+
+function groupLines(words: W[]): W[][] {
+  const sorted = [...words].sort((a, b) => a.cy - b.cy);
+  const lines: { cy: number; h: number; ws: W[] }[] = [];
+  for (const w of sorted) {
+    const l = lines.find((ln) => Math.abs(ln.cy - w.cy) < 0.5 * Math.min(ln.h, w.h));
+    if (l) {
+      l.ws.push(w);
+      l.cy = l.ws.reduce((s, x) => s + x.cy, 0) / l.ws.length;
+      l.h = Math.max(l.h, w.h);
+    } else lines.push({ cy: w.cy, h: w.h, ws: [w] });
+  }
+  return lines.sort((a, b) => a.cy - b.cy).map((l) => l.ws.sort((a, b) => a.x0 - b.x0));
+}
+
+// ---------- Normalisation texte ----------
+const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const toNum = (s: string) => parseFloat(s.replace(/\s/g, '').replace(',', '.'));
+
+// ---------- Jetons numériques ----------
+// Les caractères parasites collés au chiffre (trait de la case, crochet,
+// parenthèse, degré, astérisque) sont retirés AVANT de décider si c'est un nombre.
+const EDGE_LEFT = /^[|¦\[\](){}!'"`´‘’“”.,:;_~°*]+/;
+const EDGE_RIGHT = /[|¦\[\](){}!'"`´‘’“”.,:;_~°*]+$/;
+const BAR_RE = /^[|¦Il!\]\[]$/;
+
+type Cleaned = { value: number; digits: string; star: boolean };
+export function cleanNumber(text: string): Cleaned | null {
+  const star = text.includes('*');
+  const t = text.replace(EDGE_LEFT, '').replace(EDGE_RIGHT, '');
+  const m = t.match(/^(\d{1,4}(?:[.,]\d{1,2})?)$/);
+  if (!m) return null;
+  const value = toNum(m[1]);
+  return Number.isNaN(value) ? null : { value, digits: m[1], star };
+}
+
+type Num = { id: number; text: string; value: number; star: boolean; conf: number; doubt: boolean; x0: number; y0: number; x1: number; y1: number; h: number; cx: number; cy: number };
+
+/** Nombres exploitables ; écarte les milliers (« 7 415 »), les montants (« 154 € ») et les doublons parasites. */
+function numberTokens(lines: W[][]): Num[] {
+  const out: Num[] = [];
+  for (const ln of lines) {
+    const info = ln.map((w) => ({ w, c: cleanNumber(w.text) }));
+    for (let i = 0; i < ln.length; i++) {
+      const { w, c } = info[i];
+      if (!c) continue;
+      const next = ln[i + 1];
+      if (next && next.x0 - w.x1 < 1.5 * w.h && /^(€|eur)/i.test(next.text)) continue; // montant
+      if (/€$/.test(w.text)) continue;
+      const prev = info[i - 1];
+      const nextI = info[i + 1];
+      // milliers : « 7 415 » = 7415, jamais 415 ; le premier groupe est exclu aussi
+      if (prev?.c && prev.c.digits.length <= 2 && !prev.c.digits.includes('.') && !prev.c.digits.includes(',') && c.digits.length === 3 && w.x0 - prev.w.x1 < 0.8 * w.h) continue;
+      if (nextI?.c && c.digits.length <= 2 && nextI.c.digits.length === 3 && nextI.w.x0 - w.x1 < 0.8 * w.h) continue;
+      out.push({ id: w.id, text: w.text, value: c.value, star: c.star, conf: w.conf, doubt: !!w.doubt, x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, h: w.h, cx: w.cx, cy: w.cy });
+    }
+  }
+  return out;
+}
+
+// ---------- Ancres d'unités ----------
+// Reconnaissance tolérante (unités déformées par l'OCR) ET stricte : une unité
+// kg/CO₂ ne devient jamais une consommation, et inversement. `strict` = forme
+// canonique reconnue ; sinon (similarité seulement) la valeur sera « à vérifier ».
+type Anchor = {
+  kind: 'conso' | 'ges';
+  strict: boolean;
+  conf: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  h: number;
+  embedded?: { value: number };
+};
+
+const KWH_LOOSE = /^[\d.,*(\[|]*k[wvyu][hn]/;
+const KG_LOOSE = /^[\d.,*(\[|]*k[gqea9]\s*(?:c[o0]|\/?\s*m)/;
+// Forme canonique, à un caractère près pour le « ² » (souvent mal lu : m?, m*, m').
+const KWH_STRICT = /k[wv]h\s*\/\s*m.?\s*[/.]\s*an/;
+const KG_STRICT = /k[gq]\s*(?:eq\.?\s*)?co.?\s*\/\s*m.?\s*[/.]\s*an/;
+
+function findAnchors(lines: W[][], words: W[]): Anchor[] {
+  const anchors: Anchor[] = [];
+  const finale = words.filter((w) => /final/.test(norm(w.text)));
+  for (const ln of lines) {
+    for (let i = 0; i < ln.length; i++) {
+      const w = ln[i];
+      const t = norm(w.text);
+      let kind: 'conso' | 'ges' | null = null;
+      // Le test « kg … co » est fait sur le contexte fusionné plus bas : ici seulement le début de mot.
+      if (KWH_LOOSE.test(t)) kind = 'conso';
+      else if (/^[\d.,*(\[|]*k[gqea9]/.test(t)) kind = 'ges';
+      if (!kind) continue;
+      // Fusionne avec les mots voisins de l'unité ("kg" "CO₂/m²/an").
+      let x1 = w.x1;
+      let y0 = w.y0;
+      let y1 = w.y1;
+      let ctx = t;
+      let confSum = w.conf;
+      let n = 1;
+      let j = i + 1;
+      // On s'arrête à une barre ou au début d'une autre unité (« Kwh/m².an | kg CO₂/m².an » = deux ancres).
+      while (j < ln.length && ln[j].x0 - x1 < 2.5 * w.h && j <= i + 3 && !BAR_RE.test(ln[j].text) && !KWH_LOOSE.test(norm(ln[j].text)) && !(kind === 'conso' && /^[\d.,*(\[|]*k[gqea9]/.test(norm(ln[j].text)))) {
+        ctx += ' ' + norm(ln[j].text);
+        x1 = Math.max(x1, ln[j].x1);
+        y0 = Math.min(y0, ln[j].y0);
+        y1 = Math.max(y1, ln[j].y1);
+        confSum += ln[j].conf;
+        n++;
+        j++;
+      }
+      const skipTo = j - 1;
+      if (kind === 'ges' && !KG_LOOSE.test(ctx)) {
+        i = skipTo; // « kg » isolé (poids…) : pas une ancre GES
+        continue;
+      }
+      // Total annuel ("7 415 kWh/an", "kg CO2/an") : pas une valeur au m².
+      const after = kind === 'conso' ? ctx.replace(/^.*?k[wvyu][hn]/, '') : ctx.replace(/^.*?c[o0][₂2zy,]?/, '');
+      if (/^\s*(ep|ef)?\s*\/\s*an\b/.test(after)) {
+        i = skipTo;
+        continue;
+      }
+      // « énergie finale » (même ligne ou juste à côté) : pas la consommation primaire.
+      if (kind === 'conso' && finale.some((f) => Math.abs(f.cy - (y0 + y1) / 2) < 0.7 * Math.max(w.h, f.h) && f.x1 > w.x0 - 25 * w.h && f.x0 < x1 + 25 * w.h)) {
+        i = skipTo;
+        continue;
+      }
+      const emb = w.text.match(/^(\d{1,4}(?:[.,]\d+)?)\s*\*?\s*k[wvgq9]/i);
+      const strict = kind === 'conso' ? KWH_STRICT.test(ctx) : KG_STRICT.test(ctx);
+      anchors.push({
+        kind,
+        strict,
+        conf: confSum / n,
+        x0: w.x0,
+        y0,
+        x1,
+        y1,
+        h: Math.max(w.h, 1),
+        embedded: emb ? { value: toNum(emb[1]) } : undefined,
+      });
+      i = skipTo;
+    }
+  }
+  return anchors;
+}
+
+// ---------- Rattachement chiffre ↔ unité ----------
+type Cand = { a: number; n: number; score: number; how: 'gauche' | 'dessus' };
+
+function candidatesFor(ai: number, a: Anchor, nums: Num[], field: 'consoKwh' | 'gesKg', onlyPlausible = true): Cand[] {
+  const out: Cand[] = [];
+  nums.forEach((n, ni) => {
+    if (onlyPlausible && !plausible(field, n.value)) return;
+    // 1) à gauche, même ligne
+    const vOverlap = Math.min(n.y1, a.y1) - Math.max(n.y0, a.y0);
+    const minH = Math.min(n.h, a.y1 - a.y0);
+    if (vOverlap > 0.35 * minH) {
+      const gap = a.x0 - n.x1;
+      if (gap > -0.5 * n.h && gap < 4 * Math.max(n.h, 1)) {
+        out.push({ a: ai, n: ni, score: Math.max(gap, 0) / Math.max(n.h, 1), how: 'gauche' });
+        return;
+      }
+    }
+    // 2) juste au-dessus, aligné horizontalement
+    const hOverlap = Math.min(n.x1, a.x1) - Math.max(n.x0, a.x0);
+    const gapV = a.y0 - n.y1;
+    if (hOverlap > 0 && gapV > -0.3 * n.h && gapV < 2.5 * n.h) {
+      const offset = Math.abs(n.cx - (a.x0 + a.x1) / 2) / Math.max(a.x1 - a.x0, n.x1 - n.x0, 1);
+      out.push({ a: ai, n: ni, score: Math.max(gapV, 0) / Math.max(n.h, 1) + offset, how: 'dessus' });
+    }
+  });
+  return out;
+}
+
+// ---------- Deux gros nombres côte à côte (un même encadré) ----------
+type Pair = { a: Num; b: Num; size: number };
+
+function medianHeight(words: W[]): number {
+  const hs = words.map((w) => w.h).sort((x, y) => x - y);
+  return hs[Math.floor(hs.length / 2)] ?? 0;
+}
+
+/** Premier = consommation, second = GES (barre verticale facultative, astérisque ignoré). */
+function bigPairs(lines: W[][], nums: Num[], med: number): Pair[] {
+  const byId = new Map(nums.map((n) => [n.id, n]));
+  const out: Pair[] = [];
+  for (const ln of lines) {
+    for (let i = 0; i < ln.length; i++) {
+      const a = byId.get(ln[i].id);
+      if (!a) continue;
+      let j = i + 1;
+      if (ln[j] && BAR_RE.test(ln[j].text)) j++;
+      const b = ln[j] ? byId.get(ln[j].id) : undefined;
+      if (!b) continue;
+      if (Math.min(a.h, b.h) < 1.4 * med) continue; // « gros » chiffres seulement
+      if (b.x0 - a.x1 > 6 * a.h) continue;
+      if (!plausible('consoKwh', a.value) || !plausible('gesKg', b.value) || a.value <= b.value) continue;
+      out.push({ a, b, size: Math.min(a.h, b.h) });
+    }
+  }
+  return out.sort((x, y) => y.size - x.size);
+}
+
+// ---------- Relecture numérique ciblée (à faire par le lecteur OCR) ----------
+export type RereadTarget = { id: number; x0: number; y0: number; x1: number; y1: number; h: number; text: string };
+
+/**
+ * Boîtes numériques à relire (recadrées, agrandies, liste blanche de chiffres) :
+ * celles rattachables à une unité (valeur plausible ou non, ex. « 2 » coupé),
+ * et les gros nombres (encadrés conso / GES). Plafonné pour rester rapide.
+ */
+export function findRereadTargets(ocr: OcrResult): RereadTarget[] {
+  const words = splitBars(ocr.words).map(mk);
+  const lines = groupLines(words);
+  const nums = numberTokens(lines);
+  const anchors = findAnchors(lines, words);
+  const med = medianHeight(words);
+  const ids = new Set<number>();
+  anchors.forEach((a, ai) => {
+    for (const field of ['consoKwh', 'gesKg'] as const) {
+      if ((a.kind === 'conso') !== (field === 'consoKwh')) continue;
+      for (const c of candidatesFor(ai, a, nums, field, false)) ids.add(nums[c.n].id);
+    }
+  });
+  for (const n of nums) if (n.h >= 1.4 * med) ids.add(n.id);
+  return nums
+    .filter((n) => ids.has(n.id))
+    .sort((x, y) => y.h - x.h)
+    .slice(0, 8)
+    .map((n) => {
+      // Exclut du recadrage les caractères parasites (astérisque, trait, crochet…) collés au chiffre :
+      // la liste blanche les lirait sinon comme un chiffre (« 32* » → « 327 »).
+      const len = Math.max(n.text.length, 1);
+      const left = n.text.length - n.text.replace(EDGE_LEFT, '').length;
+      const right = n.text.length - n.text.replace(EDGE_RIGHT, '').length;
+      const w = n.x1 - n.x0;
+      return { id: n.id, x0: n.x0 + (w * left) / len, y0: n.y0, x1: n.x1 - (w * right) / len, y1: n.y1, h: n.h, text: n.text };
+    });
+}
+
+/** Remplace le texte de mots relus (même indices que `normalizeWords`). */
+export function applyRereads(ocr: OcrResult, rereads: Record<number, { text?: string; conf?: number; doubt?: boolean }>): OcrResult {
+  const words = splitBars(ocr.words).map((w, i) => {
+    const r = rereads[i];
+    if (!r) return w;
+    return { ...w, text: r.text ?? w.text, conf: r.conf ?? w.conf, doubt: r.doubt ?? w.doubt };
+  });
+  return { ...ocr, words };
+}
+
+/** Jetons tels que le parseur les voit (barres séparées) : les identifiants de `findRereadTargets` s'y rapportent. */
+export function normalizeWords(ocr: OcrResult): OcrResult {
+  return { ...ocr, words: splitBars(ocr.words) };
+}
+
+// ---------- Champs textuels ----------
+const MOIS: Record<string, number> = {
+  janvier: 1, fevrier: 2, mars: 3, avril: 4, mai: 5, juin: 6, juillet: 7, aout: 8, septembre: 9, octobre: 10, novembre: 11, decembre: 12,
+};
+
+function lineText(ln: W[]) {
+  return ln.map((w) => w.text).join(' ');
+}
+
+function parseSurface(lines: W[][]): { v: number | null; why: string } {
+  const cands: { v: number; h: number }[] = [];
+  for (const ln of lines) {
+    const t = norm(lineText(ln));
+    if (/kwh|kg\s*co|\/\s*an|terrain|jardin|balcon|terrasse|cave|parking|garage|loggia/.test(t)) continue;
+    const re = /(\d{1,3}(?:[.,]\d{1,2})?)\s*m\s*[²2°º?³*]/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(t))) {
+      const after = t.slice(m.index + m[0].length, m.index + m[0].length + 6);
+      if (/^\s*[./]\s*an/.test(after) || /^\s*\/\s*m/.test(after)) continue;
+      const v = toNum(m[1]);
+      if (!plausible('surface', v)) continue;
+      cands.push({ v, h: Math.max(...ln.map((w) => w.h)) });
+    }
+  }
+  if (!cands.length) return { v: null, why: 'aucun « NN m² » plausible' };
+  return { v: cands[0].v, why: cands.length > 1 ? `premier de ${cands.length} « m² » (haut de page)` : 'nombre + « m² »' };
+}
+
+function parseEtage(lines: W[][]): { v: number | null; why: string } {
+  for (const ln of lines) {
+    const t = norm(lineText(ln));
+    if (/nombre d'?etages?|etages? au total|immeuble de/.test(t)) continue;
+    let m = t.match(/\betage\s*:?\s*(\d{1,2})\s*(?:\/|sur)\s*\d{1,2}/);
+    if (m && plausible('etage', Number(m[1]))) return { v: Number(m[1]), why: `« Étage ${m[1]}/N »` };
+    m = t.match(/\b(\d{1,2})\s*(?:er|e|eme)\s+etage\b/);
+    if (m && plausible('etage', Number(m[1]))) return { v: Number(m[1]), why: `« ${m[1]}e étage »` };
+    if (/rez[- ]?de[- ]?chaussee|\brdc\b/.test(t)) return { v: 0, why: '« Rez-de-chaussée »' };
+    m = t.match(/\betage\s*:?\s*(\d{1,2})\b/);
+    if (m && plausible('etage', Number(m[1]))) return { v: Number(m[1]), why: `« Étage ${m[1]} »` };
+  }
+  return { v: null, why: 'aucune mention d’étage' };
+}
+
+function parseAnnee(lines: W[][]): { v: number | null; why: string } {
+  const all = norm(lines.map(lineText).join('\n'));
+  const m = all.match(/construit(?:e)?\s+en\s+(\d{4})|annee\s+de\s+construction\s*:?\s*(\d{4})|date\s+de\s+construction\s*:?\s*(\d{4})/);
+  if (m) {
+    const v = Number(m[1] ?? m[2] ?? m[3]);
+    if (plausible('anneeConstruction', v)) return { v, why: `« construit en ${v} »` };
+    return { v: null, why: `année ${v} hors plage` };
+  }
+  return { v: null, why: 'aucune mention d’année de construction' };
+}
+
+function parseDate(lines: W[][]): { v: string | null; why: string } {
+  const all = norm(lines.map(lineText).join('\n'));
+  const label = '(?:date\\s+(?:de\\s+)?(?:realisation|etablissement|validite)\\s*(?:du\\s+)?(?:dpe|diagnostic)?|dpe\\s+realise\\s+le|realise\\s+le|etabli\\s+le)';
+  let m = all.match(new RegExp(label + '[\\s:]*(\\d{1,2})\\s+([a-z]+)\\s+(\\d{4})'));
+  if (m && MOIS[m[2]]) {
+    const iso = `${m[3]}-${String(MOIS[m[2]]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return plausibleDate(iso) ? { v: iso, why: `« ${m[1]} ${m[2]} ${m[3]} »` } : { v: null, why: `date ${iso} hors plage` };
+  }
+  m = all.match(new RegExp(label + '[\\s:]*(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4})'));
+  if (m) {
+    const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return plausibleDate(iso) ? { v: iso, why: `« ${m[0].slice(-10)} »` } : { v: null, why: `date ${iso} hors plage` };
+  }
+  return { v: null, why: 'aucune date de réalisation du DPE' };
+}
+
+function parsePrix(lines: W[][]): { v: number | null; why: string; many: boolean } {
+  const cands: { v: number; h: number }[] = [];
+  for (const ln of lines) {
+    const t = norm(lineText(ln));
+    if (/charges|honoraires|frais|mensualit|par mois|par an|\/\s*(?:m|mois|an)|entre|taxe|fonci|cout|abonnement/.test(t)) continue;
+    const re = /(\d{1,3}(?:[\s.]\d{3})+|\d{4,9})\s*(?:€|eur\b)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(t))) {
+      const v = Number(m[1].replace(/[\s.]/g, ''));
+      if (plausible('prix', v)) cands.push({ v, h: Math.max(...ln.map((w) => w.h)) });
+    }
+  }
+  if (!cands.length) return { v: null, why: 'aucun montant en € plausible', many: false };
+  const best = cands.reduce((a, b) => (b.h > a.h ? b : a));
+  return { v: best.v, why: cands.length > 1 ? `plus gros montant de ${cands.length}` : 'montant suivi de « € »', many: cands.length > 1 };
+}
+
+function parseArrondissement(lines: W[][]): { v: number | null; why: string } {
+  const all = norm(lines.map(lineText).join('\n'));
+  let m = all.match(/marseille\s*\(?\s*(\d{1,2})\s*(?:er|e|eme|°)\b/);
+  if (m && plausible('arrondissement', Number(m[1]))) return { v: Number(m[1]), why: `« Marseille ${m[1]}e »` };
+  m = all.match(/\b130(0[1-9]|1[0-6])\b/);
+  if (m) return { v: Number(m[1]), why: `code postal 130${m[1]}` };
+  return { v: null, why: 'aucun arrondissement' };
+}
+
+// ---------- Point d'entrée ----------
+export type ParseDetails = { coherent: boolean };
+
+export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
+  const words = splitBars(ocr.words).map(mk);
+  const lines = groupLines(words);
+  const decisions: FieldDecision[] = [];
+
+  const rel: Record<CaptureField, Reliability> = {
+    consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'absent',
+    anneeConstruction: 'absent', dateDpe: 'absent', prix: 'absent', arrondissement: 'absent',
+  };
+  let conso: number | null = null;
+  let ges: number | null = null;
+  const why: Partial<Record<CaptureField, string>> = {};
+
+  // --- 1) Ancrage sur les unités ---
+  const anchors = findAnchors(lines, words);
+  const nums = numberTokens(lines);
+  const med = medianHeight(words);
+  type Reading = { value: number; score: number; note: string; strict: boolean; good: boolean };
+  const readings: Record<'conso' | 'ges', Reading[]> = { conso: [], ges: [] };
+  const cands: Cand[] = [];
+  anchors.forEach((a, ai) => {
+    const field = a.kind === 'conso' ? 'consoKwh' : 'gesKg';
+    if (a.embedded && plausible(field, a.embedded.value)) {
+      readings[a.kind].push({ value: a.embedded.value, score: -1, note: `chiffre collé à l’unité (${a.kind === 'conso' ? 'kWh' : 'kg CO₂'})`, strict: a.strict, good: a.strict && a.conf >= 50 });
+    } else cands.push(...candidatesFor(ai, a, nums, field));
+  });
+  const usedA = new Set<number>();
+  const usedN = new Set<number>();
+  for (const c of [...cands].sort((x, y) => x.score - y.score)) {
+    if (usedA.has(c.a) || usedN.has(c.n)) continue;
+    usedA.add(c.a);
+    usedN.add(c.n);
+    const an = anchors[c.a];
+    const n = nums[c.n];
+    readings[an.kind].push({
+      value: n.value,
+      score: c.score,
+      note: `chiffre ${c.how === 'gauche' ? 'à gauche' : 'au-dessus'} de l’unité (écart ${c.score.toFixed(2)}${an.strict ? '' : ', unité déformée'}${an.conf < 50 ? `, confiance unité ${Math.round(an.conf)}` : ''}${n.conf < 60 ? `, confiance chiffre ${Math.round(n.conf)}` : ''}${n.doubt ? ', relecture ciblée discordante' : ''})`,
+      strict: an.strict,
+      good: an.strict && an.conf >= 50 && n.conf >= 60 && !n.doubt,
+    });
+  }
+  const pick = (k: 'conso' | 'ges') => {
+    const list = [...readings[k]].sort((x, y) => x.score - y.score);
+    if (!list.length) return null;
+    const distinct = new Set(list.map((r) => r.value));
+    return { best: list[0], conflict: distinct.size > 1 ? [...distinct] : null };
+  };
+  const pc = pick('conso');
+  const pg = pick('ges');
+  let consoGood = false;
+  let gesGood = false;
+  if (pc) {
+    conso = pc.best.value;
+    consoGood = pc.best.good && !pc.conflict;
+    rel.consoKwh = consoGood ? 'ancre' : 'repli';
+    why.consoKwh = pc.best.note + (pc.conflict ? ` — lectures discordantes : ${pc.conflict.join(' / ')}` : '');
+  }
+  if (pg) {
+    ges = pg.best.value;
+    gesGood = pg.best.good && !pg.conflict;
+    rel.gesKg = gesGood ? 'ancre' : 'repli';
+    why.gesKg = pg.best.note + (pg.conflict ? ` — lectures discordantes : ${pg.conflict.join(' / ')}` : '');
+  }
+
+  // --- 1 bis) Chiffre unique = case coupée (« 2 » pour « 29 ») : un autre nombre non rattaché qui le prolonge
+  // (même début, plausible, gros) complète la lecture — jamais « ancré ».
+  const complete = (value: number | null, field: 'consoKwh' | 'gesKg', upper: number | null) => {
+    if (value == null || !Number.isInteger(value) || value > 9) return null;
+    const alt = nums.find((n, ni) => !usedN.has(ni) && n.value !== value && Number.isInteger(n.value) && String(n.value).length === 2 && String(n.value).startsWith(String(value)) && plausible(field, n.value) && n.h >= 1.4 * med && (upper == null || n.value < upper));
+    return alt ?? null;
+  };
+  const gesAlt = complete(ges, 'gesKg', conso);
+  if (gesAlt) {
+    why.gesKg = `${why.gesKg ?? ''} ; « ${ges} » semble coupé : complété par le nombre « ${gesAlt.value} » lu ailleurs`;
+    ges = gesAlt.value;
+    rel.gesKg = 'repli';
+    gesGood = false;
+  }
+
+  // --- 2) Deux gros nombres côte à côte : le premier est la consommation, le second le GES ---
+  const pair = bigPairs(lines, nums, med)[0];
+  if (pair) {
+    const matches = (conso != null && (conso === pair.a.value || conso === pair.b.value)) || (ges != null && (ges === pair.a.value || ges === pair.b.value));
+    const none = conso == null && ges == null;
+    if (none || matches) {
+      const agree = conso === pair.a.value && ges === pair.b.value;
+      if (agree) {
+        if (pair.a.doubt || pair.b.doubt) rel.consoKwh = rel.gesKg = 'repli';
+        why.consoKwh += ' ; confirmé par l’encadré (deux gros nombres côte à côte)';
+        why.gesKg += ' ; confirmé par l’encadré (deux gros nombres côte à côte)';
+      } else {
+        conso = pair.a.value;
+        ges = pair.b.value;
+        rel.consoKwh = rel.gesKg = 'repli';
+        consoGood = gesGood = false;
+        why.consoKwh = why.gesKg = `deux gros nombres côte à côte (${pair.a.value} puis ${pair.b.value}) : le premier est la consommation, le second le GES${none ? '' : ' (corrige la lecture par unité)'}`;
+      }
+    }
+  }
+
+  // --- 2 bis) Cohérence : la consommation doit dépasser le GES ---
+  if (conso != null && ges != null && conso <= ges) {
+    rel.consoKwh = rel.gesKg = 'repli';
+    why.consoKwh = (why.consoKwh ?? '') + ' ; incohérent : consommation ≤ GES';
+    why.gesKg = (why.gesKg ?? '') + ' ; incohérent : consommation ≤ GES';
+  }
+
+  // --- 3) Champs textuels ---
+  const surf = parseSurface(lines);
+  const etage = parseEtage(lines);
+  const annee = parseAnnee(lines);
+  const date = parseDate(lines);
+  const prix = parsePrix(lines);
+  const arr = parseArrondissement(lines);
+
+  const extracted: ExtractedDpe = {
+    consoKwh: conso,
+    gesKg: ges,
+    surface: surf.v,
+    etage: etage.v,
+    anneeConstruction: annee.v,
+    dateDpe: date.v && plausibleDate(date.v, today) ? date.v : null,
+    prix: prix.v,
+    arrondissement: arr.v,
+    reliability: {
+      consoKwh: rel.consoKwh,
+      gesKg: rel.gesKg,
+      surface: surf.v != null ? 'ancre' : 'absent',
+      etage: etage.v != null ? 'ancre' : 'absent',
+      anneeConstruction: annee.v != null ? 'ancre' : 'absent',
+      dateDpe: date.v != null ? 'ancre' : 'absent',
+      prix: prix.v != null ? (prix.many ? 'repli' : 'ancre') : 'absent',
+      arrondissement: arr.v != null ? 'ancre' : 'absent',
+    },
+  };
+  const textWhy: Partial<Record<CaptureField, string>> = {
+    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, prix: prix.why, arrondissement: arr.why,
+  };
+  for (const f of FIELDS) {
+    decisions.push({
+      field: f,
+      value: extracted[f],
+      reliability: extracted.reliability[f],
+      why: why[f] ?? textWhy[f] ?? (f === 'consoKwh' ? 'aucune unité kWh/m²/an rattachée à un chiffre plausible' : 'aucune unité kg CO₂/m²/an rattachée à un chiffre plausible'),
+    });
+  }
+  return { extracted: ExtractedDpeSchema.parse(extracted), decisions };
+}
+
+// ---------- Fusion de deux passes ----------
+const RANK: Record<Reliability, number> = { absent: 0, repli: 1, ancre: 2 };
+
+/** La valeur principale (conso + GES) est-elle complète, ancrée et cohérente ? Sinon une 2ᵉ passe est tentée. */
+export function isSatisfying(e: ExtractedDpe): boolean {
+  return e.consoKwh != null && e.gesKg != null && e.reliability.consoKwh === 'ancre' && e.reliability.gesKg === 'ancre' && e.consoKwh > e.gesKg;
+}
+
+/** Garde, champ par champ, la meilleure lecture des deux passes (égalité → passe 1) ; revérifie la cohérence. */
+export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & { pass: '1' | '2' | '1+2' } {
+  const out = { ...p1.extracted, reliability: { ...p1.extracted.reliability } } as Record<string, unknown> & ExtractedDpe;
+  const decisions: FieldDecision[] = [];
+  const used = new Set<1 | 2>();
+  for (const f of FIELDS) {
+    const d1 = p1.decisions.find((d) => d.field === f)!;
+    const d2 = p2.decisions.find((d) => d.field === f)!;
+    const takeSecond = RANK[p2.extracted.reliability[f]] > RANK[p1.extracted.reliability[f]];
+    const src = takeSecond ? p2 : p1;
+    (out as Record<string, unknown>)[f] = src.extracted[f];
+    out.reliability[f] = src.extracted.reliability[f];
+    decisions.push({ ...(takeSecond ? d2 : d1), why: `[passe ${takeSecond ? 2 : 1}] ${(takeSecond ? d2 : d1).why}` });
+    if (src.extracted[f] != null) used.add(takeSecond ? 2 : 1);
+  }
+  if (out.consoKwh != null && out.gesKg != null && out.consoKwh <= out.gesKg) {
+    out.reliability.consoKwh = out.reliability.gesKg = 'repli';
+  }
+  const pass = used.size === 2 ? '1+2' : used.has(2) ? '2' : '1';
+  return { extracted: ExtractedDpeSchema.parse(out), decisions, pass };
+}

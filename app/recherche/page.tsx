@@ -6,7 +6,9 @@ import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/type
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
 import { MAX_ADDRESSES } from '@/lib/group';
 import { computeDpeLabels } from '@/lib/dpe-labels';
-import { readAndClearRechercheDraft } from '@/lib/recherche-draft';
+import { readAndClearRechercheDraft, writeRechercheDraft } from '@/lib/recherche-draft';
+import { clearCapturePreview, getCapturePreview } from '@/lib/capture/session';
+import type { CaptureField, Reliability } from '@/lib/capture/types';
 import { Button } from '@/components/ui/Button';
 import { ChoiceCard } from '@/components/ui/ChoiceCard';
 import { Chip } from '@/components/ui/Chip';
@@ -150,6 +152,11 @@ function RechercheWizard() {
 
   const [answers, setAnswers] = useState<Answers>(EMPTY_ANSWERS);
   const [hasDraft, setHasDraft] = useState(false);
+  // Reprise après connexion exigée au lancement : on repart de l'écran de lancement, réponses intactes.
+  const [resumeDetails, setResumeDetails] = useState(false);
+  // Import par capture : fiabilité de chaque valeur lue + aperçu local (en mémoire).
+  const [captureRel, setCaptureRel] = useState<Record<CaptureField, Reliability> | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [prefilling, setPrefilling] = useState(!!queryIdParam);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -186,7 +193,11 @@ function RechercheWizard() {
     }
 
     const draft = readAndClearRechercheDraft();
-    if (draft) {
+    if (draft?.resume) {
+      setAnswers((prev) => ({ ...prev, ...(draft.resume!.answers as Partial<Answers>) }));
+      setResumeDetails(true);
+      if (draft.capture) setCaptureRel(draft.capture.reliability);
+    } else if (draft) {
       setAnswers((prev) => ({
         ...prev,
         conso: draft.parsed.conso != null ? String(draft.parsed.conso) : '',
@@ -195,8 +206,14 @@ function RechercheWizard() {
         codesPostaux: draft.parsed.arrondissement ? [draft.parsed.arrondissement] : [],
         surfaceApprox: draft.parsed.surface != null ? String(draft.parsed.surface) : '',
         listingPrix: draft.parsed.prix != null ? String(draft.parsed.prix) : '',
+        dateDpe: draft.parsed.dateDpe ?? '',
+        anneeConstruction: draft.parsed.anneeConstruction != null ? String(draft.parsed.anneeConstruction) : '',
       }));
       setHasDraft(draft.parsed.confidence > 0);
+      if (draft.capture) {
+        setCaptureRel(draft.capture.reliability);
+        setPreviewUrl(getCapturePreview());
+      }
     }
     setInitialized(true);
   }, [queryIdParam]);
@@ -209,7 +226,7 @@ function RechercheWizard() {
   // « Modifier la recherche » (?queryId=) : écran d'édition avec tous les
   // critères préremplis, jamais la première question non répondue.
   const editing = Boolean(queryIdParam);
-  const initialStepFor = (): StepId => (editing ? 'edition' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
+  const initialStepFor = (): StepId => (editing ? 'edition' : resumeDetails ? 'details' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
   const step: StepId = stepParam ?? initialStepFor();
 
   // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
@@ -326,6 +343,29 @@ function RechercheWizard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsed.data),
       });
+      // Visiteur sans session : le middleware redirige l'API vers /login (ou répond 401). On garde
+      // toutes les réponses dans le brouillon et on demande la connexion, puis on reprend ici.
+      if (res.status === 401 || (res.redirected && new URL(res.url).pathname === '/login')) {
+        writeRechercheDraft({
+          raw: '',
+          parsed: {
+            conso: answers.conso !== '' ? Number(answers.conso.replace(',', '.')) : undefined,
+            ges: answers.ges !== '' ? Number(answers.ges.replace(',', '.')) : undefined,
+            etage: answers.etage !== '' ? Number(answers.etage) : undefined,
+            arrondissement: answers.codesPostaux[0],
+            surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
+            prix: answers.listingPrix !== '' ? Number(answers.listingPrix) : undefined,
+            dateDpe: answers.dateDpe || undefined,
+            anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
+            confidence: 1,
+          },
+          capture: captureRel ? { reliability: captureRel } : undefined,
+          resume: { answers: { ...answers } },
+        });
+        // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
+        router.push(`/login?next=${encodeURIComponent('/recherche')}&message=connexion-requise`);
+        return;
+      }
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
       // totalAddresses : adresses avant la limite des 100 meilleures (affiché seulement si dépassée).
@@ -383,6 +423,12 @@ function RechercheWizard() {
         {step === 'recap' && (
           <RecapStep
             answers={answers}
+            set={set}
+            capture={captureRel ? { reliability: captureRel, previewUrl } : undefined}
+            onRedo={() => {
+              clearCapturePreview();
+              router.push('/');
+            }}
             onContinue={() => goTo(firstUnansweredFrom(0, answers))}
           />
         )}
@@ -605,7 +651,23 @@ function QuestionLayout({
   );
 }
 
-function RecapStep({ answers, onContinue }: { answers: Answers; onContinue: () => void }) {
+type CaptureRecap = { reliability: Record<CaptureField, Reliability>; previewUrl: string | null };
+
+function RecapStep({
+  answers,
+  set,
+  capture,
+  onRedo,
+  onContinue,
+}: {
+  answers: Answers;
+  set: <K extends keyof Answers>(key: K, value: Answers[K]) => void;
+  capture?: CaptureRecap;
+  onRedo: () => void;
+  onContinue: () => void;
+}) {
+  if (capture) return <CaptureRecapView answers={answers} set={set} capture={capture} onRedo={onRedo} onContinue={onContinue} />;
+
   const pills: { label: string }[] = [];
   if (answers.conso) pills.push({ label: `${answers.conso} kWh/m²/an` });
   if (answers.ges) pills.push({ label: `${answers.ges} kg CO₂/m²/an` });
@@ -638,6 +700,120 @@ function RecapStep({ answers, onContinue }: { answers: Answers; onContinue: () =
       <div className="mt-8">
         <Button type="button" className="w-full" onClick={onContinue}>
           Continuer
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Récap d'un import par capture : même écran que le récap du texte collé
+ * (même place dans le parcours, même bouton pour continuer), avec en plus
+ * chaque valeur éditable, sa fiabilité, et l'aperçu LOCAL de la capture.
+ * Rien ne part sans cette confirmation.
+ */
+function CaptureRecapView({
+  answers,
+  set,
+  capture,
+  onRedo,
+  onContinue,
+}: {
+  answers: Answers;
+  set: <K extends keyof Answers>(key: K, value: Answers[K]) => void;
+  capture: CaptureRecap;
+  onRedo: () => void;
+  onContinue: () => void;
+}) {
+  const [edited, setEdited] = useState<Set<string>>(new Set());
+  const touch = (k: string) => setEdited((prev) => new Set(prev).add(k));
+  const C = COPY.capture;
+
+  function Badge({ id, field }: { id: string; field: CaptureField }) {
+    if (edited.has(id)) return <Chip variant="outline">{C.badgeEdited}</Chip>;
+    const r = capture.reliability[field];
+    if (r === 'repli') return <Chip variant="highlight">{C.badgeCheck}</Chip>;
+    if (r === 'absent') return <Chip variant="outline">{C.badgeUnread}</Chip>;
+    return <Chip variant="neutral">{C.badgeRead}</Chip>;
+  }
+
+  const row = (id: string, field: CaptureField, label: string, unit: string, value: string, onChange: (v: string) => void, inputMode: 'decimal' | 'numeric' | 'text' = 'decimal') => (
+    <div key={id} className="flex flex-wrap items-center gap-3" data-testid={`recap-${id}`} data-reliability={capture.reliability[field]}>
+      <label htmlFor={`recap-${id}`} className="w-40 text-sm font-bold text-ink">
+        {label}
+      </label>
+      <input
+        id={`recap-${id}`}
+        className="input w-32"
+        type="text"
+        inputMode={inputMode}
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+          touch(id);
+        }}
+      />
+      <span className="text-xs text-muted-foreground">{unit}</span>
+      <Badge id={id} field={field} />
+      {capture.reliability[field] === 'absent' && !edited.has(id) && (field === 'consoKwh' || field === 'gesKg' || field === 'etage' || field === 'arrondissement') && (
+        <span className="text-xs text-muted-foreground">{C.unreadHint}</span>
+      )}
+    </div>
+  );
+
+  const arr = answers.codesPostaux[0] ? String(Number(answers.codesPostaux[0]) - 13000) : '';
+
+  return (
+    <div data-testid="capture-recap">
+      <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
+        {C.recapTitle} <Highlight>{C.recapTitleHighlight}</Highlight> ?
+      </h1>
+      <p className="mt-3 text-sm text-muted-foreground">{C.recapIntro}</p>
+
+      {capture.previewUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={capture.previewUrl} alt={C.previewAlt} className="mt-5 max-h-48 rounded-card border border-border object-contain" />
+      )}
+
+      <div className="mt-6 space-y-3">
+        {row('conso', 'consoKwh', 'Consommation', 'kWh/m²/an', answers.conso, (v) => set('conso', v))}
+        {row('ges', 'gesKg', 'Émissions GES', 'kg CO₂/m²/an', answers.ges, (v) => set('ges', v))}
+        {row('etage', 'etage', 'Étage', '(RDC = 0)', answers.etage, (v) => set('etage', v), 'numeric')}
+        <div className="flex flex-wrap items-center gap-3" data-testid="recap-arrondissement" data-reliability={capture.reliability.arrondissement}>
+          <label htmlFor="recap-arrondissement" className="w-40 text-sm font-bold text-ink">
+            Arrondissement
+          </label>
+          <select
+            id="recap-arrondissement"
+            className="input w-32"
+            value={arr}
+            onChange={(e) => {
+              set('codesPostaux', e.target.value ? [`130${e.target.value.padStart(2, '0')}`] : []);
+              touch('arrondissement');
+            }}
+          >
+            <option value="">—</option>
+            {Array.from({ length: 16 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <Badge id="arrondissement" field="arrondissement" />
+          {capture.reliability.arrondissement === 'absent' && !edited.has('arrondissement') && <span className="text-xs text-muted-foreground">{C.unreadHint}</span>}
+        </div>
+        {row('surface', 'surface', 'Surface', 'm²', answers.surfaceApprox, (v) => set('surfaceApprox', v))}
+        {row('annee', 'anneeConstruction', 'Année de construction', '', answers.anneeConstruction, (v) => set('anneeConstruction', v), 'numeric')}
+        {row('date', 'dateDpe', 'Date du DPE', 'AAAA-MM-JJ', answers.dateDpe, (v) => set('dateDpe', v), 'text')}
+        {row('prix', 'prix', 'Prix', '€', answers.listingPrix, (v) => set('listingPrix', v), 'numeric')}
+      </div>
+
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+        <Button type="button" className="w-full sm:w-auto" onClick={onContinue}>
+          {C.ok}
+        </Button>
+        <Button type="button" variant="secondary" className="w-full sm:w-auto" onClick={onRedo}>
+          {C.redo}
         </Button>
       </div>
     </div>

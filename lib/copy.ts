@@ -22,6 +22,41 @@ export const COPY = {
       "Colle l'annonce, réponds à trois questions sur le diagnostic énergétique, et vois les logements qui correspondent, sur une carte.",
   },
 
+  // Import par capture d'écran (lecture OCR dans le navigateur, cf. docs/import-capture.md).
+  capture: {
+    dropTitle: "Dépose une capture d'écran",
+    dropHint: "Glisse l'image ici, colle-la avec Ctrl/Cmd+V, ou choisis un fichier.",
+    pick: 'Choisir une image',
+    privacy: "L'image est lue sur ton appareil : elle n'est jamais envoyée ni enregistrée.",
+    reading: 'Lecture de la capture…',
+    textLink: "Colle le texte de l'annonce",
+    manualLink: "Pas d'annonce sous la main ? Saisis les infos à la main",
+    errorFormat: 'Ce fichier n’est pas une image JPEG, PNG ou WebP.',
+    errorSize: 'Cette image est trop lourde (15 Mo maximum).',
+    errorRead: "La lecture de la capture n'a pas abouti. Tu peux refaire une capture ou saisir les infos à la main.",
+    errorTimeout: 'La lecture prend trop de temps. Tu peux refaire une capture plus petite ou saisir les infos à la main.',
+    noFigures:
+      "On n'a pas trouvé les chiffres du diagnostic sur cette capture. Il nous faut les valeurs en kWh et en kg de CO₂ pour retrouver l'adresse.",
+    redo: 'Refaire une capture',
+    manual: 'Saisir à la main',
+    helpToggle: 'Comment faire ?',
+    helpSteps: [
+      "Ouvre l'annonce et affiche les étiquettes énergie, avec leurs chiffres.",
+      'Fais une capture d’écran : Win+Maj+S (Windows), Cmd+Maj+4 (Mac), ou les boutons de ton téléphone. Garde la surface et l’étage visibles.',
+      'Dépose l’image ici, ou colle-la avec Ctrl+V.',
+    ],
+    recapTitle: 'On a lu ça sur ta capture,',
+    recapTitleHighlight: "c'est bon",
+    recapIntro: 'Vérifie chaque valeur : tu peux la corriger. Rien ne part avant ton accord.',
+    ok: "C'est bon",
+    badgeRead: 'lu',
+    badgeCheck: 'à vérifier',
+    badgeUnread: 'non lu',
+    badgeEdited: 'modifié',
+    unreadHint: 'non lu — on te le demandera ensuite',
+    previewAlt: 'Aperçu local de ta capture (reste sur cet appareil)',
+  },
+
   results: {
     // Un seul titre dans tous les cas (en anglais : lang="en" côté page).
     title: 'Le bien is in the quartier !',
