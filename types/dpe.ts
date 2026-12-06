@@ -80,6 +80,8 @@ export type Candidate = {
   dateEtablissementDpe: string | null;
   dateVisiteDiagnostiqueur: string | null;
   dateReceptionDpe: string | null;
+  // Étage déclaré dans le DPE (numero_etage_appartement) : indicateur d'affichage seulement.
+  etageAdeme: number | null;
   // Année / période de construction déclarées dans le DPE (secours BDNB).
   anneeConstructionAdeme: number | null;
   periodeConstruction: string | null;

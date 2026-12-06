@@ -30,8 +30,6 @@ const ROUNDING_TOLERANCE = 0.5;
 export const ademeSignatureSchema = z.object({
   consoEp: z.number(),
   emissionGes: z.number().optional(),
-  /** Étage exact (numero_etage_appartement) — filtre ADEME direct, pas une plage. */
-  etage: z.number().optional(),
 });
 export type AdemeSignature = z.infer<typeof ademeSignatureSchema>;
 
@@ -97,7 +95,7 @@ export type RawAdemeLine = {
   date_reception_dpe?: string;
   annee_construction?: number | string;
   periode_construction?: string;
-  numero_etage_appartement?: number;
+  numero_etage_appartement?: number | string;
   _geopoint?: string; // "lat,lon"
 };
 
@@ -143,6 +141,12 @@ export function sanitizeAdemeAnnee(value: unknown): number | null {
   return n;
 }
 
+/** Étage ADEME (colonne integer) : entier plausible, sinon null. */
+export function sanitizeAdemeEtage(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : NaN;
+  return Number.isInteger(n) && n >= -5 && n <= 100 ? n : null;
+}
+
 export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
   const [latStr, lonStr] = (line._geopoint ?? '').split(',');
   const lat = latStr ? Number(latStr) : NaN;
@@ -168,7 +172,7 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
     dateReceptionDpe: sanitizeAdemeDate(line.date_reception_dpe),
     anneeConstruction: sanitizeAdemeAnnee(line.annee_construction),
     periodeConstruction: line.periode_construction ?? null,
-    numeroEtageAppartement: line.numero_etage_appartement ?? null,
+    numeroEtageAppartement: sanitizeAdemeEtage(line.numero_etage_appartement),
     latitude: Number.isFinite(lat) ? lat : null,
     longitude: Number.isFinite(lon) ? lon : null,
   };
@@ -213,16 +217,12 @@ function buildClauses(
     );
   }
 
-  if (parsed.etage != null) {
-    clauses.push(`numero_etage_appartement:${parsed.etage}`);
-  }
-
   return clauses.join(' AND ');
 }
 
 /**
  * Recherche par signature numérique (conso EP obligatoire, émission GES et
- * étage optionnels), sur un ensemble de codes INSEE arrondissement donné.
+ * optionnelle ; l'étage n'est JAMAIS un filtre), sur un ensemble de codes INSEE arrondissement donné.
  * Ne filtre plus sur les étiquettes DPE/GES (V1.1) : elles sont désormais
  * calculées à partir des mêmes valeurs numériques (lib/dpe-labels.ts), donc
  * un filtre par étiquette serait redondant avec le filtre numérique.
@@ -267,23 +267,19 @@ export type SearchDpeParams = {
   /** Case à cocher formulaire "chercher dans tout Marseille" (13001-13016) — prioritaire sur codesPostaux. */
   chercherToutMarseille?: boolean;
   /** Contraintes annonce. surfaceMin/Max en post-filtrage (champ peu fiable
-   *  selon le type de DPE côté ADEME pour un filtrage qs direct). etageMin/Max
-   *  sert de source à un filtre ADEME exact (pas une plage) quand les deux
-   *  valent la même chose — cf. searchDpeBySignature. Requis par le
-   *  formulaire quand emissionGes est absent : sans lui, la signature
-   *  numérique seule (conso EP) remonte un pool bien trop large pour être
-   *  enrichi via BDNB en une requête synchrone (voir ROUNDING_TOLERANCE). */
+   *  selon le type de DPE côté ADEME pour un filtrage qs direct). L'étage
+   *  n'est volontairement PAS un paramètre : absent ou numéroté autrement
+   *  dans bien des DPE, il ne doit jamais éliminer un candidat (il sert
+   *  seulement d'indicateur d'affichage, cf. lib/scoring.ts). */
   surfaceMin?: number | null;
   surfaceMax?: number | null;
-  etageMin?: number | null;
-  etageMax?: number | null;
 };
 
 /**
  * Point d'entrée applicatif : dérive le scope géographique (un ou plusieurs
  * codes postaux, ou les 16 arrondissements Marseille si chercherToutMarseille),
- * interroge ADEME sur la signature numérique (étage en filtre exact si
- * etageMin === etageMax), puis applique la contrainte surface de la query en
+ * interroge ADEME sur la signature numérique (conso, GES — jamais l'étage),
+ * puis applique la contrainte surface de la query en
  * post-filtrage.
  */
 export async function searchDpe(params: SearchDpeParams): Promise<AdemeMatch[]> {
@@ -294,14 +290,10 @@ export async function searchDpe(params: SearchDpeParams): Promise<AdemeMatch[]> 
     ? MARSEILLE_CODES_POSTAUX.map(cpToInsee)
     : params.codesPostaux.map(cpToInsee);
 
-  const etage =
-    params.etageMin != null && params.etageMin === params.etageMax ? params.etageMin : undefined;
-
   const matches = await searchDpeBySignature(
     {
       consoEp: params.consoEp,
       emissionGes: params.emissionGes,
-      etage,
     },
     codesInsee
   );

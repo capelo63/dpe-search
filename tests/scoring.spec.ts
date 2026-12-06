@@ -1,3 +1,4 @@
+import { sanitizeAdemeEtage } from '../lib/ademe';
 import { searchQueryFromRow, type SearchQueryRow } from '../lib/db';
 import { noMatchSubtitle } from '../lib/copy';
 import { streetOnly } from '../lib/format-address';
@@ -35,6 +36,7 @@ function candidate(overrides: Partial<ScorableCandidate> = {}): ScorableCandidat
     dateReceptionDpe: null,
     anneeConstructionAdeme: null,
     periodeConstruction: null,
+    etageAdeme: null,
     bdnbAnneeConstruction: null,
     bdnbNbNiveau: null,
     bdnbNbLots: null,
@@ -75,17 +77,42 @@ test('surface inconnue : non vérifiée, ne contredit pas', () => {
   expect(s.level).toBe('possible');
 });
 
-test('étage saisi (déjà filtre exact ADEME) : affiché confirmé, mais ne suffit pas à « Très probable »', () => {
-  const s = scoreCandidate({ ...BASE_QUERY, etageMin: 0 }, candidate());
-  expect(s.confirmed.map((c) => c.key)).toContain('etage');
-  expect(s.confirmed.find((c) => c.key === 'etage')?.discriminating).toBe(false);
-  expect(s.level).toBe('possible');
-  // Avec une surface à ±2 % en plus, c'est la surface qui porte « Très probable ».
+test('étage : simple indicateur (confirmé / différent / non renseigné), sans effet sur le niveau ni le tri', () => {
+  const q = { ...BASE_QUERY, etageMin: 5 };
+  const sans = scoreCandidate(BASE_QUERY, candidate());
+  const confirme = scoreCandidate(q, candidate({ etageAdeme: 5 }));
+  const different = scoreCandidate(q, candidate({ etageAdeme: 3 }));
+  const absent = scoreCandidate(q, candidate({ etageAdeme: null }));
+
+  expect(confirme.etage).toEqual({ status: 'confirmed', label: 'Étage 5 confirmé' });
+  expect(different.etage).toEqual({ status: 'different', label: 'Étage différent (le DPE indique 3)' });
+  expect(absent.etage).toEqual({ status: 'absent', label: 'Étage non renseigné' });
+  expect(sans.etage).toBeNull();
+  expect(scoreCandidate({ ...BASE_QUERY, etageMin: 0 }, candidate({ etageAdeme: 0 })).etage?.label).toBe('Rez-de-chaussée confirmé');
+
+  // Jamais un critère : aucun effet sur confirmé / contredit / niveau / tri.
+  for (const s of [confirme, different, absent]) {
+    expect(s.criteria.map((c) => c.key)).toEqual(sans.criteria.map((c) => c.key));
+    expect(s.level).toBe(sans.level);
+    expect(s.contradicted).toHaveLength(0);
+    expect(compareRelevance(s, sans)).toBe(0);
+  }
+  // Même avec une surface à ±2 % : l'étage différent ne fait pas descendre un « Très probable ».
   const withSurface = scoreCandidate(
-    { ...BASE_QUERY, etageMin: 0, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15 },
-    candidate({ surfaceHabitable: 55 })
+    { ...BASE_QUERY, etageMin: 5, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15 },
+    candidate({ surfaceHabitable: 55, etageAdeme: 0 })
   );
   expect(withSurface.level).toBe('tres_probable');
+  expect(withSurface.etage?.status).toBe('different');
+});
+
+test('ADEME : l\'étage n\'est jamais dans la requête, valeurs invalides -> null', () => {
+  expect(sanitizeAdemeEtage(5)).toBe(5);
+  expect(sanitizeAdemeEtage('3')).toBe(3);
+  expect(sanitizeAdemeEtage(2.5)).toBeNull();
+  expect(sanitizeAdemeEtage('RDC')).toBeNull();
+  expect(sanitizeAdemeEtage(null)).toBeNull();
+  expect(sanitizeAdemeEtage(9999)).toBeNull();
 });
 
 test('date : confirmée par l’une des trois dates ADEME (établissement, visite, réception)', () => {
