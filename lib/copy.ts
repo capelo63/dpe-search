@@ -1,4 +1,4 @@
-// Source unique des textes éditoriaux (ton « Where is bien ? »). Le nom et
+// Source unique des textes éditoriaux (ton « Where is le bien ? »). Le nom et
 // le logo restent dans lib/brand.ts. Changer le ton ou le nom plus tard =
 // éditer ce fichier, aucun de ces textes n'est en dur dans un composant.
 //
@@ -8,23 +8,23 @@
 export const COPY = {
   home: {
     eyebrow: 'Pour les acheteurs et les curieux',
-    // Le H1 est en anglais dans une page française : le composant l'entoure
-    // d'un <span lang="en">. "bien" est surligné (marqueur jaune).
+    // Le H1 et la réponse sont en anglais dans une page française : le
+    // composant les entoure d'un lang="en". « le bien » est surligné
+    // (marqueur jaune).
     h1Before: 'Where is ',
-    h1Highlight: 'bien',
+    h1Highlight: 'le bien',
     // Espace insécable avant « ? » : évite un retour à la ligne orphelin.
     h1After: ' ?',
-    answer: 'Le bien est dans ce quartier !',
+    answer: 'Le bien is in the quartier !',
     // Texte actuel conservé tel quel : il décrit ce que fait l'outil.
+    cta: 'Trouver les adresses',
     explainer:
       "Colle l'annonce, réponds à trois questions sur le diagnostic énergétique, et vois les logements qui correspondent, sur une carte.",
   },
 
   results: {
-    // Un seul arrondissement à l'écran : suivi de son nom en sous-titre.
-    titleOneDistrict: 'Le bien est dans ce quartier !',
-    // Plusieurs arrondissements ou « Tout Marseille » : jamais de nom.
-    titleManyDistricts: 'Le bien est dans le quartier !',
+    // Un seul titre dans tous les cas (en anglais : lang="en" côté page).
+    title: 'Le bien is in the quartier !',
   },
 
   // Décompte affiché sous le titre des résultats : « probables », jamais
@@ -42,7 +42,7 @@ export const COPY = {
   },
 
   meta: {
-    title: 'Where is bien ? — retrouve l’adresse d’une annonce',
+    title: 'Where is le bien ? — retrouve les adresses probables d’une annonce',
     description:
       "Retrouve les adresses probables d'une annonce immobilière à partir de son diagnostic énergétique.",
   },
@@ -63,18 +63,16 @@ export function districtLabel(codePostal: string): string | null {
 }
 
 /**
- * Titre de l'écran résultats, calculé à partir des candidats retournés.
- * `district` n'est renseigné que dans le cas « un seul arrondissement » ;
- * « Tout Marseille » donne toujours la formule sans nom de quartier.
+ * Sous-titre de l'écran résultats : « Marseille 4e · N adresses probables »
+ * si tous les candidats sont dans le même arrondissement et que la
+ * recherche n'est pas « Tout Marseille » ; sinon « N adresses probables ».
  */
-export function resultsHeading(
+export function resultsSubtitle(
   candidatePostalCodes: string[],
   chercherToutMarseille: boolean
-): { title: string; district: string | null } {
+): string {
+  const count = COPY.resultsCount(candidatePostalCodes.length);
   const distinct = Array.from(new Set(candidatePostalCodes));
-  const label = distinct.length === 1 ? districtLabel(distinct[0]) : null;
-  if (chercherToutMarseille || label == null) {
-    return { title: COPY.results.titleManyDistricts, district: null };
-  }
-  return { title: COPY.results.titleOneDistrict, district: label };
+  const label = !chercherToutMarseille && distinct.length === 1 ? districtLabel(distinct[0]) : null;
+  return label ? `${label} · ${count}` : count;
 }

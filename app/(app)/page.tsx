@@ -18,7 +18,7 @@ const COMMENT_CA_MARCHE = [
 // doit pouvoir l'ouvrir sans être redirigé vers /login. Seul le formulaire
 // de recherche (HomeHero, Server Component ici -> Client Component) a
 // besoin de savoir si l'utilisateur est connecté, pour décider où mène le
-// clic sur "Trouver l'adresse".
+// clic sur "Trouver les adresses".
 export default async function Home() {
   const user = await getCurrentUser();
 

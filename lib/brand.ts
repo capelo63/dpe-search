@@ -5,23 +5,23 @@
 // l'historique (app/(app)/historique/page.tsx). Les textes éditoriaux sont
 // dans lib/copy.ts.
 
-// Logo texte : « where is » et « ? » en encre, « bien » en accent. Espace
+// Logo texte : « where is » et « ? » en encre, « le bien » en accent. Espace
 // insécable avant « ? » pour qu'il ne passe jamais seul à la ligne.
 export const BRAND_LOGO_PARTS = {
   before: 'where is ',
-  accent: 'bien',
+  accent: 'le bien',
   after: ' ?',
 } as const;
 
-// Nom affiché dans le texte courant (pied de page, titres) : « Where is bien ? ».
+// Nom affiché dans le texte courant (pied de page, titres) : « Where is le bien ? ».
 export const BRAND_NAME =
   BRAND_LOGO_PARTS.before.charAt(0).toUpperCase() +
   BRAND_LOGO_PARTS.before.slice(1) +
   BRAND_LOGO_PARTS.accent +
   BRAND_LOGO_PARTS.after;
 
-export const BRAND_DOMAIN = 'whereisbien.fr';
+export const BRAND_DOMAIN = 'whereislebien.fr';
 export const BRAND_URL = `https://${BRAND_DOMAIN}`;
 
 export const BRAND_SUBTITLE =
-  "Retrouve l'adresse d'une annonce immobilière à partir de son diagnostic énergétique.";
+  "Retrouve les adresses probables d'une annonce immobilière à partir de son diagnostic énergétique.";
