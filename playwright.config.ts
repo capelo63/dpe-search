@@ -79,7 +79,7 @@ export default defineConfig({
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

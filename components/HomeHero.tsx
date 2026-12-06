@@ -26,14 +26,12 @@ DPE : conso 296 kWh/m²/an, émissions 54 kg CO2/m²/an.
 Surface 72 m², Marseille 8e.`;
 
 /**
- * "/" est public (cf. lib/supabase-middleware.ts) : un visiteur déconnecté
- * peut coller son annonce, mais pas lancer la recherche sans compte. Le
- * brouillon (sessionStorage, lib/recherche-draft.ts) est sauvegardé avant
- * de rediriger vers /login dans les deux cas — connecté ou non — pour que
- * /recherche le retrouve ensuite, soit immédiatement, soit après le retour
- * du lien magique (next=/recherche, cf. /auth/callback).
+ * "/" est public, tout comme le parcours /recherche : un visiteur déconnecté peut déposer une
+ * capture ou coller une annonce, voir le récap et répondre aux questions. Le brouillon
+ * (sessionStorage, lib/recherche-draft.ts) fait le pont ; la connexion n'est demandée qu'au
+ * lancement de la recherche (cf. handleFinalSubmit dans app/recherche).
  */
-export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
+export function HomeHero(_props: { isAuthenticated?: boolean }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [showText, setShowText] = useState(false);
@@ -48,14 +46,6 @@ export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
   useEffect(() => {
     setDebug(new URLSearchParams(window.location.search).get('ocr-debug') === '1');
   }, []);
-
-  const goOn = useCallback(() => {
-    if (!isAuthenticated) {
-      router.push(`/login?next=${encodeURIComponent('/recherche')}&message=connexion-requise`);
-      return;
-    }
-    router.push('/recherche');
-  }, [isAuthenticated, router]);
 
   const handleImage = useCallback(
     async (file: Blob) => {
@@ -75,7 +65,7 @@ export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
         }
         setCapturePreview(file); // aperçu local, en mémoire seulement
         writeRechercheDraft(extractedToDraft(extracted));
-        goOn();
+        router.push('/recherche'); // public : la connexion n'est demandée qu'au lancement de la recherche
       } catch (e) {
         const code = e instanceof CaptureError ? e.code : 'lecture';
         const message =
@@ -85,7 +75,7 @@ export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
         busy.current = false;
       }
     },
-    [debug, goOn]
+    [debug, router]
   );
 
   // Collage d'une image (Ctrl/Cmd+V) : on n'intercepte que si le presse-papiers contient une image,
@@ -113,14 +103,6 @@ export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
     e.preventDefault();
     const parsed = parseAnnonce(text);
     writeRechercheDraft({ raw: text, parsed });
-
-    if (!isAuthenticated) {
-      // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un
-      // texte libre (cf. lib/login-messages.ts pour le pourquoi).
-      router.push(`/login?next=${encodeURIComponent('/recherche')}&message=connexion-requise`);
-      return;
-    }
-
     router.push('/recherche');
   }
 

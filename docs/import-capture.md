@@ -21,7 +21,7 @@ image (drop / Ctrl+V / fichier)
        └─ lib/capture/ocr-reader.ts   Tesseract.js (worker), mots + boîtes ; 2ᵉ passe binarisée/inversée si conso ou GES manque
        └─ lib/capture/parser.ts       fonction pure : mots + boîtes → ExtractedDpe + décisions
   └─ lib/capture/to-draft.ts     ExtractedDpe → même type que le collage de texte (`ParsedAnnonce`) + fiabilités
-  └─ sessionStorage `ouestcebien:recherche-draft` (clé inchangée, rétro-compatible) → /login si besoin → /recherche (récap)
+  └─ sessionStorage `ouestcebien:recherche-draft` (clé inchangée, rétro-compatible) → /recherche (récap, public)
 ```
 
 Les deux chemins (texte collé, capture) convergent sur le même récap puis le même parcours ; le parcours ne pose que les questions manquantes, les compteurs « N sur X » sont inchangés.
@@ -70,7 +70,7 @@ Aucune origine externe ajoutée. Le middleware exclut `/ocr/` (fichiers publics,
 
 - Délai maximal de lecture : 25 s (cible : < 10 s) ; au-delà, message + saisie à la main.
 - Fichiers : JPEG/PNG/WebP, 15 Mo ; > 6000 px réduit automatiquement.
-- L'aperçu de la capture n'apparaît dans le récap que si l'on y arrive sans rechargement : après une redirection de connexion (lien magique), l'image n'existe plus (volontairement non stockée) ; les valeurs lues, elles, sont conservées.
+- Accès public : accueil, lecture, récap et questions se font **sans compte** (`/recherche` est public ; `?queryId=` reste protégé). La connexion n'est demandée qu'à « Voir les résultats » : toutes les réponses sont alors gardées dans le brouillon (`resume`) et on reprend à l'écran de lancement après connexion. L'aperçu de la capture, lui, n'est jamais stocké : il disparaît après la redirection de connexion (les valeurs sont conservées).
 - La qualité dépend de la capture : texte trop petit/flou → champs « non lus » plutôt qu'inventés.
 
 ## Mode diagnostic (`?ocr-debug=1`)

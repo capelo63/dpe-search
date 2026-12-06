@@ -107,14 +107,14 @@ test('dépôt (drop) et collage (Ctrl+V) d’une image : brouillon enregistré, 
     await injectReader(page, extracted({ arrondissement: 4 }, { arrondissement: 'ancre' }));
     await page.goto('/');
     await untilNavigated(page, () => (how === 'drop' ? dropImage(page) : pasteImage(page)));
-    // Visiteur non connecté (ce serveur n'a pas de session) : /login, brouillon conservé.
-    await page.waitForURL(/\/login\?/);
-    const draft = await page.evaluate((k) => window.sessionStorage.getItem(k), DRAFT_KEY);
-    expect(draft).not.toBeNull();
-    const d = JSON.parse(draft!);
-    expect(d.parsed).toMatchObject({ conso: 172, ges: 26, etage: 5, surface: 50.1, arrondissement: '13004' });
-    expect(d.capture.reliability.consoKwh).toBe('ancre');
-    expect(draft).not.toMatch(/data:image|blob:|iVBOR/);
+    // Public : le récap s'affiche directement, valeurs lues dans les champs, fiabilité signalée.
+    await page.waitForURL(/\/recherche/);
+    await expect(page.getByRole('heading', { name: /On a lu ça sur ta capture/ })).toBeVisible();
+    await expect(page.locator('#recap-conso')).toHaveValue('172');
+    await expect(page.locator('#recap-ges')).toHaveValue('26');
+    await expect(page.locator('#recap-etage')).toHaveValue('5');
+    await expect(page.locator('#recap-arrondissement')).toHaveValue('4');
+    await expect(page.locator('#recap-surface')).toHaveValue('50.1');
     await page.evaluate(() => window.sessionStorage.clear());
   }
 });
@@ -158,7 +158,7 @@ test('aucune requête sortante ne porte l’image ni ne vise un domaine externe 
   const seen: { url: string; method: string; body: string | null }[] = [];
   page.on('request', (r) => seen.push({ url: r.url(), method: r.method(), body: r.postData() }));
   await untilNavigated(page, () => page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 }));
-  await page.waitForURL(/\/login\?/);
+  await page.waitForURL(/\/recherche/);
   const base = new URL(page.url()).origin;
   for (const r of seen) {
     if (r.url.startsWith('blob:') || r.url.startsWith('data:')) continue;
@@ -198,9 +198,10 @@ test('OCR réel sur une image synthétique : valeurs lues, « à vérifier » en
   await untilNavigated(page, () =>
     page.setInputFiles('[data-testid=capture-file]', { name: 'synthetique.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') })
   );
-  await page.waitForURL(/\/login\?/, { timeout: 90_000 });
-  const draft = JSON.parse((await page.evaluate((k) => window.sessionStorage.getItem(k), DRAFT_KEY)) ?? 'null');
-  expect(draft.parsed).toMatchObject({ conso: 148, ges: 32, etage: 5 });
+  await page.waitForURL(/\/recherche/, { timeout: 90_000 });
+  await expect(page.locator('#recap-conso')).toHaveValue('148');
+  await expect(page.locator('#recap-ges')).toHaveValue('32');
+  await expect(page.locator('#recap-etage')).toHaveValue('5');
   const base = new URL(page.url()).origin;
   expect(seen.filter((r) => !r.url.startsWith(base) && !r.url.startsWith('blob:') && !r.url.startsWith('data:'))).toEqual([]);
   expect(seen.filter((r) => r.method !== 'GET' && r.method !== 'HEAD')).toEqual([]);

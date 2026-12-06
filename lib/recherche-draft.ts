@@ -11,6 +11,11 @@ export type RechercheDraft = {
    * (jamais l'image elle-même). Absent = brouillon issu du texte collé.
    */
   capture?: { reliability: Record<CaptureField, Reliability> };
+  /**
+   * Posé quand la connexion est exigée au lancement de la recherche : toutes les réponses du parcours,
+   * pour reprendre à l'écran de lancement après connexion sans rien ressaisir.
+   */
+  resume?: { answers: Record<string, unknown> };
 };
 
 /**

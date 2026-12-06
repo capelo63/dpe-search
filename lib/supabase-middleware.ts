@@ -3,14 +3,19 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 // Routes accessibles sans session. Le reste de l'app est protégé par
 // défaut (préparation de l'ouverture à des utilisateurs tiers) — en
-// particulier /recherche, /shortlist/*, /historique et les routes
-// /api/queries*, /api/candidates*, qui exigent toujours une session.
+// particulier /shortlist/*, /historique et les routes /api/queries*,
+// /api/candidates*, qui exigent toujours une session. /recherche (le parcours
+// de questions) est public, cf. isPublicPath.
 // `/` (landing publique) + pages légales/info : un visiteur déconnecté doit
 // pouvoir les consulter sans être redirigé vers /login (seul l'envoi de la
 // recherche, géré côté client par HomeHero, exige une session).
 const PUBLIC_PATHS = ['/', '/login', '/auth/callback', '/logout', '/mentions-legales', '/confidentialite', '/contact'];
 
-function isPublicPath(pathname: string): boolean {
+function isPublicPath(pathname: string, search = ''): boolean {
+  // Le parcours /recherche (récap, questions, détails) est public : on peut y arriver depuis une
+  // capture, un texte collé ou à la main sans compte. Seul le lancement (POST /api/queries, protégé)
+  // exige une session. « Modifier la recherche » (?queryId=) charge une recherche enregistrée : session requise.
+  if (pathname === '/recherche') return !new URLSearchParams(search).has('queryId');
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
@@ -126,7 +131,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user && !isPublicPath(request.nextUrl.pathname)) {
+  if (!user && !isPublicPath(request.nextUrl.pathname, request.nextUrl.search)) {
     const redirectUrl = new URL('/login', request.url);
     redirectUrl.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
     return withCsp(NextResponse.redirect(redirectUrl));

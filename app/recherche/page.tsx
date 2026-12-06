@@ -6,7 +6,7 @@ import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/type
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
 import { MAX_ADDRESSES } from '@/lib/group';
 import { computeDpeLabels } from '@/lib/dpe-labels';
-import { readAndClearRechercheDraft } from '@/lib/recherche-draft';
+import { readAndClearRechercheDraft, writeRechercheDraft } from '@/lib/recherche-draft';
 import { clearCapturePreview, getCapturePreview } from '@/lib/capture/session';
 import type { CaptureField, Reliability } from '@/lib/capture/types';
 import { Button } from '@/components/ui/Button';
@@ -152,6 +152,8 @@ function RechercheWizard() {
 
   const [answers, setAnswers] = useState<Answers>(EMPTY_ANSWERS);
   const [hasDraft, setHasDraft] = useState(false);
+  // Reprise après connexion exigée au lancement : on repart de l'écran de lancement, réponses intactes.
+  const [resumeDetails, setResumeDetails] = useState(false);
   // Import par capture : fiabilité de chaque valeur lue + aperçu local (en mémoire).
   const [captureRel, setCaptureRel] = useState<Record<CaptureField, Reliability> | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -191,7 +193,11 @@ function RechercheWizard() {
     }
 
     const draft = readAndClearRechercheDraft();
-    if (draft) {
+    if (draft?.resume) {
+      setAnswers((prev) => ({ ...prev, ...(draft.resume!.answers as Partial<Answers>) }));
+      setResumeDetails(true);
+      if (draft.capture) setCaptureRel(draft.capture.reliability);
+    } else if (draft) {
       setAnswers((prev) => ({
         ...prev,
         conso: draft.parsed.conso != null ? String(draft.parsed.conso) : '',
@@ -220,7 +226,7 @@ function RechercheWizard() {
   // « Modifier la recherche » (?queryId=) : écran d'édition avec tous les
   // critères préremplis, jamais la première question non répondue.
   const editing = Boolean(queryIdParam);
-  const initialStepFor = (): StepId => (editing ? 'edition' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
+  const initialStepFor = (): StepId => (editing ? 'edition' : resumeDetails ? 'details' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
   const step: StepId = stepParam ?? initialStepFor();
 
   // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
@@ -337,6 +343,29 @@ function RechercheWizard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsed.data),
       });
+      // Visiteur sans session : le middleware redirige l'API vers /login (ou répond 401). On garde
+      // toutes les réponses dans le brouillon et on demande la connexion, puis on reprend ici.
+      if (res.status === 401 || (res.redirected && new URL(res.url).pathname === '/login')) {
+        writeRechercheDraft({
+          raw: '',
+          parsed: {
+            conso: answers.conso !== '' ? Number(answers.conso.replace(',', '.')) : undefined,
+            ges: answers.ges !== '' ? Number(answers.ges.replace(',', '.')) : undefined,
+            etage: answers.etage !== '' ? Number(answers.etage) : undefined,
+            arrondissement: answers.codesPostaux[0],
+            surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
+            prix: answers.listingPrix !== '' ? Number(answers.listingPrix) : undefined,
+            dateDpe: answers.dateDpe || undefined,
+            anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
+            confidence: 1,
+          },
+          capture: captureRel ? { reliability: captureRel } : undefined,
+          resume: { answers: { ...answers } },
+        });
+        // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
+        router.push(`/login?next=${encodeURIComponent('/recherche')}&message=connexion-requise`);
+        return;
+      }
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
       // totalAddresses : adresses avant la limite des 100 meilleures (affiché seulement si dépassée).
