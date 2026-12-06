@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { newSearchQuerySchema, type NewCandidate, type NewSearchQuery } from '@/types/dpe';
 import { searchDpe } from '@/lib/ademe';
-import { enrichBuildings } from '@/lib/bdnb';
+import { enrichBuildings, BDNB_ENRICHMENT_LIMIT, type BdnbEnrichment } from '@/lib/bdnb';
+import { compareRelevance, scoreCandidate, type ScoringQuery } from '@/lib/scoring';
+import type { AdemeMatch } from '@/lib/ademe';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
@@ -82,10 +84,36 @@ export async function POST(request: Request) {
     );
   }
 
+  // Quota BDNB (offre Open, plafond mensuel) : on n'enrichit que les
+  // candidats les plus pertinents d'après ce qu'ADEME fournit déjà (surface,
+  // date, étage, année du DPE), jamais les ~100+ résultats bruts ; les clés
+  // sans numéro de voie, les doublons et les clés déjà vues sont en plus
+  // évités dans lib/bdnb.ts::enrichBuildings. Les candidats non enrichis
+  // restent dans la shortlist, avec des critères BDNB « non vérifiés ».
+  const scoringQuery: ScoringQuery = {
+    consoEpMin: input.consoEp,
+    emissionGesMin: input.emissionGes ?? null,
+    surfaceMin,
+    surfaceMax,
+    etageMin: input.etage ?? null,
+    dateDpe: input.dateDpe ?? null,
+    anneeConstructionMax: input.anneeConstructionMax ?? null,
+    nbNiveauMax: input.nbNiveauMax ?? null,
+    nbLotsMin: input.nbLotsMin ?? null,
+    nbLotsMax: input.nbLotsMax ?? null,
+  };
+  const preScored = ademeMatches
+    .map((m, index) => ({ index, score: scoreCandidate(scoringQuery, buildCandidate('', m, null)) }))
+    .sort((a, b) => compareRelevance(a.score, b.score) || a.index - b.index);
+  const toEnrich = new Set(preScored.slice(0, BDNB_ENRICHMENT_LIMIT).map((p) => p.index));
+
   let enrichments;
   try {
     enrichments = await enrichBuildings(
-      ademeMatches.map((m) => ({ codeInsee: m.codeInseeBan, identifiantBan: m.identifiantBan }))
+      ademeMatches.map((m, i) => ({
+        codeInsee: m.codeInseeBan,
+        identifiantBan: toEnrich.has(i) ? m.identifiantBan : null,
+      }))
     );
   } catch (err) {
     return NextResponse.json(
@@ -128,6 +156,7 @@ export async function POST(request: Request) {
     nbLotsMax: input.nbLotsMax ?? null,
     nbNiveauMax: input.nbNiveauMax ?? null,
     anneeConstructionMax: input.anneeConstructionMax ?? null,
+    dateDpe: input.dateDpe ?? null,
     chercherToutMarseille: input.chercherToutMarseille,
     listingUrl: input.listingUrl ?? null,
     listingAgence: input.listingAgence ?? null,
@@ -154,27 +183,7 @@ export async function POST(request: Request) {
     const now = new Date().toISOString();
     const candidateRows = ademeMatches.map((m, i) => {
       const enrichment = enrichments[i];
-      const candidate: NewCandidate = {
-        queryId,
-        ademeNumero: m.numeroDpe,
-        identifiantBan: m.identifiantBan,
-        adresse: m.adresseBan,
-        codePostal: m.codePostalBan ?? primaryCodePostal,
-        latitude: m.latitude,
-        longitude: m.longitude,
-        consoEp: m.consoEp,
-        emissionGes: m.emissionGes,
-        surfaceHabitable: m.surfaceHabitable,
-        bdnbAnneeConstruction: enrichment?.anneeConstruction ?? null,
-        bdnbHauteurMoyenne: enrichment?.hauteurMoyenne ?? null,
-        bdnbSurfaceBatie: enrichment?.surfaceEmpriseSol ?? null,
-        bdnbNbLots: enrichment?.nbLots ?? null,
-        bdnbNbNiveau: enrichment?.nbNiveau ?? null,
-        bdnbDpeBatiment: enrichment?.dpeBatiment ?? null,
-        bdnbEnrichedAt: enrichment ? now : null,
-        status: 'a_verifier',
-        notes: null,
-      };
+      const candidate = buildCandidate(queryId, m, enrichment, primaryCodePostal, now);
       return candidateToInsertRow(candidate);
     });
 
@@ -192,4 +201,40 @@ export async function POST(request: Request) {
   // Quand il existera, une recherche qui ne retourne aucun candidat
   // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
   return NextResponse.json({ queryId, candidateCount: ademeMatches.length }, { status: 201 });
+}
+
+/** AdemeMatch (+ enrichissement BDNB éventuel) -> candidat à persister. */
+function buildCandidate(
+  queryId: string,
+  m: AdemeMatch,
+  enrichment: BdnbEnrichment | null | undefined,
+  fallbackCodePostal = '',
+  now = new Date().toISOString()
+): NewCandidate {
+  return {
+    queryId,
+    ademeNumero: m.numeroDpe,
+    identifiantBan: m.identifiantBan,
+    adresse: m.adresseBan,
+    codePostal: m.codePostalBan ?? fallbackCodePostal,
+    latitude: m.latitude,
+    longitude: m.longitude,
+    consoEp: m.consoEp,
+    emissionGes: m.emissionGes,
+    surfaceHabitable: m.surfaceHabitable,
+    dateEtablissementDpe: m.dateEtablissementDpe,
+    dateVisiteDiagnostiqueur: m.dateVisiteDiagnostiqueur,
+    dateReceptionDpe: m.dateReceptionDpe,
+    anneeConstructionAdeme: m.anneeConstruction,
+    periodeConstruction: m.periodeConstruction,
+    bdnbAnneeConstruction: enrichment?.anneeConstruction ?? null,
+    bdnbHauteurMoyenne: enrichment?.hauteurMoyenne ?? null,
+    bdnbSurfaceBatie: enrichment?.surfaceEmpriseSol ?? null,
+    bdnbNbLots: enrichment?.nbLots ?? null,
+    bdnbNbNiveau: enrichment?.nbNiveau ?? null,
+    bdnbDpeBatiment: enrichment?.dpeBatiment ?? null,
+    bdnbEnrichedAt: enrichment ? now : null,
+    status: 'a_verifier',
+    notes: null,
+  };
 }

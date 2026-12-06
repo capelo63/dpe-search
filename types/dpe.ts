@@ -45,7 +45,14 @@ export type SearchQuery = {
   nbLotsMin: number | null;
   nbLotsMax: number | null;
   nbNiveauMax: number | null;
+  // Sémantique (fiabilité du moteur) : année de construction du bâtiment
+  // annoncée, comparée à ±1 an — plus une borne « construit avant ». Le nom
+  // de colonne historique (annee_construction_max) est conservé pour éviter
+  // une migration de renommage.
   anneeConstructionMax: number | null;
+  // Date du DPE (YYYY-MM-DD), facultative : critère de confiance (cf.
+  // lib/scoring.ts), pas un filtre qui retire des candidats.
+  dateDpe: string | null;
   chercherToutMarseille: boolean;
   listingUrl: string | null;
   listingAgence: string | null;
@@ -68,6 +75,14 @@ export type Candidate = {
   consoEp: number | null;
   emissionGes: number | null;
   surfaceHabitable: number | null;
+  // Dates ADEME (YYYY-MM-DD) : établissement, visite du diagnostiqueur,
+  // réception. L'annonce affiche l'une ou l'autre selon la source.
+  dateEtablissementDpe: string | null;
+  dateVisiteDiagnostiqueur: string | null;
+  dateReceptionDpe: string | null;
+  // Année / période de construction déclarées dans le DPE (secours BDNB).
+  anneeConstructionAdeme: number | null;
+  periodeConstruction: string | null;
   bdnbAnneeConstruction: number | null;
   bdnbHauteurMoyenne: number | null;
   bdnbSurfaceBatie: number | null;
@@ -145,6 +160,11 @@ export const newSearchQuerySchema = z
     nbLotsMin: noisy(z.number().int().nonnegative().optional()),
     nbLotsMax: noisy(z.number().int().nonnegative().optional()),
     anneeConstructionMax: noisy(z.number().int().optional()),
+    // Date du DPE (facultative) : un <input type="date"> envoie YYYY-MM-DD.
+    dateDpe: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date au format AAAA-MM-JJ'), z.literal('')])
+      .optional()
+      .transform((v) => (v ? v : undefined)),
 
     // (d) Référence annonce — optionnelle
     listingUrl: z

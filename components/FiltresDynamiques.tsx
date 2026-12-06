@@ -6,6 +6,8 @@ export type Filters = {
   nbLotsMin: number;
   nbLotsMax: number;
   surfaceTolerancePct: number;
+  /** Date du DPE (YYYY-MM-DD) ; '' = aucune. Critère de confiance, pas un filtre qui masque. */
+  dateDpe: string;
 };
 
 export type FilterBounds = {
@@ -80,6 +82,28 @@ export function FiltresDynamiques({
           />
         </div>
       </div>
+
+      <label className="block text-sm">
+        <span className="mb-1 block text-muted-foreground">Date du DPE</span>
+        <span className="flex items-center gap-2">
+          <input
+            type="date"
+            value={filters.dateDpe}
+            onChange={(e) => set('dateDpe', e.target.value)}
+            className="input"
+            aria-label="Date du DPE"
+          />
+          {filters.dateDpe && (
+            <button
+              type="button"
+              onClick={() => set('dateDpe', '')}
+              className="shrink-0 text-xs font-bold text-primary hover:underline"
+            >
+              Effacer
+            </button>
+          )}
+        </span>
+      </label>
 
       <SliderField
         label={

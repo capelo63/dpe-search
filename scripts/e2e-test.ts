@@ -12,7 +12,7 @@
 //   Phase 2 — flow applicatif réel : spawn un serveur `next dev` éphémère,
 //   POST /api/queries (mêmes fingerprint + contraintes), relit la query et
 //   les candidats persistés dans Supabase, vérifie qu'on retrouve la même
-//   adresse ET que son badge de confiance est bien 4/4 (scoreCandidate sur
+//   adresse ET que son niveau de confiance est bien « très probable » (scoreCandidate sur
 //   les données relues, pas une valeur recalculée à part). Sautée proprement
 //   si NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY ne sont pas
 //   dans l'environnement (ex. session Claude Code online sans credentials
@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { searchDpe, normalizeAdemeLine, type AdemeMatch, type RawAdemeLine } from '../lib/ademe.ts';
 import { enrichBuildings, normalizeBdnbLine, type BdnbEnrichment, type RawBdnbLine } from '../lib/bdnb.ts';
 import { computeDpeLabels } from '../lib/dpe-labels.ts';
-import { scoreCandidate } from '../lib/scoring.ts';
+import { scoreCandidate, type ConfidenceLevel } from '../lib/scoring.ts';
 import { toTitleCase } from '../lib/format-address.ts';
 import { parseAnnonce } from '../lib/parse-annonce.ts';
 import { sanitizeNextPath } from '../lib/safe-redirect.ts';
@@ -530,7 +530,8 @@ const CONTRAINTES = {
   nbNiveauMax: 3,
   nbLotsMin: 10,
   nbLotsMax: 15,
-  anneeConstructionMax: 1930,
+  // Sémantique « année du bâtiment ±1 » (BDNB : 25 boulevard Boisson = 1900).
+  anneeConstructionMax: 1900,
   surfaceApprox: 86,
   surfaceTolerance: 0.15, // +/- 15%
 };
@@ -555,6 +556,11 @@ function toCandidate(ademe: AdemeMatch, bdnb: BdnbEnrichment | null): Candidate 
     consoEp: ademe.consoEp,
     emissionGes: ademe.emissionGes,
     surfaceHabitable: ademe.surfaceHabitable,
+    dateEtablissementDpe: ademe.dateEtablissementDpe,
+    dateVisiteDiagnostiqueur: ademe.dateVisiteDiagnostiqueur,
+    dateReceptionDpe: ademe.dateReceptionDpe,
+    anneeConstructionAdeme: ademe.anneeConstruction,
+    periodeConstruction: ademe.periodeConstruction,
     bdnbAnneeConstruction: bdnb?.anneeConstruction ?? null,
     bdnbHauteurMoyenne: bdnb?.hauteurMoyenne ?? null,
     bdnbSurfaceBatie: bdnb?.surfaceEmpriseSol ?? null,
@@ -590,6 +596,7 @@ function buildSearchQueryStub(overrides: Partial<SearchQuery>): SearchQuery {
     nbLotsMax: CONTRAINTES.nbLotsMax,
     nbNiveauMax: CONTRAINTES.nbNiveauMax,
     anneeConstructionMax: CONTRAINTES.anneeConstructionMax,
+    dateDpe: null,
     chercherToutMarseille: false,
     listingUrl: null,
     listingAgence: null,
@@ -605,14 +612,14 @@ type ScenarioSearchParams = { consoEp: number; emissionGes?: number; etageMin?: 
  * Exécute un scénario de recherche complet (searchDpe -> enrichBuildings ->
  * scoreCandidate, arrondissement puis repli tout Marseille si besoin — même
  * logique que le pré-filtre géocodage documenté ci-dessus) et vérifie que
- * l'adresse validée ressort dans la "shortlist finale" (score === total,
- * c-à-d tous les critères applicables satisfaits) avec le badge attendu.
+ * l'adresse validée ressort dans la "shortlist finale" (aucun critère
+ * contredit) avec le niveau de confiance attendu.
  */
 async function runScenario(
   label: string,
   searchParams: ScenarioSearchParams,
   queryOverrides: Partial<SearchQuery>,
-  expected: { score: number; total: number }
+  expected: { level: ConfidenceLevel }
 ): Promise<'ok' | 'fail'> {
   console.log(`[Phase 1] Scénario "${label}"`);
 
@@ -658,8 +665,8 @@ async function runScenario(
     return { candidate, ...scoreCandidate(query, candidate) };
   });
 
-  const shortlist = scored.filter((s) => s.score === s.total);
-  console.log(`[Phase 1] Shortlist finale (score = total) : ${shortlist.length} candidat(s)`);
+  const shortlist = scored.filter((s) => s.contradicted.length === 0);
+  console.log(`[Phase 1] Shortlist finale (aucun critère contredit) : ${shortlist.length} candidat(s)`);
 
   const match = shortlist.find((s) => s.candidate.adresse === EXPECTED_ADDRESS);
   if (!match) {
@@ -667,13 +674,11 @@ async function runScenario(
     return 'fail';
   }
 
-  const badgeOk = match.score === expected.score && match.total === expected.total;
-  console.log(
-    `  ${badgeOk ? '✓' : '✗'} "${label}" : badge ${match.score}/${match.total} (attendu ${expected.score}/${expected.total})`
-  );
+  const badgeOk = match.level === expected.level;
+  console.log(`  ${badgeOk ? '✓' : '✗'} "${label}" : niveau ${match.level} (attendu ${expected.level})`);
   if (!badgeOk) return 'fail';
 
-  console.log(`[Phase 1] ✅  "${label}" : adresse confirmée retrouvée avec badge ${match.score}/${match.total}.`);
+  console.log(`[Phase 1] ✅  "${label}" : adresse confirmée retrouvée, niveau ${match.level}.`);
   return 'ok';
 }
 
@@ -681,7 +686,7 @@ async function runScenario(
  * Deux scénarios (V1.1) :
  *  - "avec émission" : les 4 dimensions numériques (conso, émission,
  *    3 contraintes contexte -> emission + nbNiveau + nbLots + année = 4
- *    critères applicables), badge 4/4 attendu.
+ *    critères applicables), niveau « très probable » attendu.
  *  - "sans émission + étage=0" : émission absente, étage requis en repli
  *    (cf. types/dpe.ts .refine). Écart assumé par rapport à l'énoncé initial
  *    ("shortlist plus large, >1 candidat attendu") : vérifié empiriquement
@@ -689,22 +694,22 @@ async function runScenario(
  *    plus du numéro d'étage, ce qui réduit le pool brut à quelques dizaines
  *    de lignes avant même les contraintes contexte — combiné à
  *    nb_niveau/nb_lots/année (très sélectif), la shortlist finale converge
- *    aussi vers 1 seul candidat. Le badge, en revanche, correspond bien à
- *    l'attente : 3/3 (émission non applicable, 3 critères contexte).
+ *    aussi vers 1 seul candidat. Le niveau, en revanche, correspond bien à
+ *    l'attente : « très probable » (surface confirmée, étage connu).
  */
 async function runLibPipelineTest(): Promise<'ok' | 'fail'> {
   const avecEmission = await runScenario(
     'avec émission',
     { consoEp: FINGERPRINT.consoEp, emissionGes: FINGERPRINT.emissionGes },
     {},
-    { score: 4, total: 4 }
+    { level: 'tres_probable' }
   );
   console.log('');
   const sansEmission = await runScenario(
     'sans émission (étage=0 en repli)',
     { consoEp: FINGERPRINT.consoEp, etageMin: 0, etageMax: 0 },
     {},
-    { score: 3, total: 3 }
+    { level: 'tres_probable' }
   );
   return avecEmission === 'ok' && sansEmission === 'ok' ? 'ok' : 'fail';
 }
@@ -813,14 +818,14 @@ async function runApiFlowTest(): Promise<'ok' | 'fail' | 'skipped'> {
       return 'fail';
     }
 
-    const { score, total } = scoreCandidate(query, match);
-    if (score !== total) {
-      console.log(`[Phase 2] ⚠️  Candidat retrouvé mais badge ${score}/${total} (attendu ${total}/${total}).`);
+    const { level } = scoreCandidate(query, match);
+    if (level !== 'tres_probable') {
+      console.log(`[Phase 2] ⚠️  Candidat retrouvé mais niveau ${level} (attendu tres_probable).`);
       return 'fail';
     }
 
     console.log(
-      `[Phase 2] ✅  Flow POST -> Supabase -> lecture retrouve l'adresse confirmée (${EXPECTED_ADDRESS}) avec un badge ${score}/${total}.`
+      `[Phase 2] ✅  Flow POST -> Supabase -> lecture retrouve l'adresse confirmée (${EXPECTED_ADDRESS}) au niveau ${level}.`
     );
     return 'ok';
   } finally {

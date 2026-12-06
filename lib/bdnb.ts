@@ -104,50 +104,89 @@ export async function enrichBuilding(
 
 export type EnrichmentTarget = { codeInsee: string; identifiantBan: string | null };
 
-// Depuis que lib/ademe.ts ne filtre plus sur les étiquettes (V1.1, tolérance
-// ±0.5 sur les seules valeurs numériques), une recherche peut remonter des
-// centaines de candidats (jusqu'à ~1150 observés sur "tout Marseille" sans
-// émission — voir docs/api-notes.md). Un burst au-delà de ce plafond
-// dépasserait la limite 120 req/min de l'offre BDNB Open en un seul appel.
-const BDNB_ENRICHMENT_LIMIT = 100;
+// Plafond d'appels BDNB par recherche. Le quota de l'offre Open est limité
+// (120 req/min, et un plafond mensuel observé : « 10000 requests per 1
+// months »). L'appelant (app/api/queries/route.ts) n'enrichit que les
+// candidats les plus pertinents ; ce plafond reste une garde de sécurité.
+export const BDNB_ENRICHMENT_LIMIT = 25;
+
+// Cache mémoire par clé de bâtiment (best effort : propre à l'instance
+// serveur, perdu au redémarrage). Les absences (aucun bâtiment apparié) sont
+// aussi mises en cache ; jamais les erreurs, pour réessayer plus tard.
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 5000;
+const cache = new Map<string, { at: number; value: BdnbEnrichment | null }>();
+
+export function clearBdnbCache(): void {
+  cache.clear();
+}
 
 /**
- * Enrichit jusqu'à BDNB_ENRICHMENT_LIMIT candidats en parallèle (Promise.all,
- * un seul burst — largement sous la limite 120 req/min de l'offre Open sur
- * un appel isolé). Au-delà, les candidats surnuméraires restent dans la
- * shortlist (persistés côté app/api/queries/route.ts) mais sans
- * enrichissement BDNB : `bdnbNbNiveau`/`bdnbNbLots`/etc. à `null`, ce qui
- * les traite en "pas assez d'info pour exclure" côté lib/scoring.ts plutôt
- * que de les faire échouer ou de les perdre silencieusement.
- * Retourne un enrichissement par candidat, même ordre, `null` si pas
- * d'identifiant_ban, pas de bâtiment apparié dans BDNB, ou au-delà du plafond.
+ * Une clé BAN de bâtiment a un numéro de voie : `13201_9601_00017`
+ * (commune_voie_numéro). Une clé à deux parties (`13204_3495`) désigne une
+ * rue entière (adresse géocodée au niveau de la voie) : elle ne peut pas
+ * correspondre à une clé de bâtiment BDNB, inutile d'interroger l'API.
+ */
+export function hasHouseNumber(identifiantBan: string | null): identifiantBan is string {
+  return identifiantBan != null && identifiantBan.split('_').length >= 3;
+}
+
+/**
+ * Enrichit les candidats via BDNB, en minimisant les appels :
+ *  - aucune requête pour une clé sans numéro de voie (cf. hasHouseNumber) ;
+ *  - une seule requête par clé de bâtiment, même si plusieurs candidats la
+ *    partagent (ex. deux DPE du même logement) ;
+ *  - cache mémoire par clé (24 h), absences comprises ;
+ *  - au plus BDNB_ENRICHMENT_LIMIT clés distinctes par appel.
+ * Chaque requête est isolée : un échec (timeout BDNB, quota) retombe à
+ * `null` pour cette clé seulement, sans faire perdre les autres. Retourne un
+ * enrichissement par candidat, même ordre, `null` si non enrichi.
  */
 export async function enrichBuildings(
   targets: EnrichmentTarget[]
 ): Promise<(BdnbEnrichment | null)[]> {
   const results: (BdnbEnrichment | null)[] = new Array(targets.length).fill(null);
+  const now = Date.now();
 
-  const toEnrich = targets
-    .map((t, index) => ({ t, index }))
-    .filter(({ t }) => t.identifiantBan != null)
-    .slice(0, BDNB_ENRICHMENT_LIMIT);
+  const pending = new Map<string, Promise<BdnbEnrichment | null>>();
+  const keyOf = (t: EnrichmentTarget) => `${t.codeInsee}|${t.identifiantBan}`;
 
-  // Chaque appel est isolé (pas de Promise.all nu) : observé en vérification,
-  // un timeout BDNB isolé ("statement timeout", 500) sur UN candidat ne doit
-  // pas faire perdre l'enrichissement de tous les autres. Le candidat en
-  // échec retombe simplement à `null` (même traitement qu'un bâtiment non
-  // apparié), tracé via console.warn pour ne pas le masquer silencieusement.
-  const enriched = await Promise.all(
-    toEnrich.map(({ t }) =>
-      enrichBuilding(t.codeInsee, t.identifiantBan as string).catch((err: Error) => {
-        console.warn(`[lib/bdnb] enrichissement échoué pour identifiant_ban=${t.identifiantBan} : ${err.message}`);
-        return null;
-      })
-    )
+  for (const t of targets) {
+    if (!hasHouseNumber(t.identifiantBan)) continue;
+    const key = keyOf(t);
+    if (pending.has(key)) continue;
+
+    const hit = cache.get(key);
+    if (hit && now - hit.at < CACHE_TTL_MS) {
+      pending.set(key, Promise.resolve(hit.value));
+      continue;
+    }
+    if (pending.size >= BDNB_ENRICHMENT_LIMIT) continue;
+
+    pending.set(
+      key,
+      enrichBuilding(t.codeInsee, t.identifiantBan)
+        .then((value) => {
+          if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
+          cache.set(key, { at: Date.now(), value });
+          return value;
+        })
+        .catch((err: Error) => {
+          console.warn(`[lib/bdnb] enrichissement échoué pour identifiant_ban=${t.identifiantBan} : ${err.message}`);
+          return null;
+        })
+    );
+  }
+
+  const resolved = new Map<string, BdnbEnrichment | null>();
+  await Promise.all(
+    Array.from(pending.entries()).map(async ([key, promise]) => {
+      resolved.set(key, await promise);
+    })
   );
-  toEnrich.forEach(({ index }, i) => {
-    results[index] = enriched[i];
-  });
 
+  targets.forEach((t, i) => {
+    if (hasHouseNumber(t.identifiantBan)) results[i] = resolved.get(keyOf(t)) ?? null;
+  });
   return results;
 }

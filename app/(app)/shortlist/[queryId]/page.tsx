@@ -5,6 +5,7 @@ import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type Candida
 import { ShortlistView } from '@/components/ShortlistView';
 import { Chip } from '@/components/ui/Chip';
 import { COPY, resultsSubtitle } from '@/lib/copy';
+import { groupKey } from '@/lib/group';
 
 // SSR : fetch direct Supabase (pas de polling/SSE, cf. POST /api/queries qui
 // a déjà tout persisté avant de renvoyer queryId). Le rendu interactif
@@ -47,8 +48,10 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
 
   // Titre unique ; sous-titre selon les arrondissements des candidats (cf.
   // lib/copy.ts). Seul le code postal par candidat est connu, pas de quartier fin.
+  // Un logement par carte : les DPE de même clé et mêmes coordonnées comptent pour un (cf. lib/group.ts).
+  const distinctLogements = Array.from(new Map(candidates.map((c) => [groupKey(c), c])).values());
   const subtitle = resultsSubtitle(
-    candidates.map((c) => c.codePostal),
+    distinctLogements.map((c) => c.codePostal),
     query.chercherToutMarseille
   );
 

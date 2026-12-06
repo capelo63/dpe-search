@@ -23,6 +23,7 @@ export type SearchQueryRow = {
   nb_lots_max: number | null;
   nb_niveau_max: number | null;
   annee_construction_max: number | null;
+  date_dpe: string | null;
   chercher_tout_marseille: boolean;
   listing_url: string | null;
   listing_agence: string | null;
@@ -51,6 +52,7 @@ export function searchQueryFromRow(row: SearchQueryRow): SearchQuery {
     nbLotsMax: row.nb_lots_max,
     nbNiveauMax: row.nb_niveau_max,
     anneeConstructionMax: row.annee_construction_max,
+    dateDpe: row.date_dpe,
     chercherToutMarseille: row.chercher_tout_marseille,
     listingUrl: row.listing_url,
     listingAgence: row.listing_agence,
@@ -78,6 +80,7 @@ export function searchQueryToInsertRow(q: NewSearchQuery): Omit<SearchQueryRow, 
     nb_lots_max: q.nbLotsMax,
     nb_niveau_max: q.nbNiveauMax,
     annee_construction_max: q.anneeConstructionMax,
+    date_dpe: q.dateDpe,
     chercher_tout_marseille: q.chercherToutMarseille,
     listing_url: q.listingUrl,
     listing_agence: q.listingAgence,
@@ -98,6 +101,11 @@ export type CandidateRow = {
   conso_ep: number | null;
   emission_ges: number | null;
   surface_habitable: number | null;
+  date_etablissement_dpe: string | null;
+  date_visite_diagnostiqueur: string | null;
+  date_reception_dpe: string | null;
+  ademe_annee_construction: number | null;
+  ademe_periode_construction: string | null;
   bdnb_annee_construction: number | null;
   bdnb_hauteur_moyenne: number | null;
   bdnb_surface_batie: number | null;
@@ -123,6 +131,11 @@ export function candidateFromRow(row: CandidateRow): Candidate {
     consoEp: row.conso_ep,
     emissionGes: row.emission_ges,
     surfaceHabitable: row.surface_habitable,
+    dateEtablissementDpe: row.date_etablissement_dpe,
+    dateVisiteDiagnostiqueur: row.date_visite_diagnostiqueur,
+    dateReceptionDpe: row.date_reception_dpe,
+    anneeConstructionAdeme: row.ademe_annee_construction,
+    periodeConstruction: row.ademe_periode_construction,
     bdnbAnneeConstruction: row.bdnb_annee_construction,
     bdnbHauteurMoyenne: row.bdnb_hauteur_moyenne,
     bdnbSurfaceBatie: row.bdnb_surface_batie,
@@ -148,6 +161,11 @@ export function candidateToInsertRow(c: NewCandidate): Omit<CandidateRow, 'id' |
     conso_ep: c.consoEp,
     emission_ges: c.emissionGes,
     surface_habitable: c.surfaceHabitable,
+    date_etablissement_dpe: c.dateEtablissementDpe,
+    date_visite_diagnostiqueur: c.dateVisiteDiagnostiqueur,
+    date_reception_dpe: c.dateReceptionDpe,
+    ademe_annee_construction: c.anneeConstructionAdeme,
+    ademe_periode_construction: c.periodeConstruction,
     bdnb_annee_construction: c.bdnbAnneeConstruction,
     bdnb_hauteur_moyenne: c.bdnbHauteurMoyenne,
     bdnb_surface_batie: c.bdnbSurfaceBatie,

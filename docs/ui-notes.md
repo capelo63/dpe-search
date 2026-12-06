@@ -155,3 +155,15 @@ public non technique.
 - `nb_log_rnc` (registre copropriétés) prime sur `nb_log` (estimation
   géométrique BDNB) pour tout ce qui touche au nombre de lots — encodé dans
   `lib/bdnb.ts::BdnbEnrichment.nbLots`.
+
+
+## Fiabilité du moteur (niveaux de confiance, regroupement, quota BDNB)
+
+- **Critères** (`lib/scoring.ts`) : chaque critère saisi est *confirmé*, *contredit* ou *non vérifié*. Une donnée absente n'est jamais « réussie » : le critère est non vérifié et sort du score. Conso et GES sont des pré-filtres de la recherche (jamais discriminants) ; sont discriminants : surface (±2 % de la surface saisie), date du DPE, étage, année de construction (±1 an).
+- **Niveaux** : « Peu probable » si un critère saisi est contredit ; « Très probable » si rien n'est contredit et qu'un critère discriminant est confirmé ; « Possible » sinon. Chaque carte affiche les critères confirmés / contredits / non vérifiés.
+- **Date du DPE** : colonne `dpe_search_query.date_dpe`, champ « Date du DPE » dans les détails de l'annonce et dans « Affiner les filtres » (recalcul immédiat). Confirmée si l'une des trois dates ADEME (établissement, visite du diagnostiqueur, réception) correspond. Ce n'est pas un filtre qui retire des candidats : s'ils ne correspondent pas, la page le dit (« Aucun logement ne correspond à cette date ») avant la liste de candidats « Peu probable ».
+- **Année de construction** : `anneeConstructionMax` (nom de colonne historique conservé) porte désormais l'année du bâtiment, comparée à ±1 an. Sources : BDNB, sinon `annee_construction` ADEME, sinon seulement `periode_construction` ADEME (période compatible = non vérifié ; incompatible = contredit).
+- **Tri** (`lib/group.ts`, `compareRelevance`) : moins de critères contredits, puis plus de critères confirmés, puis surface la plus proche. Plus d'ordre de création.
+- **Regroupement** : même `identifiant_ban` + mêmes coordonnées = une carte « N diagnostics » (numéros, date, surface). Le statut Garder/Écarter s'applique à tous les diagnostics du groupe.
+- **Quota BDNB** (offre Open, **sans clé**, 120 req/min et plafond mensuel observé de 10 000) : une recherche enrichit au plus 25 candidats (les plus pertinents d'après ADEME), jamais les clés sans numéro de voie (`13204_3495`), une seule requête par clé de bâtiment, cache mémoire 24 h par clé (`lib/bdnb.ts`).
+- **Migration** : `supabase/migrations/20261206_dpe_fiabilite_moteur.sql` (colonnes nullables) à jouer **avant** de déployer ce code, sinon `POST /api/queries` échoue.

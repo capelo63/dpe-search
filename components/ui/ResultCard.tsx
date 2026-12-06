@@ -1,21 +1,22 @@
 import { cn } from '@/lib/utils';
 import { toTitleCase } from '@/lib/format-address';
-import { probabilityLevel, PROBABILITY_LABELS, PROBABILITY_STYLES } from '@/lib/probability';
-import type { ScoredCandidate } from '@/lib/scoring';
+import { PROBABILITY_LABELS, PROBABILITY_STYLES } from '@/lib/probability';
+import { formatDate, type Criterion } from '@/lib/scoring';
+import type { CandidateGroup } from '@/lib/group';
+import { COPY } from '@/lib/copy';
 import { Button } from './Button';
 
 /**
- * Carte d'adresse candidate (remplace l'ancien tableau, brief refonte UI) :
- * adresse en title-case, pastille de probabilité, 3 faits BDNB (masqués si
- * inconnus plutôt que d'afficher "null"), actions "Voir sur la carte" /
- * "Garder" / "Écarter". La première carte de la liste (meilleur classement)
- * porte une bordure accent — piloté par le parent via `isTop`. Une carte
- * écartée reste affichable (cf. ShortlistView, bascule "Voir les écartés")
- * mais s'affiche en retrait (opacité réduite) pour rester lisible comme
- * "mise de côté" plutôt que comme un résultat à part entière.
+ * Carte d'adresse candidate : adresse en title-case, niveau de confiance, 3
+ * faits sur le bâtiment (masqués si inconnus plutôt que d'afficher "null"),
+ * critères confirmés / contredits / non vérifiés, et — quand plusieurs DPE
+ * décrivent le même logement — la liste « N diagnostics ». Actions "Voir sur
+ * la carte" / "Garder" / "Écarter". La première carte (meilleur classement)
+ * porte une bordure accent (`isTop`). Une carte écartée reste affichable mais
+ * en retrait (opacité réduite).
  */
 export function ResultCard({
-  candidate,
+  group,
   rank,
   isTop,
   kept,
@@ -24,7 +25,7 @@ export function ResultCard({
   onToggleKept,
   onToggleDiscarded,
 }: {
-  candidate: ScoredCandidate;
+  group: CandidateGroup;
   rank: number;
   isTop: boolean;
   kept: boolean;
@@ -33,19 +34,23 @@ export function ResultCard({
   onToggleKept: () => void;
   onToggleDiscarded: () => void;
 }) {
-  const level = probabilityLevel(candidate.score, candidate.total);
-  const style = PROBABILITY_STYLES[level];
+  const candidate = group.primary;
+  const style = PROBABILITY_STYLES[candidate.level];
 
+  const annee = candidate.bdnbAnneeConstruction ?? candidate.anneeConstructionAdeme;
   const facts = [
-    candidate.bdnbAnneeConstruction != null
-      ? { label: 'Construit en', value: String(candidate.bdnbAnneeConstruction) }
-      : null,
+    annee != null
+      ? { label: 'Construit en', value: String(annee) }
+      : candidate.periodeConstruction
+        ? { label: 'Période', value: candidate.periodeConstruction }
+        : null,
     candidate.bdnbNbNiveau != null ? { label: 'Étages', value: String(candidate.bdnbNbNiveau) } : null,
     candidate.bdnbNbLots != null ? { label: 'Logements', value: String(candidate.bdnbNbLots) } : null,
   ].filter((f): f is { label: string; value: string } => f !== null);
 
   return (
     <div
+      data-testid="result-card"
       className={cn(
         'rounded-card border bg-card p-5',
         isTop && !discarded ? 'border-2 border-primary' : 'border border-border',
@@ -59,8 +64,11 @@ export function ResultCard({
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">{candidate.codePostal} Marseille</p>
         </div>
-        <span className={cn('shrink-0 rounded-full px-3 py-1 text-xs font-bold', style.badgeBg, style.badgeText)}>
-          {PROBABILITY_LABELS[level]}
+        <span
+          data-testid="confidence-badge"
+          className={cn('shrink-0 rounded-full px-3 py-1 text-xs font-bold', style.badgeBg, style.badgeText)}
+        >
+          {PROBABILITY_LABELS[candidate.level]}
         </span>
       </div>
 
@@ -74,6 +82,38 @@ export function ResultCard({
           ))}
         </div>
       )}
+
+      <div className="mt-4 space-y-1.5 border-t border-border pt-4 text-sm">
+        <CriteriaRow title={COPY.results.confirmed} mark="✓" items={candidate.confirmed} className="text-ink" />
+        <CriteriaRow
+          title={COPY.results.contradicted}
+          mark="✗"
+          items={candidate.contradicted}
+          className="font-bold text-destructive"
+          stacked
+        />
+        <CriteriaRow
+          title={COPY.results.unverified}
+          mark="?"
+          items={candidate.unverified}
+          className="text-muted-foreground"
+        />
+      </div>
+
+      <div className="mt-4 border-t border-border pt-4 text-xs text-muted-foreground">
+        {group.members.length > 1 && (
+          <p className="mb-1 font-bold text-ink">{COPY.results.diagnostics(group.members.length)}</p>
+        )}
+        <ul className="space-y-0.5">
+          {group.members.map((m) => (
+            <li key={m.id}>
+              DPE {m.ademeNumero ?? '–'}
+              {m.dateEtablissementDpe ? ` · établi le ${formatDate(m.dateEtablissementDpe)}` : ''}
+              {m.surfaceHabitable != null ? ` · ${String(m.surfaceHabitable).replace('.', ',')} m²` : ''}
+            </li>
+          ))}
+        </ul>
+      </div>
 
       <div className="mt-4 flex flex-wrap gap-3">
         <Button variant="secondary" type="button" onClick={onLocate} className="flex-1">
@@ -97,5 +137,44 @@ export function ResultCard({
         </Button>
       </div>
     </div>
+  );
+}
+
+function CriteriaRow({
+  title,
+  mark,
+  items,
+  className,
+  stacked,
+}: {
+  title: string;
+  mark: string;
+  items: Criterion[];
+  className?: string;
+  /** Un critère par ligne (utilisé pour les critères contredits, à ne pas manquer). */
+  stacked?: boolean;
+}) {
+  if (items.length === 0) return null;
+  if (stacked) {
+    return (
+      <div className={className}>
+        <p>
+          {mark} {title} :
+        </p>
+        <ul className="ml-4 list-disc font-normal">
+          {items.map((c) => (
+            <li key={c.key}>{c.label}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  return (
+    <p className={className}>
+      <span className="font-bold">
+        {mark} {title} :
+      </span>{' '}
+      {items.map((c) => c.label).join(' · ')}
+    </p>
   );
 }
