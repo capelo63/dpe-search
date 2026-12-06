@@ -25,11 +25,17 @@ export const COPY = {
   results: {
     // Un seul titre dans tous les cas (en anglais : lang="en" côté page).
     title: 'Le bien is in the quartier !',
+    // Tous les candidats sont « Peu probable » : titre en français, sans « probables ».
+    notFoundTitle: "On n'a pas trouvé le bien.",
     // Annonces dont la date ou la surface saisie ne correspond à aucun
     // logement : dit avant d'afficher d'éventuels candidats « Peu probable ».
     noDateMatch: 'Aucun logement ne correspond à cette date.',
     noSurfaceMatch: 'Aucun logement ne correspond à cette surface (±2 %).',
     unlikelyOnly: 'Les adresses ci-dessous sont peu probables : un critère saisi ne correspond pas.',
+    // Données bâtiment (BDNB) indisponibles pour certains candidats (timeout,
+    // bâtiment non apparié…) : les critères concernés restent « non vérifiés ».
+    bdnbUnavailable:
+      "Certaines informations sur les bâtiments n'ont pas pu être récupérées. Les critères concernés sont affichés « non vérifiés ».",
     diagnostics: (n: number) => `${n} diagnostics`,
     confirmed: 'Confirmé',
     contradicted: 'Contredit',
@@ -84,4 +90,36 @@ export function resultsSubtitle(
   const distinct = Array.from(new Set(candidatePostalCodes));
   const label = !chercherToutMarseille && distinct.length === 1 ? districtLabel(distinct[0]) : null;
   return label ? `${label} · ${count}` : count;
+}
+
+/** Étage affiché : « Rez-de-chaussée » pour 0, sinon « Étage N ». */
+export function etageLabel(etage: number): string {
+  return etage === 0 ? 'Rez-de-chaussée' : `Étage ${etage}`;
+}
+
+// Critères discriminants, tournés pour « ne correspond à … ».
+const UNMATCHED_PHRASES: Record<string, string> = {
+  surface: 'à la surface',
+  date: 'à la date',
+  annee: "à l'année de construction",
+  niveaux: "au nombre d'étages",
+  lots: 'au nombre de logements',
+};
+
+/**
+ * Sous-titre quand tous les candidats sont « Peu probable » :
+ * « N adresses ont le même DPE, mais aucune ne correspond à la surface ni à la date. »
+ * `unmatchedKeys` : critères contredits et confirmés par aucun candidat.
+ */
+export function noMatchSubtitle(n: number, unmatchedKeys: string[]): string {
+  const items = unmatchedKeys.map((k) => UNMATCHED_PHRASES[k]).filter((v): v is string => Boolean(v));
+  const head = `${n} adresse${n > 1 ? 's' : ''} ${n > 1 ? 'ont' : 'a'} le même DPE, mais`;
+  if (items.length === 0) return `${head} ${n > 1 ? 'aucune ne correspond' : 'elle ne correspond pas'} à ton annonce.`;
+  if (n > 1) {
+    const list = items.length === 1 ? items[0] : `${items.slice(0, -1).join(', ')} ni ${items[items.length - 1]}`;
+    return `${head} aucune ne correspond ${list}.`;
+  }
+  return items.length === 1
+    ? `${head} elle ne correspond pas ${items[0]}.`
+    : `${head} elle ne correspond ni ${items.join(' ni ')}.`;
 }

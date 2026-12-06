@@ -1,7 +1,9 @@
 node_modules/
 .next/
+.next-resultats/
 .env.local
 .vercel
 *.tsbuildinfo
 test-results/
 playwright-report/
+.next-prod/

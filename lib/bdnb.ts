@@ -66,7 +66,7 @@ export function normalizeBdnbLine(line: RawBdnbLine): BdnbEnrichment {
     batimentGroupeId: line.batiment_groupe_id,
     libelleAdresse: line.libelle_adr_principale_ban,
     hauteurMoyenne: line.hauteur_mean,
-    anneeConstruction: line.annee_construction,
+    anneeConstruction: roundOrNull(line.annee_construction),
     nbLog,
     nbLogRnc,
     nbLots: nbLogRnc ?? nbLog,
@@ -139,11 +139,14 @@ export function hasHouseNumber(identifiantBan: string | null): identifiantBan is
  *  - cache mémoire par clé (24 h), absences comprises ;
  *  - au plus BDNB_ENRICHMENT_LIMIT clés distinctes par appel.
  * Chaque requête est isolée : un échec (timeout BDNB, quota) retombe à
- * `null` pour cette clé seulement, sans faire perdre les autres. Retourne un
+ * `null` pour cette clé seulement, sans faire perdre les autres (ni lever
+ * d'erreur : la recherche aboutit, les critères BDNB restent « non vérifiés »),
+ * et incrémente `stats.failed` si fourni. Retourne un
  * enrichissement par candidat, même ordre, `null` si non enrichi.
  */
 export async function enrichBuildings(
-  targets: EnrichmentTarget[]
+  targets: EnrichmentTarget[],
+  stats?: { failed: number }
 ): Promise<(BdnbEnrichment | null)[]> {
   const results: (BdnbEnrichment | null)[] = new Array(targets.length).fill(null);
   const now = Date.now();
@@ -172,6 +175,7 @@ export async function enrichBuildings(
           return value;
         })
         .catch((err: Error) => {
+          if (stats) stats.failed += 1;
           console.warn(`[lib/bdnb] enrichissement échoué pour identifiant_ban=${t.identifiantBan} : ${err.message}`);
           return null;
         })

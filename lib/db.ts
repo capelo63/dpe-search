@@ -22,7 +22,9 @@ export type SearchQueryRow = {
   nb_lots_min: number | null;
   nb_lots_max: number | null;
   nb_niveau_max: number | null;
-  annee_construction_max: number | null;
+  // annee_construction_max : ancienne colonne (« construit avant X »), plus
+  // lue ni écrite — sens différent de annee_construction (année ±1 an).
+  annee_construction: number | null;
   date_dpe: string | null;
   chercher_tout_marseille: boolean;
   listing_url: string | null;
@@ -51,7 +53,7 @@ export function searchQueryFromRow(row: SearchQueryRow): SearchQuery {
     nbLotsMin: row.nb_lots_min,
     nbLotsMax: row.nb_lots_max,
     nbNiveauMax: row.nb_niveau_max,
-    anneeConstructionMax: row.annee_construction_max,
+    anneeConstruction: row.annee_construction ?? null,
     dateDpe: row.date_dpe,
     chercherToutMarseille: row.chercher_tout_marseille,
     listingUrl: row.listing_url,
@@ -79,7 +81,7 @@ export function searchQueryToInsertRow(q: NewSearchQuery): Omit<SearchQueryRow, 
     nb_lots_min: q.nbLotsMin,
     nb_lots_max: q.nbLotsMax,
     nb_niveau_max: q.nbNiveauMax,
-    annee_construction_max: q.anneeConstructionMax,
+    annee_construction: q.anneeConstruction,
     date_dpe: q.dateDpe,
     chercher_tout_marseille: q.chercherToutMarseille,
     listing_url: q.listingUrl,

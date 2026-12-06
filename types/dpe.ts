@@ -46,10 +46,10 @@ export type SearchQuery = {
   nbLotsMax: number | null;
   nbNiveauMax: number | null;
   // Sémantique (fiabilité du moteur) : année de construction du bâtiment
-  // annoncée, comparée à ±1 an — plus une borne « construit avant ». Le nom
-  // de colonne historique (annee_construction_max) est conservé pour éviter
-  // une migration de renommage.
-  anneeConstructionMax: number | null;
+  // annoncée, comparée à ±1 an. Colonne annee_construction ; l'ancienne
+  // annee_construction_max (« construit avant X ») n'est plus lue : les
+  // anciennes recherches ont donc ici `null`.
+  anneeConstruction: number | null;
   // Date du DPE (YYYY-MM-DD), facultative : critère de confiance (cf.
   // lib/scoring.ts), pas un filtre qui retire des candidats.
   dateDpe: string | null;
@@ -159,7 +159,7 @@ export const newSearchQuerySchema = z
     nbNiveauMax: noisy(z.number().int().nonnegative().optional()),
     nbLotsMin: noisy(z.number().int().nonnegative().optional()),
     nbLotsMax: noisy(z.number().int().nonnegative().optional()),
-    anneeConstructionMax: noisy(z.number().int().optional()),
+    anneeConstruction: noisy(z.number().int().optional()),
     // Date du DPE (facultative) : un <input type="date"> envoie YYYY-MM-DD.
     dateDpe: z
       .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date au format AAAA-MM-JJ'), z.literal('')])

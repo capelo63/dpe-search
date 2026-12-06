@@ -4,7 +4,8 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type CandidateRow } from '@/lib/db';
 import { ShortlistView } from '@/components/ShortlistView';
 import { Chip } from '@/components/ui/Chip';
-import { COPY, resultsSubtitle } from '@/lib/copy';
+import { etageLabel, resultsSubtitle } from '@/lib/copy';
+import { formatDate, surfaceTarget } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
 
 // SSR : fetch direct Supabase (pas de polling/SSE, cf. POST /api/queries qui
@@ -55,35 +56,32 @@ export default async function ShortlistPage({ params }: { params: Promise<{ quer
     query.chercherToutMarseille
   );
 
+  const surface = surfaceTarget(query);
+  const chips = (
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+      {query.consoEpMin != null && <Chip>{query.consoEpMin} kWh/m²/an</Chip>}
+      {query.emissionGesMin != null && <Chip>{query.emissionGesMin} kg CO₂/m²/an</Chip>}
+      {query.etageMin != null && <Chip>{etageLabel(query.etageMin)}</Chip>}
+      {surface != null && <Chip>{String(Math.round(surface * 10) / 10).replace('.', ',')} m²</Chip>}
+      {query.anneeConstruction != null && <Chip>Construit en {query.anneeConstruction}</Chip>}
+      {query.dateDpe && <Chip>DPE du {formatDate(query.dateDpe)}</Chip>}
+      {query.chercherToutMarseille ? (
+        <Chip>Tout Marseille</Chip>
+      ) : (
+        (query.codesPostaux ?? [query.codePostal]).map((cp) => <Chip key={cp}>{cp}</Chip>)
+      )}
+      <Link
+        href={`/recherche?queryId=${query.id}`}
+        className="ml-1 text-sm font-bold text-primary hover:underline"
+      >
+        Modifier la recherche
+      </Link>
+    </div>
+  );
+
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">
-      {candidates.length > 0 && (
-        <>
-          <h1 className="text-2xl font-extrabold text-ink sm:text-3xl"><span lang="en">{COPY.results.title}</span></h1>
-          <p data-testid="results-subtitle" className="mt-1 text-base text-ink-secondary">
-            {subtitle}
-          </p>
-        </>
-      )}
-
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        {query.consoEpMin != null && <Chip>{query.consoEpMin} kWh/m²/an</Chip>}
-        {query.emissionGesMin != null && <Chip>{query.emissionGesMin} kg CO₂/m²/an</Chip>}
-        {query.etageMin != null && <Chip>Étage {query.etageMin}</Chip>}
-        {query.chercherToutMarseille ? (
-          <Chip>Tout Marseille</Chip>
-        ) : (
-          (query.codesPostaux ?? [query.codePostal]).map((cp) => <Chip key={cp}>{cp}</Chip>)
-        )}
-        <Link
-          href={`/recherche?queryId=${query.id}`}
-          className="ml-1 text-sm font-bold text-primary hover:underline"
-        >
-          Modifier la recherche
-        </Link>
-      </div>
-
-      <ShortlistView query={query} candidates={candidates} />
+      <ShortlistView query={query} candidates={candidates} defaultSubtitle={subtitle} chips={chips} />
     </main>
   );
 }

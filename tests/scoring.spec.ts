@@ -1,3 +1,6 @@
+import { searchQueryFromRow, type SearchQueryRow } from '../lib/db';
+import { noMatchSubtitle } from '../lib/copy';
+import { streetOnly } from '../lib/format-address';
 import { test, expect } from '@playwright/test';
 import { scoreCandidate, compareRelevance, parsePeriode, type ScoringQuery, type ScorableCandidate } from '../lib/scoring';
 import { groupCandidates, rankGroups } from '../lib/group';
@@ -5,7 +8,8 @@ import type { ScoredCandidate } from '../lib/scoring';
 
 // Niveaux de confiance (fiabilité du moteur). Tests purs : aucune
 // donnée manquante ne compte comme « réussie », seuls les critères
-// discriminants confirmés (surface ±2 %, date, étage, année ±1) portent
+// discriminants confirmés (surface ±2 %, date, année ±1 ; pas l'étage, déjà un
+// pré-filtre ADEME) portent
 // « Très probable », un critère contredit donne « Peu probable ».
 
 const BASE_QUERY: ScoringQuery = {
@@ -15,7 +19,7 @@ const BASE_QUERY: ScoringQuery = {
   surfaceMax: null,
   etageMin: null,
   dateDpe: null,
-  anneeConstructionMax: null,
+  anneeConstruction: null,
   nbNiveauMax: null,
   nbLotsMin: null,
   nbLotsMax: null,
@@ -71,10 +75,17 @@ test('surface inconnue : non vérifiée, ne contredit pas', () => {
   expect(s.level).toBe('possible');
 });
 
-test('étage saisi (donnée garantie par le pré-filtre ADEME) : confirmé et discriminant', () => {
+test('étage saisi (déjà filtre exact ADEME) : affiché confirmé, mais ne suffit pas à « Très probable »', () => {
   const s = scoreCandidate({ ...BASE_QUERY, etageMin: 0 }, candidate());
   expect(s.confirmed.map((c) => c.key)).toContain('etage');
-  expect(s.level).toBe('tres_probable');
+  expect(s.confirmed.find((c) => c.key === 'etage')?.discriminating).toBe(false);
+  expect(s.level).toBe('possible');
+  // Avec une surface à ±2 % en plus, c'est la surface qui porte « Très probable ».
+  const withSurface = scoreCandidate(
+    { ...BASE_QUERY, etageMin: 0, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15 },
+    candidate({ surfaceHabitable: 55 })
+  );
+  expect(withSurface.level).toBe('tres_probable');
 });
 
 test('date : confirmée par l’une des trois dates ADEME (établissement, visite, réception)', () => {
@@ -109,7 +120,7 @@ test('donnée BDNB absente : le critère sort du score (non vérifié), il ne co
 });
 
 test('année saisie = année du bâtiment ±1 (plus une borne « avant »)', () => {
-  const q = { ...BASE_QUERY, anneeConstructionMax: 1950 };
+  const q = { ...BASE_QUERY, anneeConstruction: 1950 };
   expect(scoreCandidate(q, candidate({ bdnbAnneeConstruction: 1951 })).level).toBe('tres_probable');
   expect(scoreCandidate(q, candidate({ bdnbAnneeConstruction: 1950 })).level).toBe('tres_probable');
   expect(scoreCandidate(q, candidate({ bdnbAnneeConstruction: 1953 })).level).toBe('peu_probable');
@@ -118,7 +129,7 @@ test('année saisie = année du bâtiment ±1 (plus une borne « avant »)', () 
 });
 
 test('année : secours sur l’année puis la période ADEME quand BDNB n’a rien', () => {
-  const q = { ...BASE_QUERY, anneeConstructionMax: 1950 };
+  const q = { ...BASE_QUERY, anneeConstruction: 1950 };
   expect(scoreCandidate(q, candidate({ anneeConstructionAdeme: 1950 })).level).toBe('tres_probable');
   // Période compatible : trop large pour confirmer -> non vérifié.
   const compat = scoreCandidate(q, candidate({ periodeConstruction: '1948-1974' }));
@@ -158,7 +169,7 @@ test('non-régression cas de référence 25 boulevard Boisson : « Très probabl
     surfaceMax: 86 * 1.15,
     etageMin: null,
     dateDpe: null,
-    anneeConstructionMax: 1900,
+    anneeConstruction: 1900,
     nbNiveauMax: 3,
     nbLotsMin: 10,
     nbLotsMax: 15,
@@ -237,4 +248,31 @@ test('rankGroups : à pertinence égale, l’ordre d’arrivée est conservé ; 
   const ok2 = scored('ok2', { identifiantBan: 'k3', surfaceHabitable: 55 });
   const ranked = rankGroups(groupCandidates([ko, ok, ok2]));
   expect(ranked.map((g) => g.primary.id)).toEqual(['ok', 'ok2', 'ko']);
+});
+
+test('ancienne ligne annee_construction_max = 1955 : année ignorée, aucun critère « année », niveau inchangé', () => {
+  const row = { id: 'q', annee_construction_max: 1955 } as unknown as SearchQueryRow;
+  const q = { ...BASE_QUERY, anneeConstruction: searchQueryFromRow(row).anneeConstruction };
+  expect(q.anneeConstruction).toBeNull();
+  const nouvelle = searchQueryFromRow({ id: 'q', annee_construction: 1950 } as unknown as SearchQueryRow);
+  expect(nouvelle.anneeConstruction).toBe(1950);
+  const c = candidate({ bdnbAnneeConstruction: 1900 });
+  const avec = scoreCandidate(q, c);
+  const sans = scoreCandidate({ ...BASE_QUERY }, c);
+  expect(avec.criteria.some((x) => x.key === 'annee')).toBe(false);
+  expect(avec.level).toBe(sans.level);
+});
+
+test('sous-titre « aucune ne correspond » : critères nommés, singulier et pluriel', () => {
+  expect(noMatchSubtitle(3, ['surface', 'date'])).toBe('3 adresses ont le même DPE, mais aucune ne correspond à la surface ni à la date.');
+  expect(noMatchSubtitle(2, ['surface'])).toBe('2 adresses ont le même DPE, mais aucune ne correspond à la surface.');
+  expect(noMatchSubtitle(1, ['date'])).toBe('1 adresse a le même DPE, mais elle ne correspond pas à la date.');
+  expect(noMatchSubtitle(2, ['surface', 'date', 'annee'])).toContain("à la surface, à la date ni à l'année de construction");
+  expect(noMatchSubtitle(4, [])).not.toContain('probables');
+});
+
+test('streetOnly : retire code postal et ville', () => {
+  expect(streetOnly('25 BOULEVARD BOISSON 13004 MARSEILLE')).toBe('25 BOULEVARD BOISSON');
+  expect(streetOnly('Impasse fissiaux 13004 Marseille 4e Arrondissement')).toBe('Impasse fissiaux');
+  expect(streetOnly('Rue sans code postal')).toBe('Rue sans code postal');
 });
