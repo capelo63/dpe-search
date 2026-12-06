@@ -166,7 +166,8 @@ function findAnchors(lines: W[][], words: W[]): Anchor[] {
       let confSum = w.conf;
       let n = 1;
       let j = i + 1;
-      while (j < ln.length && ln[j].x0 - x1 < 2.5 * w.h && j <= i + 3) {
+      // On s'arrête à une barre ou au début d'une autre unité (« Kwh/m².an | kg CO₂/m².an » = deux ancres).
+      while (j < ln.length && ln[j].x0 - x1 < 2.5 * w.h && j <= i + 3 && !BAR_RE.test(ln[j].text) && !KWH_LOOSE.test(norm(ln[j].text)) && !(kind === 'conso' && /^[\d.,*(\[|]*k[gqea9]/.test(norm(ln[j].text)))) {
         ctx += ' ' + norm(ln[j].text);
         x1 = Math.max(x1, ln[j].x1);
         y0 = Math.min(y0, ln[j].y0);
@@ -481,6 +482,21 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     gesGood = pg.best.good && !pg.conflict;
     rel.gesKg = gesGood ? 'ancre' : 'repli';
     why.gesKg = pg.best.note + (pg.conflict ? ` — lectures discordantes : ${pg.conflict.join(' / ')}` : '');
+  }
+
+  // --- 1 bis) Chiffre unique = case coupée (« 2 » pour « 29 ») : un autre nombre non rattaché qui le prolonge
+  // (même début, plausible, gros) complète la lecture — jamais « ancré ».
+  const complete = (value: number | null, field: 'consoKwh' | 'gesKg', upper: number | null) => {
+    if (value == null || !Number.isInteger(value) || value > 9) return null;
+    const alt = nums.find((n, ni) => !usedN.has(ni) && n.value !== value && Number.isInteger(n.value) && String(n.value).length === 2 && String(n.value).startsWith(String(value)) && plausible(field, n.value) && n.h >= 1.4 * med && (upper == null || n.value < upper));
+    return alt ?? null;
+  };
+  const gesAlt = complete(ges, 'gesKg', conso);
+  if (gesAlt) {
+    why.gesKg = `${why.gesKg ?? ''} ; « ${ges} » semble coupé : complété par le nombre « ${gesAlt.value} » lu ailleurs`;
+    ges = gesAlt.value;
+    rel.gesKg = 'repli';
+    gesGood = false;
   }
 
   // --- 2) Deux gros nombres côte à côte : le premier est la consommation, le second le GES ---
