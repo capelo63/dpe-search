@@ -1,107 +1,294 @@
 import type { Candidate, SearchQuery } from '@/types/dpe';
 
+/**
+ * Confiance par critères vérifiés (fiabilité du moteur). Un critère n'est
+ * plus « réussi par défaut » quand la donnée manque :
+ *  - confirmed    : la donnée existe et correspond ;
+ *  - contradicted : la donnée existe et ne correspond pas ;
+ *  - unverified   : la donnée manque (ou n'est qu'approchante) — le critère
+ *                   sort du score, il ne confirme ni ne contredit.
+ */
+export type CriterionStatus = 'confirmed' | 'contradicted' | 'unverified';
+
+export type CriterionKey = 'conso' | 'ges' | 'etage' | 'surface' | 'date' | 'annee' | 'niveaux' | 'lots';
+
 export type Criterion = {
+  key: CriterionKey;
   label: string;
-  /** true si le candidat satisfait le critère. */
-  passed: boolean;
-  /** false si la query n'avait pas renseigné ce critère : n'entre ni dans le score ni dans le total. */
-  applicable: boolean;
+  status: CriterionStatus;
+  /** Critère « discriminant » : peut à lui seul porter un candidat à « Très probable ». */
+  discriminating: boolean;
 };
 
+export type ConfidenceLevel = 'tres_probable' | 'possible' | 'peu_probable';
+
 export type CandidateScore = {
-  score: number;
-  total: number;
+  /** Seulement les critères saisis sur la recherche (les autres n'existent pas). */
   criteria: Criterion[];
+  confirmed: Criterion[];
+  contradicted: Criterion[];
+  unverified: Criterion[];
+  level: ConfidenceLevel;
+  /** Écart relatif de surface par rapport à la surface saisie (0 = identique), `null` si inconnu. */
+  surfaceGap: number | null;
 };
 
 export type ScoredCandidate = Candidate & CandidateScore;
 
-export type ScoreTier = 'high' | 'medium' | 'low';
+/** Champs de la recherche utilisés pour noter un candidat. */
+export type ScoringQuery = Pick<
+  SearchQuery,
+  | 'consoEpMin'
+  | 'emissionGesMin'
+  | 'surfaceMin'
+  | 'surfaceMax'
+  | 'etageMin'
+  | 'dateDpe'
+  | 'anneeConstructionMax'
+  | 'nbNiveauMax'
+  | 'nbLotsMin'
+  | 'nbLotsMax'
+>;
 
-/** Score parfait -> vert, un cran en dessous -> orange, le reste -> gris. Générique : ne suppose pas un total fixe. */
-export function scoreTier(score: number, total: number): ScoreTier {
-  if (score >= total) return 'high';
-  if (score === total - 1) return 'medium';
-  return 'low';
+/** Champs du candidat utilisés pour le noter (un Candidate ou un NewCandidate). */
+export type ScorableCandidate = Pick<
+  Candidate,
+  | 'consoEp'
+  | 'emissionGes'
+  | 'surfaceHabitable'
+  | 'dateEtablissementDpe'
+  | 'dateVisiteDiagnostiqueur'
+  | 'dateReceptionDpe'
+  | 'anneeConstructionAdeme'
+  | 'periodeConstruction'
+  | 'bdnbAnneeConstruction'
+  | 'bdnbNbNiveau'
+  | 'bdnbNbLots'
+>;
+
+/** Surface confirmée si l'écart relatif ne dépasse pas ±2 %. */
+export const SURFACE_CONFIRM_TOLERANCE = 0.02;
+/** Année de construction confirmée à ±1 an. */
+export const ANNEE_TOLERANCE = 1;
+
+/** Surface de référence saisie : milieu de la fenêtre [surfaceMin, surfaceMax]. */
+export function surfaceTarget(query: Pick<ScoringQuery, 'surfaceMin' | 'surfaceMax'>): number | null {
+  return query.surfaceMin != null && query.surfaceMax != null ? (query.surfaceMin + query.surfaceMax) / 2 : null;
 }
 
-export const SCORE_TIER_COLORS: Record<ScoreTier, { marker: string; badgeBg: string; badgeText: string }> = {
-  high: { marker: '#22c55e', badgeBg: 'bg-green-100', badgeText: 'text-green-800' },
-  medium: { marker: '#f97316', badgeBg: 'bg-orange-100', badgeText: 'text-orange-800' },
-  low: { marker: '#9ca3af', badgeBg: 'bg-gray-100', badgeText: 'text-gray-600' },
-};
+/** Les trois dates ADEME connues d'un candidat (établissement, visite, réception). */
+export function candidateDates(c: Pick<ScorableCandidate, 'dateEtablissementDpe' | 'dateVisiteDiagnostiqueur' | 'dateReceptionDpe'>): string[] {
+  return [c.dateEtablissementDpe, c.dateVisiteDiagnostiqueur, c.dateReceptionDpe].filter(
+    (d): d is string => d != null && d !== ''
+  );
+}
 
 /**
- * Score "N/M" dynamique (V1.1) : M dépend des critères réellement renseignés
- * sur la query, pas d'un total fixe. Signature (conso EP) et surface ne sont
- * plus comptées ici — ce sont des pré-filtres côté recherche ADEME
- * (lib/ademe.ts::searchDpe), donc structurellement toujours vraies pour tout
- * candidat persisté, elles ne discriminaient rien. Émission GES, en
- * revanche, redevient un critère à part entière : depuis que la recherche
- * tolère ±0.5 (lib/ademe.ts), un candidat peut passer le pré-filtre sans
- * matcher exactement — le critère ici distingue un match exact d'un match
- * "juste dans la fenêtre de tolérance". Un critère non applicable (non
- * renseigné sur la query) est exclu du décompte, pas compté comme satisfait.
+ * Période ADEME (« avant 1948 », « 1948-1974 », « après 2021 ») -> bornes
+ * [min, max] incluses ; `null` si illisible.
  */
-export function scoreCandidate(query: SearchQuery, candidate: Candidate): CandidateScore {
-  const criteria: Criterion[] = [
-    emissionPrecisionCriterion(query, candidate),
-    nbNiveauCriterion(query, candidate),
-    nbLotsCriterion(query, candidate),
-    anneeConstructionCriterion(query, candidate),
-  ];
+export function parsePeriode(periode: string | null): [number, number] | null {
+  if (!periode) return null;
+  const avant = /avant\s+(\d{4})/i.exec(periode);
+  if (avant) return [Number.NEGATIVE_INFINITY, Number(avant[1]) - 1];
+  const apres = /apr[èe]s\s+(\d{4})/i.exec(periode);
+  if (apres) return [Number(apres[1]) + 1, Number.POSITIVE_INFINITY];
+  const plage = /(\d{4})\s*-\s*(\d{4})/.exec(periode);
+  if (plage) return [Number(plage[1]), Number(plage[2])];
+  return null;
+}
 
-  const applicable = criteria.filter((c) => c.applicable);
+function fmt(n: number): string {
+  return String(Math.round(n * 100) / 100).replace('.', ',');
+}
+
+/**
+ * Évalue chaque critère saisi sur la recherche, puis en déduit un niveau :
+ *  - « peu_probable » : au moins un critère saisi est contredit ;
+ *  - « tres_probable » : rien n'est contredit ET au moins un critère
+ *    discriminant (surface ±2 %, date du DPE, étage, année ±1 an) est
+ *    confirmé ;
+ *  - « possible » : rien n'est contredit, mais rien de discriminant n'est
+ *    confirmé (conso et GES sont déjà des pré-filtres de la recherche : ils
+ *    ne départagent pas les candidats).
+ * Conso EP et émission GES apparaissent comme critères (confirmés si égaux à
+ * la valeur saisie, « non vérifiés » si seulement proches — repli ±0,5) mais
+ * ne sont jamais discriminants.
+ */
+export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate): CandidateScore {
+  const criteria: Criterion[] = [];
+  const add = (c: Criterion | null) => {
+    if (c) criteria.push(c);
+  };
+
+  add(consoCriterion(query, candidate));
+  add(gesCriterion(query, candidate));
+  add(etageCriterion(query));
+  add(surfaceCriterion(query, candidate));
+  add(dateCriterion(query, candidate));
+  add(anneeCriterion(query, candidate));
+  add(niveauxCriterion(query, candidate));
+  add(lotsCriterion(query, candidate));
+
+  const confirmed = criteria.filter((c) => c.status === 'confirmed');
+  const contradicted = criteria.filter((c) => c.status === 'contradicted');
+  const unverified = criteria.filter((c) => c.status === 'unverified');
+
+  let level: ConfidenceLevel;
+  if (contradicted.length > 0) level = 'peu_probable';
+  else if (confirmed.some((c) => c.discriminating)) level = 'tres_probable';
+  else level = 'possible';
+
+  const target = surfaceTarget(query);
+  const surfaceGap =
+    target != null && candidate.surfaceHabitable != null
+      ? Math.abs(candidate.surfaceHabitable - target) / target
+      : null;
+
+  return { criteria, confirmed, contradicted, unverified, level, surfaceGap };
+}
+
+/**
+ * Tri par pertinence : moins de critères contredits d'abord, puis plus de
+ * critères confirmés, puis surface la plus proche de celle saisie (les
+ * surfaces inconnues en dernier). Retourne un nombre négatif si `a` passe
+ * avant `b`.
+ */
+export function compareRelevance(a: CandidateScore, b: CandidateScore): number {
+  if (a.contradicted.length !== b.contradicted.length) return a.contradicted.length - b.contradicted.length;
+  if (a.confirmed.length !== b.confirmed.length) return b.confirmed.length - a.confirmed.length;
+  if (a.surfaceGap == null && b.surfaceGap == null) return 0;
+  if (a.surfaceGap == null) return 1;
+  if (b.surfaceGap == null) return -1;
+  return a.surfaceGap - b.surfaceGap;
+}
+
+function consoCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  if (query.consoEpMin == null) return null;
+  const label = `Conso ${fmt(query.consoEpMin)} kWh/m²/an`;
+  if (c.consoEp == null) return { key: 'conso', label, status: 'unverified', discriminating: false };
   return {
-    score: applicable.filter((c) => c.passed).length,
-    total: applicable.length,
-    criteria,
+    key: 'conso',
+    label,
+    status: c.consoEp === query.consoEpMin ? 'confirmed' : 'unverified',
+    discriminating: false,
   };
 }
 
-function emissionPrecisionCriterion(query: SearchQuery, candidate: Candidate): Criterion {
-  if (query.emissionGesMin == null) {
-    return { label: 'Émission GES', passed: true, applicable: false };
-  }
-  const label = `Émission GES = ${query.emissionGesMin} kgCO2/m²/an (exact)`;
-  if (candidate.emissionGes == null) {
-    return { label, passed: true, applicable: true };
-  }
-  return { label, passed: candidate.emissionGes === query.emissionGesMin, applicable: true };
+function gesCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  if (query.emissionGesMin == null) return null;
+  const label = `Émission GES ${fmt(query.emissionGesMin)} kg CO₂/m²/an`;
+  if (c.emissionGes == null) return { key: 'ges', label, status: 'unverified', discriminating: false };
+  return {
+    key: 'ges',
+    label,
+    status: c.emissionGes === query.emissionGesMin ? 'confirmed' : 'unverified',
+    discriminating: false,
+  };
 }
 
-function nbNiveauCriterion(query: SearchQuery, candidate: Candidate): Criterion {
-  if (query.nbNiveauMax == null) {
-    return { label: 'Nb niveaux max', passed: true, applicable: false };
-  }
-  const label = `Nb niveaux ≤ ${query.nbNiveauMax}`;
-  if (candidate.bdnbNbNiveau == null) {
-    return { label, passed: true, applicable: true };
-  }
-  return { label, passed: candidate.bdnbNbNiveau <= query.nbNiveauMax, applicable: true };
+/**
+ * L'étage est un filtre exact côté ADEME (numero_etage_appartement) : tout
+ * candidat renvoyé pour une recherche avec étage a donc la donnée, et elle
+ * correspond. Confirmé dès que l'étage est saisi.
+ */
+function etageCriterion(query: ScoringQuery): Criterion | null {
+  if (query.etageMin == null) return null;
+  return {
+    key: 'etage',
+    label: query.etageMin === 0 ? 'Rez-de-chaussée' : `Étage ${query.etageMin}`,
+    status: 'confirmed',
+    discriminating: true,
+  };
 }
 
-function nbLotsCriterion(query: SearchQuery, candidate: Candidate): Criterion {
-  if (query.nbLotsMin == null && query.nbLotsMax == null) {
-    return { label: 'Nb de lots', passed: true, applicable: false };
-  }
-  const label = `Nb de lots ∈ [${query.nbLotsMin ?? '–'}, ${query.nbLotsMax ?? '–'}]`;
-  if (candidate.bdnbNbLots == null) {
-    return { label, passed: true, applicable: true };
-  }
-  const passed =
-    (query.nbLotsMin == null || candidate.bdnbNbLots >= query.nbLotsMin) &&
-    (query.nbLotsMax == null || candidate.bdnbNbLots <= query.nbLotsMax);
-  return { label, passed, applicable: true };
+function surfaceCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  const target = surfaceTarget(query);
+  if (target == null) return null;
+  const label = `Surface ${fmt(target)} m² (±${SURFACE_CONFIRM_TOLERANCE * 100} %)`;
+  if (c.surfaceHabitable == null) return { key: 'surface', label, status: 'unverified', discriminating: true };
+  const gap = Math.abs(c.surfaceHabitable - target) / target;
+  return {
+    key: 'surface',
+    label: gap <= SURFACE_CONFIRM_TOLERANCE ? label : `${label} — ce logement : ${fmt(c.surfaceHabitable)} m²`,
+    status: gap <= SURFACE_CONFIRM_TOLERANCE ? 'confirmed' : 'contradicted',
+    discriminating: true,
+  };
 }
 
-function anneeConstructionCriterion(query: SearchQuery, candidate: Candidate): Criterion {
-  if (query.anneeConstructionMax == null) {
-    return { label: 'Année de construction max', passed: true, applicable: false };
+/**
+ * La date saisie peut être celle de l'établissement, de la visite du
+ * diagnostiqueur ou de la réception du DPE (l'annonce n'indique pas
+ * laquelle) : confirmée si l'une des trois correspond, contredite si les
+ * dates connues ne correspondent à aucune, non vérifiée si aucune n'est connue.
+ */
+function dateCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  if (!query.dateDpe) return null;
+  const label = `DPE du ${formatDate(query.dateDpe)}`;
+  const dates = candidateDates(c);
+  if (dates.length === 0) return { key: 'date', label, status: 'unverified', discriminating: true };
+  if (dates.includes(query.dateDpe)) return { key: 'date', label, status: 'confirmed', discriminating: true };
+  const own = c.dateEtablissementDpe ?? dates[0];
+  return { key: 'date', label: `${label} — ce DPE : ${formatDate(own)}`, status: 'contradicted', discriminating: true };
+}
+
+/**
+ * Année saisie = année du bâtiment, à ±1 an. Source : BDNB, sinon l'année
+ * déclarée dans le DPE ADEME, sinon seulement la période ADEME (une période
+ * compatible reste « non vérifiée » : trop large pour confirmer ; une
+ * période incompatible contredit).
+ */
+function anneeCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  if (query.anneeConstructionMax == null) return null;
+  const target = query.anneeConstructionMax;
+  const label = `Construit en ${target} (±${ANNEE_TOLERANCE} an)`;
+  const year = c.bdnbAnneeConstruction ?? c.anneeConstructionAdeme;
+  if (year != null) {
+    const ok = Math.abs(year - target) <= ANNEE_TOLERANCE;
+    return {
+      key: 'annee',
+      label: ok ? label : `${label} — ce bâtiment : ${year}`,
+      status: ok ? 'confirmed' : 'contradicted',
+      discriminating: true,
+    };
   }
-  const label = `Année de construction < ${query.anneeConstructionMax}`;
-  if (candidate.bdnbAnneeConstruction == null) {
-    return { label, passed: true, applicable: true };
+  const periode = parsePeriode(c.periodeConstruction);
+  if (periode) {
+    const compatible = target >= periode[0] - ANNEE_TOLERANCE && target <= periode[1] + ANNEE_TOLERANCE;
+    return {
+      key: 'annee',
+      label: compatible ? label : `${label} — période du DPE : ${c.periodeConstruction}`,
+      status: compatible ? 'unverified' : 'contradicted',
+      discriminating: true,
+    };
   }
-  return { label, passed: candidate.bdnbAnneeConstruction < query.anneeConstructionMax, applicable: true };
+  return { key: 'annee', label, status: 'unverified', discriminating: true };
+}
+
+function niveauxCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  if (query.nbNiveauMax == null) return null;
+  const label = `Immeuble de ${query.nbNiveauMax} niveaux max`;
+  if (c.bdnbNbNiveau == null) return { key: 'niveaux', label, status: 'unverified', discriminating: false };
+  return {
+    key: 'niveaux',
+    label,
+    status: c.bdnbNbNiveau <= query.nbNiveauMax ? 'confirmed' : 'contradicted',
+    discriminating: false,
+  };
+}
+
+function lotsCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  if (query.nbLotsMin == null && query.nbLotsMax == null) return null;
+  const label = `Nb de logements ${query.nbLotsMin ?? '–'} à ${query.nbLotsMax ?? '–'}`;
+  if (c.bdnbNbLots == null) return { key: 'lots', label, status: 'unverified', discriminating: false };
+  const ok =
+    (query.nbLotsMin == null || c.bdnbNbLots >= query.nbLotsMin) &&
+    (query.nbLotsMax == null || c.bdnbNbLots <= query.nbLotsMax);
+  return { key: 'lots', label, status: ok ? 'confirmed' : 'contradicted', discriminating: false };
+}
+
+/** YYYY-MM-DD -> JJ/MM/AAAA (la chaîne d'origine si le format est inattendu). */
+export function formatDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }

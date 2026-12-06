@@ -2,7 +2,8 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
-import { scoreCandidate, type ScoredCandidate } from '@/lib/scoring';
+import { scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
+import { groupCandidates, rankGroups, type CandidateGroup } from '@/lib/group';
 import { FiltresDynamiques, type Filters, type FilterBounds } from './FiltresDynamiques';
 import { CarteCandidats } from './CarteCandidats';
 import { ResultCard } from './ui/ResultCard';
@@ -22,15 +23,10 @@ export function ShortlistView({
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
   const [showDiscarded, setShowDiscarded] = useState(false);
 
-  const scored = useMemo<ScoredCandidate[]>(
-    () => candidates.map((c) => ({ ...c, ...scoreCandidate(query, c) })),
-    [candidates, query]
-  );
-
   const bounds = useMemo<FilterBounds>(() => {
-    const niveaux = scored.map((c) => c.bdnbNbNiveau).filter((v): v is number => v != null);
-    const annees = scored.map((c) => c.bdnbAnneeConstruction).filter((v): v is number => v != null);
-    const lots = scored.map((c) => c.bdnbNbLots).filter((v): v is number => v != null);
+    const niveaux = candidates.map((c) => c.bdnbNbNiveau).filter((v): v is number => v != null);
+    const annees = candidates.map((c) => c.bdnbAnneeConstruction).filter((v): v is number => v != null);
+    const lots = candidates.map((c) => c.bdnbNbLots).filter((v): v is number => v != null);
     // Bornes suggérées par le brief (1-6 / 1850-2020 / 1-50), étendues si un
     // candidat réel les dépasse — sinon un candidat pourrait être masqué dès
     // l'état initial du filtre par un plafond de slider trop bas.
@@ -39,10 +35,9 @@ export function ShortlistView({
       annee: { min: 1850, max: Math.max(2020, ...annees) },
       nbLots: { min: 1, max: Math.max(50, ...lots) },
     };
-  }, [scored]);
+  }, [candidates]);
 
-  const surfaceReference =
-    query.surfaceMin != null && query.surfaceMax != null ? (query.surfaceMin + query.surfaceMax) / 2 : null;
+  const surfaceReference = surfaceTarget(query);
 
   const [filters, setFilters] = useState<Filters>(() => ({
     nbNiveauMax: bounds.nbNiveau.max,
@@ -50,7 +45,16 @@ export function ShortlistView({
     nbLotsMin: bounds.nbLots.min,
     nbLotsMax: bounds.nbLots.max,
     surfaceTolerancePct: 30,
+    dateDpe: query.dateDpe ?? '',
   }));
+
+  // La date de l'annonce peut être corrigée dans « Affiner les filtres » :
+  // le niveau de confiance est recalculé sur la date effective.
+  const effectiveQuery = useMemo(() => ({ ...query, dateDpe: filters.dateDpe || null }), [query, filters.dateDpe]);
+  const scored = useMemo<ScoredCandidate[]>(
+    () => candidates.map((c) => ({ ...c, ...scoreCandidate(effectiveQuery, c) })),
+    [candidates, effectiveQuery]
+  );
 
   const filtered = useMemo(
     () =>
@@ -72,47 +76,62 @@ export function ShortlistView({
     [scored, filters, surfaceReference]
   );
 
-  // Classement par probabilité décroissante (score/total) : le rang affiché
-  // (cartes + pins numérotés) suit cet ordre, pas l'ordre de retour Supabase.
-  // Les candidats écartés sont masqués par défaut (pas un résultat à part
-  // entière) mais restent accessibles via "Voir les écartés" — un candidat
-  // écarté par erreur doit pouvoir être retrouvé, pas disparaître pour de bon.
-  const discardedCount = filtered.filter((c) => c.status === 'ecarte').length;
-  const displayed = useMemo(
-    () => (showDiscarded ? filtered : filtered.filter((c) => c.status !== 'ecarte')),
-    [filtered, showDiscarded]
-  );
+  // Regroupement des DPE qui décrivent le même logement (même clé + mêmes
+  // coordonnées), puis tri par pertinence (critères contredits, confirmés,
+  // écart de surface — cf. lib/group.ts, lib/scoring.ts). Les groupes écartés
+  // sont masqués par défaut mais restent accessibles via "Voir les écartés".
+  const groups = useMemo(() => rankGroups(groupCandidates(filtered)), [filtered]);
+  const discardedCount = groups.filter((g) => g.primary.status === 'ecarte').length;
   const ranked = useMemo(
-    () => [...displayed].sort((a, b) => b.score / b.total - a.score / a.total),
-    [displayed]
+    () => (showDiscarded ? groups : groups.filter((g) => g.primary.status !== 'ecarte')),
+    [groups, showDiscarded]
   );
+
+  // Date ou surface saisies mais aucun logement ne correspond : on le dit
+  // avant la liste, qui ne contient alors que des candidats « Peu probable ».
+  const hasConfirmed = (key: 'date' | 'surface') =>
+    groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === key)));
+  const noDateMatch = Boolean(effectiveQuery.dateDpe) && groups.length > 0 && !hasConfirmed('date');
+  const noSurfaceMatch = surfaceReference != null && groups.length > 0 && !hasConfirmed('surface');
+  const allUnlikely = ranked.length > 0 && ranked.every((g) => g.primary.level === 'peu_probable');
 
   const handleLocate = useCallback((id: string) => {
     setSelectedId(id);
     setMobileView('map');
   }, []);
 
-  async function patchStatus(id: string, nextStatus: CandidateStatus) {
+  async function patchStatus(ids: string[], nextStatus: CandidateStatus) {
     const previous = candidates;
-    setCandidates((cs) => cs.map((c) => (c.id === id ? { ...c, status: nextStatus } : c)));
+    setCandidates((cs) => cs.map((c) => (ids.includes(c.id) ? { ...c, status: nextStatus } : c)));
     try {
-      const res = await fetch(`/api/candidates/${id}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      if (!res.ok) throw new Error(await res.text());
+      await Promise.all(
+        ids.map(async (id) => {
+          const res = await fetch(`/api/candidates/${id}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: nextStatus }),
+          });
+          if (!res.ok) throw new Error(await res.text());
+        })
+      );
     } catch {
-      setCandidates(previous); // rollback si le PATCH échoue
+      setCandidates(previous); // rollback si un PATCH échoue
     }
   }
 
-  function handleToggleKept(id: string, currentlyKept: boolean) {
-    patchStatus(id, currentlyKept ? 'a_verifier' : 'confirme');
+  // Un groupe est géré comme un seul logement : le statut s'applique à tous ses diagnostics.
+  function handleToggleKept(group: CandidateGroup) {
+    patchStatus(
+      group.members.map((m) => m.id),
+      group.primary.status === 'confirme' ? 'a_verifier' : 'confirme'
+    );
   }
 
-  function handleToggleDiscarded(id: string, currentlyDiscarded: boolean) {
-    patchStatus(id, currentlyDiscarded ? 'a_verifier' : 'ecarte');
+  function handleToggleDiscarded(group: CandidateGroup) {
+    patchStatus(
+      group.members.map((m) => m.id),
+      group.primary.status === 'ecarte' ? 'a_verifier' : 'ecarte'
+    );
   }
 
   if (candidates.length === 0) {
@@ -153,6 +172,18 @@ export function ShortlistView({
         </button>
       )}
 
+      {(noDateMatch || noSurfaceMatch) && (
+        <div
+          role="status"
+          data-testid="no-match-notice"
+          className="rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink"
+        >
+          {noDateMatch && <p>{COPY.results.noDateMatch}</p>}
+          {noSurfaceMatch && <p>{COPY.results.noSurfaceMatch}</p>}
+          {allUnlikely && <p className="mt-1 font-normal text-ink-secondary">{COPY.results.unlikelyOnly}</p>}
+        </div>
+      )}
+
       {ranked.length === 0 ? (
         <EmptyState
           title="Aucun candidat ne passe ces filtres"
@@ -164,17 +195,17 @@ export function ShortlistView({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_500px]">
           <div className={mobileView === 'map' ? 'hidden lg:block' : undefined}>
             <div className="space-y-4">
-              {ranked.map((c, index) => (
+              {ranked.map((g, index) => (
                 <ResultCard
-                  key={c.id}
-                  candidate={c}
+                  key={g.key}
+                  group={g}
                   rank={index + 1}
-                  isTop={index === 0}
-                  kept={c.status === 'confirme'}
-                  discarded={c.status === 'ecarte'}
-                  onLocate={() => handleLocate(c.id)}
-                  onToggleKept={() => handleToggleKept(c.id, c.status === 'confirme')}
-                  onToggleDiscarded={() => handleToggleDiscarded(c.id, c.status === 'ecarte')}
+                  isTop={index === 0 && g.primary.level !== 'peu_probable'}
+                  kept={g.primary.status === 'confirme'}
+                  discarded={g.primary.status === 'ecarte'}
+                  onLocate={() => handleLocate(g.primary.id)}
+                  onToggleKept={() => handleToggleKept(g)}
+                  onToggleDiscarded={() => handleToggleDiscarded(g)}
                 />
               ))}
             </div>
@@ -188,7 +219,7 @@ export function ShortlistView({
           </div>
 
           <div className={mobileView === 'list' ? 'hidden lg:block' : 'lg:sticky lg:top-6'}>
-            <CarteCandidats candidates={ranked} selectedId={selectedId} onMarkerClick={setSelectedId} />
+            <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} />
             <button
               type="button"
               onClick={() => setMobileView('list')}
@@ -201,7 +232,7 @@ export function ShortlistView({
       )}
 
       <p className="text-center text-xs text-muted-foreground">
-        Résultats classés par probabilité, d&apos;après les diagnostics publics.
+        Résultats classés par pertinence, d&apos;après les diagnostics publics.
       </p>
     </div>
   );

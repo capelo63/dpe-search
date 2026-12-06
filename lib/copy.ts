@@ -25,6 +25,15 @@ export const COPY = {
   results: {
     // Un seul titre dans tous les cas (en anglais : lang="en" côté page).
     title: 'Le bien is in the quartier !',
+    // Annonces dont la date ou la surface saisie ne correspond à aucun
+    // logement : dit avant d'afficher d'éventuels candidats « Peu probable ».
+    noDateMatch: 'Aucun logement ne correspond à cette date.',
+    noSurfaceMatch: 'Aucun logement ne correspond à cette surface (±2 %).',
+    unlikelyOnly: 'Les adresses ci-dessous sont peu probables : un critère saisi ne correspond pas.',
+    diagnostics: (n: number) => `${n} diagnostics`,
+    confirmed: 'Confirmé',
+    contradicted: 'Contredit',
+    unverified: 'Non vérifié',
   },
 
   // Décompte affiché sous le titre des résultats : « probables », jamais

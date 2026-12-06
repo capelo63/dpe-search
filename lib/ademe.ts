@@ -48,6 +48,10 @@ export type AdemeMatch = {
   surfaceHabitable: number | null;
   typeBatiment: string | null;
   dateEtablissementDpe: string | null;
+  dateVisiteDiagnostiqueur: string | null;
+  dateReceptionDpe: string | null;
+  anneeConstruction: number | null;
+  periodeConstruction: string | null;
   numeroEtageAppartement: number | null;
   latitude: number | null;
   longitude: number | null;
@@ -67,6 +71,10 @@ const SELECT_FIELDS = [
   'surface_habitable_immeuble',
   'type_batiment',
   'date_etablissement_dpe',
+  'date_visite_diagnostiqueur',
+  'date_reception_dpe',
+  'annee_construction',
+  'periode_construction',
   'numero_etage_appartement',
   '_geopoint',
 ].join(',');
@@ -85,6 +93,10 @@ export type RawAdemeLine = {
   surface_habitable_immeuble?: number;
   type_batiment?: string;
   date_etablissement_dpe?: string;
+  date_visite_diagnostiqueur?: string;
+  date_reception_dpe?: string;
+  annee_construction?: number;
+  periode_construction?: string;
   numero_etage_appartement?: number;
   _geopoint?: string; // "lat,lon"
 };
@@ -130,6 +142,10 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
     surfaceHabitable,
     typeBatiment: line.type_batiment ?? null,
     dateEtablissementDpe: line.date_etablissement_dpe ?? null,
+    dateVisiteDiagnostiqueur: line.date_visite_diagnostiqueur ?? null,
+    dateReceptionDpe: line.date_reception_dpe ?? null,
+    anneeConstruction: line.annee_construction ?? null,
+    periodeConstruction: line.periode_construction ?? null,
     numeroEtageAppartement: line.numero_etage_appartement ?? null,
     latitude: Number.isFinite(lat) ? lat : null,
     longitude: Number.isFinite(lon) ? lon : null,
