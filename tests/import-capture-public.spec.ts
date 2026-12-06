@@ -53,6 +53,8 @@ test('sans session : capture → récap visible, aucun passage par /login ; conn
 
   // Récap → questions manquantes / détails : toujours sans compte.
   await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=surface/); // surface absente de la capture : question facultative
+  await page.getByRole('button', { name: 'Je ne sais pas, passer' }).click();
   await page.waitForURL(/step=details/);
   expect(paths).not.toContain('/login');
 

@@ -70,23 +70,29 @@ async function progressText(page: import('@playwright/test').Page): Promise<stri
 test('parcours manuel complet : progression correcte à chaque écran', async ({ page }) => {
   await page.goto('/recherche');
   await page.waitForURL(/step=conso/);
-  expect(await progressText(page)).toBe('Question 1 sur 4');
+  expect(await progressText(page)).toBe('Question 1 sur 5');
   await typeDigitByDigit(page, 'input[inputmode="decimal"]', '296');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=ges/);
-  expect(await progressText(page)).toBe('Question 2 sur 4');
+  expect(await progressText(page)).toBe('Question 2 sur 5');
   await typeDigitByDigit(page, 'input[inputmode="decimal"]', '54');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=etage/);
-  expect(await progressText(page)).toBe('Question 3 sur 4');
+  expect(await progressText(page)).toBe('Question 3 sur 5');
   await typeDigitByDigit(page, 'input[inputmode="numeric"]', '2');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=quartier/);
-  expect(await progressText(page)).toBe('Question 4 sur 4');
+  expect(await progressText(page)).toBe('Question 4 sur 5');
   await page.locator('input[name="cp-13001"]').check();
+  await page.locator('button:has-text("Continuer")').click();
+
+  // Surface : question à part entière (facultative) avant « Dernière étape ».
+  await page.waitForURL(/step=surface/);
+  expect(await progressText(page)).toBe('Question 5 sur 5');
+  await typeDigitByDigit(page, 'input[inputmode="decimal"]', '54');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=details/);
@@ -134,14 +140,18 @@ test('annonce collée (conso + étage détectés, pas de GES) : GES reste posée
   // ici). Conso et étage détectés -> il ne reste que GES et quartier à
   // demander -> "sur 2".
   await page.waitForURL(/step=ges/);
-  expect(await progressText(page)).toBe('Question 1 sur 2');
+  expect(await progressText(page)).toBe('Question 1 sur 3');
   await typeDigitByDigit(page, 'input[inputmode="decimal"]', '54');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=quartier/);
-  expect(await progressText(page)).toBe('Question 2 sur 2');
+  expect(await progressText(page)).toBe('Question 2 sur 3');
   await page.locator('input[name="cp-13001"]').check();
   await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=surface/);
+  expect(await progressText(page)).toBe('Question 3 sur 3');
+  await page.locator('button:has-text("Je ne sais pas, passer")').click();
 
   await page.waitForURL(/step=details/);
   expect(await progressText(page)).toBe('Dernière étape');
@@ -158,12 +168,15 @@ test('annonce collée (conso + GES + étage détectés) : ne reste que quartier,
   await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
   await page.locator('button:has-text("Continuer")').click();
 
-  // conso, GES et étage tous détectés -> seule la question "quartier" reste
-  // réellement posée.
+  // conso, GES et étage tous détectés -> restent « quartier » et « surface » (absente de l'annonce).
   await page.waitForURL(/step=quartier/);
-  expect(await progressText(page)).toBe('Question 1 sur 1');
+  expect(await progressText(page)).toBe('Question 1 sur 2');
   await page.locator('input[name="cp-13001"]').check();
   await page.locator('button:has-text("Continuer")').click();
+
+  await page.waitForURL(/step=surface/);
+  expect(await progressText(page)).toBe('Question 2 sur 2');
+  await page.locator('button:has-text("Je ne sais pas, passer")').click();
 
   await page.waitForURL(/step=details/);
   expect(await progressText(page)).toBe('Dernière étape');
@@ -215,6 +228,8 @@ test('garde-fou de volume : conso seule (ni GES ni surface) refusée, avec le ch
   await page.waitForURL(/step=quartier/);
   await page.locator('input[name="tout-marseille"]').check();
   await page.locator('button:has-text("Continuer")').click();
+  await page.waitForURL(/step=surface/);
+  await page.locator('button:has-text("Je ne sais pas, passer")').click();
   await page.waitForURL(/step=details/);
 
   await page.locator('button:has-text("Voir les résultats")').click();

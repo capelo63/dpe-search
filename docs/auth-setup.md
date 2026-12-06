@@ -34,15 +34,38 @@ Authentication → URL Configuration → **Site URL** :
 - Prod actuelle : `https://dpe-search.vercel.app`
 - À reconfigurer en `https://whereislebien.fr` au checkpoint 3.
 
-## 4. Templates d'email
+## 4. Templates d'email (lien + code à 6 chiffres)
 
-Authentication → Email Templates → **Magic Link**. Pas urgent pour ce
-checkpoint (le template par défaut Supabase, en anglais, fonctionne tel
-quel) — personnalisation en français à faire quand le temps le permet.
+Le lien magique (flow PKCE) ne marche que dans le **navigateur où il a été
+demandé** (le cookie du code PKCE y est posé) : clic dans l'application Gmail
+ou lecture de l'e-mail sur téléphone après une demande sur ordinateur →
+`/login?error=callback`. L'e-mail doit donc contenir aussi le **code à 6
+chiffres** (`{{ .Token }}`), à saisir sur la page de connexion
+(`verifyOtp`, aucun cookie nécessaire).
+
+Authentication → Email Templates : coller le texte ci-dessous dans **les deux**
+modèles **Magic Link** (utilisateur existant) **et Confirm signup** (premier
+passage : `signInWithOtp` crée l'utilisateur et envoie ce modèle-là).
+
+Objet : `Ton code de connexion : {{ .Token }}`
+
+```html
+<h2>Connexion à Where is le bien ?</h2>
+<p>Ton code à 6 chiffres :</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px">{{ .Token }}</p>
+<p>Saisis-le sur la page de connexion : ça marche depuis n'importe quel navigateur ou appareil.</p>
+<p>Tu peux aussi <a href="{{ .ConfirmationURL }}">cliquer ici pour te connecter</a>
+(à ouvrir dans le même navigateur que celui où tu as demandé le lien).</p>
+<p>Si tu n'es pas à l'origine de cette demande, ignore cet e-mail.</p>
+```
+
+Réglage : Authentication → Providers → Email → **Email OTP Length** = 6 (valeur
+par défaut), et expiration (Email OTP Expiration) à garder à 3600 s ou moins.
 
 ## 5. Vérifications avant de tester en réel
 
 - [ ] Provider Email activé, mot de passe désactivé
+- [ ] Modèles d'e-mail Magic Link ET Confirm signup : contiennent `{{ .Token }}` (section 4)
 - [ ] Redirect URLs : `localhost:3000/**` + URL Vercel prod
 - [ ] Site URL correcte pour l'environnement testé
 - [ ] Migration `supabase/migrations/20260906_dpe_auth_v1.sql` jouée (ajout

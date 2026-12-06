@@ -287,7 +287,8 @@ test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat q
   // 4 adresses atteignent « Très probable » (surface à ±2 %) : règle d'unicité (> 3), toutes « Possible » + bandeau.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('4 adresses possibles');
   await expect(page.locator('[data-testid="too-many-banner"]')).toHaveText(
-    "4 adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE, l'année ou l'étage pour les départager."
+    // L'étage est renseigné : il n'est plus cité (seuls les critères manquants le sont).
+    "4 adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE ou l'année pour les départager."
   );
   // Chave : étage du DPE (0) différent de 5, sans effet sur le niveau.
   const chave = cards.filter({ hasText: '301 Boulevard Chave' });
@@ -373,6 +374,15 @@ test('plus de 100 adresses : limite appliquée après le classement, message « 
 });
 
 // --- Règle d'unicité : « Très probable » seulement si au plus 3 adresses l'atteignent ---
+test('bandeau : sans surface, elle est citée en premier, puis arrondissement, date, année, étage (manquants seulement)', async ({ page }) => {
+  const { status, body } = await createQuery(page, { consoEp: 150, emissionGes: 30, chercherToutMarseille: true, codesPostaux: [] });
+  expect(status).toBe(201);
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.locator('[data-testid="too-many-banner"]')).toHaveText(
+    "38 adresses correspondent à tes critères. Ajoute la surface, l'arrondissement, la date du DPE, l'année ou l'étage pour les départager."
+  );
+});
+
 const SURFACE_55 = { surfaceApprox: 54.98, surfaceTolerancePct: 15, chercherToutMarseille: true, codesPostaux: [] };
 
 test('38 adresses dont 6 à la bonne surface : plus aucun « Très probable », titre neutre, bandeau, ordre inchangé', async ({ page }) => {
