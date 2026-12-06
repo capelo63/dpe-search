@@ -119,6 +119,15 @@ export function ResultCard({
               DPE {m.ademeNumero ?? '–'}
               {m.dateEtablissementDpe ? ` · établi le ${formatDate(m.dateEtablissementDpe)}` : ''}
               {m.surfaceHabitable != null ? ` · ${String(m.surfaceHabitable).replace('.', ',')} m²` : ''}
+              {m.consoEp != null ? (
+                <span data-testid="dpe-values">
+                  {' · '}
+                  {COPY.results.inDpe(
+                    String(m.consoEp).replace('.', ','),
+                    m.emissionGes != null ? String(m.emissionGes).replace('.', ',') : null
+                  )}
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>

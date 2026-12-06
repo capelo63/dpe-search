@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
 import { scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
-import { groupCandidates, rankGroups, type CandidateGroup } from '@/lib/group';
+import { groupCandidates, groupKey, rankGroups, type CandidateGroup } from '@/lib/group';
 import { FiltresDynamiques, type Filters, type FilterBounds } from './FiltresDynamiques';
 import { CarteCandidats } from './CarteCandidats';
 import { ResultCard } from './ui/ResultCard';
@@ -16,6 +16,7 @@ export function ShortlistView({
   candidates: initialCandidates,
   defaultSubtitle,
   chips,
+  totalAddresses = null,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -23,6 +24,8 @@ export function ShortlistView({
   defaultSubtitle: string;
   /** Pastilles de récap de la recherche, affichées sous le titre. */
   chips: React.ReactNode;
+  /** Adresses trouvées avant la limite des 100 meilleures (`null` : limite non atteinte). */
+  totalAddresses?: number | null;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -180,6 +183,11 @@ export function ShortlistView({
       <p data-testid="results-subtitle" className="mt-1 text-base text-ink-secondary">
         {noneFound ? noMatchSubtitle(groups.length, unmatchedKeys) : defaultSubtitle}
       </p>
+      {totalAddresses != null && (
+        <p data-testid="limit-notice" className="mt-1 text-sm font-bold text-ink-secondary">
+          {COPY.results.bestAddresses(new Set(candidates.map((c) => groupKey(c))).size, totalAddresses)}
+        </p>
+      )}
       {chips}
     <div className="mt-6 space-y-6">
       <FiltresDynamiques

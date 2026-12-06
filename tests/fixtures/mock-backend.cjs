@@ -87,6 +87,30 @@ const ADEME_SELOGER = [
   ademe({ numero_dpe: '2613E1000002B', identifiant_ban: '13204_9100_00019', adresse_ban: '19 Rue des tyrans 13007 Marseille', code_postal_ban: '13007', conso_5_usages_par_m2_ep: 172, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 51.9, numero_etage_appartement: 0, _geopoint: '43.2870,5.3660' }),
   ademe({ numero_dpe: '2613E1000003C', identifiant_ban: '13204_700_00007', adresse_ban: '7 Rue bonnefoy 13006 Marseille', code_postal_ban: '13006', conso_5_usages_par_m2_ep: 172, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 49.5, numero_etage_appartement: undefined, _geopoint: '43.2900,5.3800' }),
 ];
+// Tolérance ±0,5 : conso stockée en décimales. 171,6 (arrondi 172) et 171,5 (limite) doivent apparaître,
+// 172,6 (arrondi 173) jamais (le faux ADEME filtre comme le vrai).
+ADEME_SELOGER.push(
+  ademe({ numero_dpe: '2613E1000004D', identifiant_ban: '13204_5200_00012', adresse_ban: '12 Rue arrondie 13005 Marseille', code_postal_ban: '13005', conso_5_usages_par_m2_ep: 171.6, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 50.3, numero_etage_appartement: 5, _geopoint: '43.2920,5.3900' }),
+  ademe({ numero_dpe: '2613E1000005E', identifiant_ban: '13204_5300_00003', adresse_ban: '3 Rue limite 13005 Marseille', code_postal_ban: '13005', conso_5_usages_par_m2_ep: 171.5, emission_ges_5_usages_par_m2: 25.5, surface_habitable_logement: 49.9, numero_etage_appartement: 2, _geopoint: '43.2930,5.3910' }),
+  ademe({ numero_dpe: '2613E1000006F', identifiant_ban: '13204_5400_00009', adresse_ban: '9 Rue trop loin 13005 Marseille', code_postal_ban: '13005', conso_5_usages_par_m2_ep: 172.6, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 50, numero_etage_appartement: 2, _geopoint: '43.2940,5.3920' })
+);
+// Cas Figaro 177/29 (tout Marseille) : une ligne exacte, une arrondie (176,6).
+const ADEME_FIGARO = [
+  ademe({ numero_dpe: '2613E2000001A', identifiant_ban: '13204_6100_00021', adresse_ban: '21 Avenue du prado 13006 Marseille', code_postal_ban: '13006', conso_5_usages_par_m2_ep: 177, emission_ges_5_usages_par_m2: 29, surface_habitable_logement: 64, numero_etage_appartement: 3, _geopoint: '43.2800,5.3900' }),
+  ademe({ numero_dpe: '2613E2000002B', identifiant_ban: '13204_6200_00008', adresse_ban: '8 Rue paradis 13001 Marseille', code_postal_ban: '13001', conso_5_usages_par_m2_ep: 176.6, emission_ges_5_usages_par_m2: 29, surface_habitable_logement: 64.4, numero_etage_appartement: 3, _geopoint: '43.2950,5.3780' }),
+];
+// Plus de 100 adresses : 130 logements distincts ; les 3 meilleurs (surface à ±2 % de 60 m²) arrivent EN DERNIER
+// dans l'ordre ADEME, pour prouver que la limite s'applique après le classement.
+const ADEME_BEAUCOUP = Array.from({ length: 130 }, (_, i) => {
+  const best = i >= 127;
+  return ademe({
+    numero_dpe: `2613E3${String(i).padStart(6, '0')}Z`, identifiant_ban: `13204_8${String(i).padStart(3, '0')}_00001`,
+    adresse_ban: `${i + 1} Rue de la masse ${i + 1} 13003 Marseille`, code_postal_ban: '13003',
+    conso_5_usages_par_m2_ep: 199, emission_ges_5_usages_par_m2: 20,
+    surface_habitable_logement: best ? 60 + (i - 127) * 0.2 : 52 + (i % 13) * 0.5, // 52 à 58 m² : hors ±2 % de 60 (58,8-61,2)
+    _geopoint: `43.${30000 + i * 7},5.${40000 + i * 11}`,
+  });
+});
 const ADEME_BOISSON = [
   ademe({ numero_dpe: '2613E1799295J', identifiant_ban: '13204_1262_00025', adresse_ban: '25 Boulevard boisson 13004 Marseille', conso_5_usages_par_m2_ep: 206, emission_ges_5_usages_par_m2: 8, surface_habitable_logement: 85.9, date_etablissement_dpe: '2026-07-02', date_visite_diagnostiqueur: '2026-07-01', date_reception_dpe: '2026-07-02', periode_construction: 'avant 1948', _geopoint: '43.30,5.40' }),
 ];
@@ -111,11 +135,23 @@ http
     const p = u.pathname;
     if (p === '/health') return send(res, 200, { ok: true });
     if (p === '/auth/v1/user') {
-      return send(res, 200, { id: 'u1', aud: 'authenticated', role: 'authenticated', email: 'test@example.com', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' });
+      // L'identifiant vient du jeton (un utilisateur par test) : la limite de débit par utilisateur du serveur ne s'accumule pas entre tests.
+      let sub = 'u1';
+      try { sub = JSON.parse(Buffer.from((req.headers.authorization || '').split('.')[1] || '', 'base64url').toString()).sub || 'u1'; } catch {}
+      return send(res, 200, { id: sub, aud: 'authenticated', role: 'authenticated', email: 'test@example.com', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' });
     }
     if (p === '/ademe') {
       const qs = u.searchParams.get('qs') || '';
-      let rows = qs.includes('conso_5_usages_par_m2_ep:206') ? ADEME_BOISSON : qs.includes('conso_5_usages_par_m2_ep:172') ? ADEME_SELOGER : ADEME_BIENICI;
+      // Fidèle à l'ADEME : filtre sur conso / GES en plage [a TO b] (ou égalité) quand la requête en porte une.
+      const inRange = (field, v) => {
+        const r = new RegExp(field + ':\\[(-?[\\d.]+) TO (-?[\\d.]+)\\]').exec(qs);
+        if (r) return v != null && v >= Number(r[1]) && v <= Number(r[2]);
+        const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
+        return e ? v === Number(e[1]) : true;
+      };
+      let rows = [...ADEME_BOISSON, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI].filter(
+        (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
+      );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.
       // L'application ne doit JAMAIS l'envoyer (l'étage n'élimine pas) : si elle le fait, les résultats se vident.
       const m = /numero_etage_appartement:(\d+)/.exec(qs);

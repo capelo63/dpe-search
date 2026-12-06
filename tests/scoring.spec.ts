@@ -4,7 +4,7 @@ import { noMatchSubtitle } from '../lib/copy';
 import { streetOnly } from '../lib/format-address';
 import { test, expect } from '@playwright/test';
 import { scoreCandidate, compareRelevance, parsePeriode, type ScoringQuery, type ScorableCandidate } from '../lib/scoring';
-import { groupCandidates, rankGroups } from '../lib/group';
+import { groupCandidates, rankGroups, keepBestAddresses } from '../lib/group';
 import type { ScoredCandidate } from '../lib/scoring';
 
 // Niveaux de confiance (fiabilité du moteur). Tests purs : aucune
@@ -302,4 +302,37 @@ test('streetOnly : retire code postal et ville', () => {
   expect(streetOnly('25 BOULEVARD BOISSON 13004 MARSEILLE')).toBe('25 BOULEVARD BOISSON');
   expect(streetOnly('Impasse fissiaux 13004 Marseille 4e Arrondissement')).toBe('Impasse fissiaux');
   expect(streetOnly('Rue sans code postal')).toBe('Rue sans code postal');
+});
+
+test('conso / GES : confirmés dans ±0,5 de la valeur saisie (171,5 inclus), sans effet sur le niveau ni le classement', () => {
+  const q = { ...BASE_QUERY, consoEpMin: 172, emissionGesMin: 26 };
+  const exact = scoreCandidate(q, candidate({ consoEp: 172, emissionGes: 26 }));
+  const arrondi = scoreCandidate(q, candidate({ consoEp: 171.6, emissionGes: 26 }));
+  const limite = scoreCandidate(q, candidate({ consoEp: 171.5, emissionGes: 25.5 }));
+  const hors = scoreCandidate(q, candidate({ consoEp: 171.4, emissionGes: 26 }));
+  for (const s of [exact, arrondi, limite]) {
+    expect(s.confirmed.map((c) => c.key)).toEqual(['conso', 'ges']);
+    expect(s.level).toBe(exact.level);
+    expect(compareRelevance(s, exact)).toBe(0);
+  }
+  expect(hors.unverified.map((c) => c.key)).toEqual(['conso']);
+});
+
+test('limite des 100 meilleures adresses : après classement, diagnostics d\'une même adresse gardés ensemble', () => {
+  const q = { ...BASE_QUERY, surfaceMin: 51, surfaceMax: 69 }; // cible 60
+  const mk = (i: number, surface: number, key = `k${i}`) => ({
+    candidate: { identifiantBan: key, adresse: `a${i}`, latitude: 43 + i / 1e4, longitude: 5 },
+    score: scoreCandidate(q, candidate({ surfaceHabitable: surface })),
+  });
+  const items = [
+    ...Array.from({ length: 6 }, (_, i) => mk(i, 55)), // « possible » : surface hors ±2 %
+    mk(6, 60), // « très probable », en dernier chez l'ADEME
+    { ...mk(7, 60.2), candidate: { identifiantBan: 'k6', adresse: 'a6', latitude: 43 + 6 / 1e4, longitude: 5 } }, // 2e diagnostic de la même adresse
+  ];
+  const { keptIndexes, totalAddresses } = keepBestAddresses(items, 3);
+  expect(totalAddresses).toBe(7);
+  expect(keptIndexes).toContain(6);
+  expect(keptIndexes).toContain(7); // même adresse : les deux diagnostics restent
+  expect(keptIndexes).toHaveLength(4); // 3 adresses (la meilleure + 2), 4 lignes
+  expect(keepBestAddresses(items, 100).keptIndexes).toHaveLength(8);
 });

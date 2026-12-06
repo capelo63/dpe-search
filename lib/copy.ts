@@ -37,6 +37,9 @@ export const COPY = {
     bdnbUnavailable:
       "Certaines informations sur les bâtiments n'ont pas pu être récupérées. Les critères concernés sont affichés « non vérifiés ».",
     diagnostics: (n: number) => `${n} diagnostics`,
+    // Plus d'adresses trouvées que la limite : seules les meilleures sont gardées.
+    bestAddresses: (shown: number, total: number) => `${shown} meilleures adresses sur ${total}`,
+    inDpe: (conso: string, ges: string | null) => `${conso} kWh/m²/an${ges ? ` · ${ges} kg CO₂/m²/an` : ''} dans le DPE`,
     confirmed: 'Confirmé',
     contradicted: 'Contredit',
     unverified: 'Non vérifié',

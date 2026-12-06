@@ -150,8 +150,8 @@ public non technique.
 
 ## Historique (consignes antérieures, toujours valides)
 
-- **Signature DPE** : matching exact sans tolérance par défaut (repli ±0.5
-  seulement si l'exact ne renvoie rien, cf. `lib/ademe.ts`).
+- **Signature DPE** : UNE requête ADEME avec tolérance constante ±0,5 sur la conso et sur le GES (+ marge de 0,001 pour les valeurs pile à la limite), sans repli conditionnel (cf. `lib/ademe.ts`). Raison : l'ADEME stocke la conso en décimales (~47 % des DPE) ; l'égalité exacte écartait les bons biens (SeLoger 172/26 : 3 lignes exactes, 35 en ±0,5). Dans la tolérance, conso et GES sont « confirmés » (sans effet sur le niveau ni le classement) ; la valeur exacte du DPE est affichée dans le détail de la carte.
+- **Volume** : l'enrichissement BDNB reste plafonné à 25 clés distinctes par recherche ; après niveaux et classement, seules les 100 meilleures adresses sont enregistrées et affichées (`keepBestAddresses`, `lib/group.ts`). « 100 meilleures adresses sur N » n'est affiché que juste après la recherche (N passé en `?total=`, pas stocké : pas de colonne).
 - `nb_log_rnc` (registre copropriétés) prime sur `nb_log` (estimation
   géométrique BDNB) pour tout ce qui touche au nombre de lots — encodé dans
   `lib/bdnb.ts::BdnbEnrichment.nbLots`.
