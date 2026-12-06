@@ -176,3 +176,7 @@ public non technique.
 - Pastilles du haut : conso, GES, étage (« Rez-de-chaussée » pour 0), surface, année, date du DPE, code postal.
 - Bloc bâtiment : seules les valeurs présentes, alignées à gauche. Titre de carte : rue seule (`streetOnly`).
 - Année de construction : nouvelle colonne `dpe_search_query.annee_construction` (migration `20261207_dpe_annee_construction.sql`, à jouer avant le déploiement). L'ancienne `annee_construction_max` (« construit avant X ») n'est plus lue ni écrite : les anciennes recherches s'affichent sans année, sans effet sur le scoring ni sur « Modifier la recherche ».
+
+## « Modifier la recherche » (?queryId=…)
+
+Ouvre `?step=edition` : un seul écran avec tous les critères préremplis (conso, GES, étage — 0 = rez-de-chaussée —, arrondissements, surface, tolérance, niveaux, logements, année, date du DPE, annonce, notes) et « Relancer la recherche ». Valider crée une NOUVELLE recherche (POST /api/queries) ; l'ancienne reste dans l'historique avec ses statuts Gardée / Écartée. Retour = `router.back()` (résultats d'origine). Test : `tests/resultats.spec.ts`.

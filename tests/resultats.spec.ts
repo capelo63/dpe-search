@@ -194,3 +194,63 @@ test('ancienne recherche (annee_construction_max = 1955) : champ année non pré
   await expect(champ).toBeVisible();
   await expect(champ).toHaveValue('');
 });
+
+test('« Modifier la recherche » : écran d\'édition complet et prérempli, retour, relance avec une autre surface', async ({ page }) => {
+  const { body } = await createQuery(page, {
+    consoEp: 148,
+    emissionGes: 32,
+    etage: 0,
+    codesPostaux: ['13004'],
+    surfaceApprox: 54.98,
+    surfaceTolerancePct: 15,
+    dateDpe: '2026-05-19',
+    anneeConstruction: 1950,
+  });
+  const resultsUrl = `/shortlist/${body.queryId}`;
+  await page.goto(resultsUrl);
+  await expect(page.locator('main span.rounded-full').filter({ hasText: /^55 m²$/ })).toHaveCount(1);
+
+  // Le lien ouvre l'écran d'édition (pas une question isolée), sans barre de progression « Question 1 sur 1 ».
+  await page.getByRole('link', { name: 'Modifier la recherche' }).click();
+  await page.waitForURL(/step=edition/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Modifier la recherche');
+  await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
+
+  // Tous les critères visibles, préremplis, modifiables.
+  const edit = page.locator('[data-testid="edit-search"]');
+  await expect(edit.getByLabel('Consommation (kWh/m²/an)')).toHaveValue('148');
+  await expect(edit.getByLabel('Émissions GES (kg CO₂/m²/an)')).toHaveValue('32');
+  await expect(edit.getByLabel('Étage (0 = rez-de-chaussée)')).toHaveValue('0');
+  await expect(edit.locator('input[name="cp-13004"]')).toBeChecked();
+  await expect(edit.locator('input[name="cp-13001"]')).not.toBeChecked();
+  await expect(edit.getByLabel('Surface habitable (m²)')).toHaveValue('55');
+  await expect(edit.getByLabel('Tolérance (%)')).toHaveValue('15');
+  await expect(edit.getByLabel('Année de construction (±1 an)')).toHaveValue('1950');
+  await expect(edit.getByLabel('Date du DPE (facultatif)')).toHaveValue('2026-05-19');
+  for (const label of ['Consommation (kWh/m²/an)', 'Étage (0 = rez-de-chaussée)', 'Surface habitable (m²)', 'Année de construction (±1 an)']) {
+    await expect(edit.getByLabel(label)).toBeEditable();
+  }
+
+  // Retour : revient aux résultats d'origine.
+  await page.getByRole('button', { name: 'Retour' }).click();
+  await page.waitForURL(`**${resultsUrl}`);
+  await page.getByRole('link', { name: 'Modifier la recherche' }).click();
+  await page.waitForURL(/step=edition/);
+
+  // Changer la surface (63 m²) et relancer : nouvelle recherche, résultats mis à jour.
+  await edit.getByLabel('Surface habitable (m²)').fill('63');
+  await page.getByRole('button', { name: 'Relancer la recherche' }).click();
+  await page.waitForURL(/\/shortlist\//);
+  expect(page.url()).not.toContain(body.queryId); // une nouvelle recherche ; l'ancienne reste dans l'historique
+  await expect(page.locator('main span.rounded-full').filter({ hasText: /^63 m²$/ })).toHaveCount(1);
+  await expect(page.locator('main span.rounded-full').filter({ hasText: /^55 m²$/ })).toHaveCount(0);
+  // Fenêtre 63 ±15 % : Roux Prolongé (52,3 m²) sort, Impasse Fissiaux (63,1 m²) a maintenant la bonne surface.
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(2);
+  await expect(page.locator('[data-testid="results-subtitle"]')).toHaveText('2 adresses ont le même DPE, mais aucune ne correspond à la date.');
+  await expect(cards.filter({ hasText: 'Impasse Fissiaux' })).toContainText('Surface 63 m² (±2 %)');
+
+  // L'ancienne recherche est toujours consultable.
+  await page.goto(resultsUrl);
+  await expect(page.locator('main span.rounded-full').filter({ hasText: /^55 m²$/ })).toHaveCount(1);
+});

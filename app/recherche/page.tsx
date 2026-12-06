@@ -17,7 +17,7 @@ import { Logo } from '@/components/ui/Logo';
 // code postal + "tout Marseille" (une seule question, deux façons d'y
 // répondre). "details" est toujours la dernière étape, jamais sautée (c'est
 // aussi l'écran de lancement de la recherche).
-type StepId = 'recap' | 'conso' | 'ges' | 'etage' | 'quartier' | 'details';
+type StepId = 'recap' | 'edition' | 'conso' | 'ges' | 'etage' | 'quartier' | 'details';
 const QUESTION_STEPS: StepId[] = ['conso', 'ges', 'etage', 'quartier'];
 
 type Answers = {
@@ -204,7 +204,11 @@ function RechercheWizard() {
   // première question pas encore répondue. Le bouton retour du navigateur
   // change juste `step` dans l'URL -> ce composant reste monté, son état
   // (answers) ne bouge pas : la question précédente réapparaît pré-remplie.
-  const step: StepId = stepParam ?? (hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
+  // « Modifier la recherche » (?queryId=) : écran d'édition avec tous les
+  // critères préremplis, jamais la première question non répondue.
+  const editing = Boolean(queryIdParam);
+  const initialStepFor = (): StepId => (editing ? 'edition' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
+  const step: StepId = stepParam ?? initialStepFor();
 
   // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
   // `?step=` est absent, `step` ci-dessus est recalculé à chaque rendu à
@@ -217,8 +221,9 @@ function RechercheWizard() {
   useEffect(() => {
     if (stepParam || !initialized || initialStepPinned.current) return;
     initialStepPinned.current = true;
-    const initialStep = hasDraft ? 'recap' : firstUnansweredFrom(0, answers);
+    const initialStep = initialStepFor();
     router.replace(`/recherche?step=${initialStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepParam, initialized, hasDraft, answers, queryIdParam, router]);
 
   // Questions "réellement posées" (pour la barre de progression, pas pour la
@@ -308,7 +313,7 @@ function RechercheWizard() {
       const erroredQuestion = Object.keys(errors)
         .map((key) => ERROR_KEY_TO_STEP[key])
         .find((s): s is StepId => s != null);
-      if (erroredQuestion) goTo(erroredQuestion);
+      if (erroredQuestion && !editing) goTo(erroredQuestion);
       return;
     }
 
@@ -358,7 +363,7 @@ function RechercheWizard() {
         <div className="w-11 shrink-0" aria-hidden="true" />
       </div>
 
-      {step !== 'recap' && step !== 'details' && (
+      {step !== 'recap' && step !== 'edition' && step !== 'details' && (
         <div className="mt-6">
           <ProgressBar step={stepIndex + 1} total={totalQuestions} />
         </div>
@@ -555,6 +560,18 @@ function RechercheWizard() {
           </QuestionLayout>
         )}
 
+        {step === 'edition' && (
+          <EditStep
+            answers={answers}
+            set={set}
+            setAnswers={setAnswers}
+            fieldErrors={fieldErrors}
+            submitError={submitError}
+            loading={loading}
+            onSubmit={handleFinalSubmit}
+          />
+        )}
+
         {step === 'details' && (
           <DetailsStep
             answers={answers}
@@ -638,7 +655,7 @@ function DetailsStep({
   onSubmit,
 }: {
   answers: Answers;
-  set: <K extends keyof Answers>(key: K, value: Answers[K]) => void;
+  set: SetAnswer;
   computedLabels: ReturnType<typeof computeDpeLabels> | null;
   fieldErrors: Record<string, string>;
   submitError: string | null;
@@ -672,122 +689,7 @@ function DetailsStep({
       <details className="mt-6 rounded-card border border-border bg-card p-5" open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-bold text-ink">Ajouter des détails sur l&apos;annonce</summary>
 
-        <div className="mt-5 space-y-5">
-          <div className="grid grid-cols-2 gap-4">
-            <DetailField label="Surface habitable (m²)" error={fieldErrors.surfaceApprox}>
-              <input
-                className="input"
-                type="text"
-                inputMode="decimal"
-                placeholder="ex. 86"
-                value={answers.surfaceApprox}
-                onChange={(e) => set('surfaceApprox', e.target.value)}
-              />
-            </DetailField>
-            <DetailField label="Tolérance (%)" error={fieldErrors.surfaceTolerancePct}>
-              <input
-                className="input"
-                type="text"
-                inputMode="decimal"
-                value={answers.surfaceTolerancePct}
-                onChange={(e) => set('surfaceTolerancePct', e.target.value)}
-              />
-            </DetailField>
-          </div>
-
-          <DetailField label="Nb niveaux max de l'immeuble" error={fieldErrors.nbNiveauMax}>
-            <input
-              className="input"
-              type="text"
-              inputMode="numeric"
-              placeholder="ex. 3"
-              value={answers.nbNiveauMax}
-              onChange={(e) => set('nbNiveauMax', e.target.value)}
-            />
-          </DetailField>
-
-          <div className="grid grid-cols-2 gap-4">
-            <DetailField label="Nb de logements min" error={fieldErrors.nbLotsMin}>
-              <input
-                className="input"
-                type="text"
-                inputMode="numeric"
-                placeholder="ex. 10"
-                value={answers.nbLotsMin}
-                onChange={(e) => set('nbLotsMin', e.target.value)}
-              />
-            </DetailField>
-            <DetailField label="Nb de logements max" error={fieldErrors.nbLotsMax}>
-              <input
-                className="input"
-                type="text"
-                inputMode="numeric"
-                placeholder="ex. 15"
-                value={answers.nbLotsMax}
-                onChange={(e) => set('nbLotsMax', e.target.value)}
-              />
-            </DetailField>
-          </div>
-
-          <DetailField label="Année de construction (±1 an)" error={fieldErrors.anneeConstruction}>
-            <input
-              className="input"
-              type="text"
-              inputMode="numeric"
-              placeholder="ex. 1930"
-              value={answers.anneeConstruction}
-              onChange={(e) => set('anneeConstruction', e.target.value)}
-            />
-          </DetailField>
-
-          <DetailField label="Date du DPE (facultatif)" error={fieldErrors.dateDpe}>
-            <input
-              className="input"
-              type="date"
-              value={answers.dateDpe}
-              onChange={(e) => set('dateDpe', e.target.value)}
-            />
-          </DetailField>
-
-          <DetailField label="Lien de l'annonce" error={fieldErrors.listingUrl}>
-            <input
-              className="input"
-              type="text"
-              placeholder="https://..."
-              value={answers.listingUrl}
-              onChange={(e) => set('listingUrl', e.target.value)}
-            />
-          </DetailField>
-
-          <div className="grid grid-cols-2 gap-4">
-            <DetailField label="Agence" error={fieldErrors.listingAgence}>
-              <input
-                className="input"
-                type="text"
-                value={answers.listingAgence}
-                onChange={(e) => set('listingAgence', e.target.value)}
-              />
-            </DetailField>
-            <DetailField label="Prix affiché (€)" error={fieldErrors.listingPrix}>
-              <input
-                className="input"
-                type="text"
-                inputMode="numeric"
-                value={answers.listingPrix}
-                onChange={(e) => set('listingPrix', e.target.value)}
-              />
-            </DetailField>
-          </div>
-
-          <DetailField label="Notes" error={fieldErrors.notes}>
-            <textarea
-              className="input"
-              rows={3}
-              value={answers.notes}
-              onChange={(e) => set('notes', e.target.value)}
-            />
-          </DetailField>
-        </div>
+        <DetailsFields answers={answers} set={set} fieldErrors={fieldErrors} />
       </details>
 
       {submitError && <p className="mt-6 text-sm text-destructive">{submitError}</p>}
@@ -795,6 +697,258 @@ function DetailsStep({
       <div className="mt-8">
         <Button type="submit" className="w-full" disabled={loading}>
           {loading ? 'Recherche en cours…' : 'Voir les résultats'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+type SetAnswer = <K extends keyof Answers>(key: K, value: Answers[K]) => void;
+
+function DetailsFields({
+  answers,
+  set,
+  fieldErrors,
+}: {
+  answers: Answers;
+  set: SetAnswer;
+  fieldErrors: Record<string, string>;
+}) {
+  return (
+    <div className="mt-5 space-y-5">
+      <div className="grid grid-cols-2 gap-4">
+        <DetailField label="Surface habitable (m²)" error={fieldErrors.surfaceApprox}>
+          <input
+            className="input"
+            type="text"
+            inputMode="decimal"
+            placeholder="ex. 86"
+            value={answers.surfaceApprox}
+            onChange={(e) => set('surfaceApprox', e.target.value)}
+          />
+        </DetailField>
+        <DetailField label="Tolérance (%)" error={fieldErrors.surfaceTolerancePct}>
+          <input
+            className="input"
+            type="text"
+            inputMode="decimal"
+            value={answers.surfaceTolerancePct}
+            onChange={(e) => set('surfaceTolerancePct', e.target.value)}
+          />
+        </DetailField>
+      </div>
+
+      <DetailField label="Nb niveaux max de l'immeuble" error={fieldErrors.nbNiveauMax}>
+        <input
+          className="input"
+          type="text"
+          inputMode="numeric"
+          placeholder="ex. 3"
+          value={answers.nbNiveauMax}
+          onChange={(e) => set('nbNiveauMax', e.target.value)}
+        />
+      </DetailField>
+
+      <div className="grid grid-cols-2 gap-4">
+        <DetailField label="Nb de logements min" error={fieldErrors.nbLotsMin}>
+          <input
+            className="input"
+            type="text"
+            inputMode="numeric"
+            placeholder="ex. 10"
+            value={answers.nbLotsMin}
+            onChange={(e) => set('nbLotsMin', e.target.value)}
+          />
+        </DetailField>
+        <DetailField label="Nb de logements max" error={fieldErrors.nbLotsMax}>
+          <input
+            className="input"
+            type="text"
+            inputMode="numeric"
+            placeholder="ex. 15"
+            value={answers.nbLotsMax}
+            onChange={(e) => set('nbLotsMax', e.target.value)}
+          />
+        </DetailField>
+      </div>
+
+      <DetailField label="Année de construction (±1 an)" error={fieldErrors.anneeConstruction}>
+        <input
+          className="input"
+          type="text"
+          inputMode="numeric"
+          placeholder="ex. 1930"
+          value={answers.anneeConstruction}
+          onChange={(e) => set('anneeConstruction', e.target.value)}
+        />
+      </DetailField>
+
+      <DetailField label="Date du DPE (facultatif)" error={fieldErrors.dateDpe}>
+        <input
+          className="input"
+          type="date"
+          value={answers.dateDpe}
+          onChange={(e) => set('dateDpe', e.target.value)}
+        />
+      </DetailField>
+
+      <DetailField label="Lien de l'annonce" error={fieldErrors.listingUrl}>
+        <input
+          className="input"
+          type="text"
+          placeholder="https://..."
+          value={answers.listingUrl}
+          onChange={(e) => set('listingUrl', e.target.value)}
+        />
+      </DetailField>
+
+      <div className="grid grid-cols-2 gap-4">
+        <DetailField label="Agence" error={fieldErrors.listingAgence}>
+          <input
+            className="input"
+            type="text"
+            value={answers.listingAgence}
+            onChange={(e) => set('listingAgence', e.target.value)}
+          />
+        </DetailField>
+        <DetailField label="Prix affiché (€)" error={fieldErrors.listingPrix}>
+          <input
+            className="input"
+            type="text"
+            inputMode="numeric"
+            value={answers.listingPrix}
+            onChange={(e) => set('listingPrix', e.target.value)}
+          />
+        </DetailField>
+      </div>
+
+      <DetailField label="Notes" error={fieldErrors.notes}>
+        <textarea
+          className="input"
+          rows={3}
+          value={answers.notes}
+          onChange={(e) => set('notes', e.target.value)}
+        />
+      </DetailField>
+    </div>
+  );
+}
+
+/**
+ * Édition d'une recherche existante (« Modifier la recherche ») : tous les
+ * critères sur un seul écran, préremplis et modifiables. Valider crée une
+ * nouvelle recherche (POST /api/queries) ; l'ancienne reste dans l'historique.
+ */
+function EditStep({
+  answers,
+  set,
+  setAnswers,
+  fieldErrors,
+  submitError,
+  loading,
+  onSubmit,
+}: {
+  answers: Answers;
+  set: SetAnswer;
+  setAnswers: React.Dispatch<React.SetStateAction<Answers>>;
+  fieldErrors: Record<string, string>;
+  submitError: string | null;
+  loading: boolean;
+  onSubmit: (e: FormEvent) => void;
+}) {
+  return (
+    <form onSubmit={onSubmit} data-testid="edit-search">
+      <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
+        Modifier la <Highlight>recherche</Highlight>
+      </h1>
+      <p className="mt-3 text-sm text-muted-foreground">
+        Change ce que tu veux : la recherche est relancée avec ces critères, l&apos;ancienne reste dans ton historique.
+      </p>
+
+      <div className="mt-6 space-y-5">
+        <div className="grid grid-cols-2 gap-4">
+          <DetailField label="Consommation (kWh/m²/an)" error={fieldErrors.consoEp}>
+            <input
+              className="input"
+              type="text"
+              inputMode="decimal"
+              value={answers.conso}
+              onChange={(e) => set('conso', e.target.value)}
+            />
+          </DetailField>
+          <DetailField label="Émissions GES (kg CO₂/m²/an)" error={fieldErrors.emissionGes}>
+            <input
+              className="input"
+              type="text"
+              inputMode="decimal"
+              value={answers.ges}
+              onChange={(e) => set('ges', e.target.value)}
+            />
+          </DetailField>
+        </div>
+
+        <DetailField label="Étage (0 = rez-de-chaussée)" error={fieldErrors.etage}>
+          <input
+            className="input"
+            type="text"
+            inputMode="numeric"
+            placeholder="ex. 3"
+            value={answers.etage}
+            onChange={(e) => set('etage', e.target.value)}
+          />
+        </DetailField>
+
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium text-ink-secondary">Arrondissements</legend>
+          <div className="space-y-3">
+            <ChoiceCard
+              type="checkbox"
+              name="tout-marseille"
+              label="Tout Marseille (16 arrondissements)"
+              checked={answers.chercherToutMarseille}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setAnswers((prev) => ({
+                  ...prev,
+                  chercherToutMarseille: checked,
+                  codesPostaux: checked ? [] : prev.codesPostaux,
+                }));
+              }}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              {MARSEILLE_CODES_POSTAUX.map((cp) => (
+                <ChoiceCard
+                  key={cp}
+                  type="checkbox"
+                  name={`cp-${cp}`}
+                  label={arrondissementOrdinal(cp)}
+                  description={cp}
+                  disabled={answers.chercherToutMarseille}
+                  checked={answers.codesPostaux.includes(cp)}
+                  onChange={(e) =>
+                    setAnswers((prev) => ({
+                      ...prev,
+                      codesPostaux: e.target.checked
+                        ? [...prev.codesPostaux, cp]
+                        : prev.codesPostaux.filter((existing) => existing !== cp),
+                      chercherToutMarseille: false,
+                    }))
+                  }
+                />
+              ))}
+            </div>
+          </div>
+          {fieldErrors.codesPostaux && <p className="mt-2 text-sm text-destructive">{fieldErrors.codesPostaux}</p>}
+        </fieldset>
+
+        <DetailsFields answers={answers} set={set} fieldErrors={fieldErrors} />
+      </div>
+
+      {submitError && <p className="mt-6 text-sm text-destructive">{submitError}</p>}
+
+      <div className="mt-8">
+        <Button type="submit" className="w-full" disabled={loading}>
+          {loading ? 'Recherche en cours…' : 'Relancer la recherche'}
         </Button>
       </div>
     </form>
