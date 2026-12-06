@@ -59,3 +59,8 @@ export function streetOnly(address: string): string {
   const street = address.replace(/[\s,]*\b\d{5}\b[\s\S]*$/, '').trim();
   return street || address.trim();
 }
+
+/** Vrai si l'adresse (rue seule, sans code postal/ville) commence par un numéro de voie. */
+export function hasStreetNumber(address: string): boolean {
+  return /^\d+/.test(streetOnly(address).trim());
+}

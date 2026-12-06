@@ -13,6 +13,7 @@ import { Chip } from '@/components/ui/Chip';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Highlight } from '@/components/ui/Highlight';
 import { Logo } from '@/components/ui/Logo';
+import { COPY, dpeDateWarning } from '@/lib/copy';
 
 // Ordre des questions du parcours (brief refonte UI) — "quartier" regroupe
 // code postal + "tout Marseille" (une seule question, deux façons d'y
@@ -459,16 +460,12 @@ function RechercheWizard() {
         {step === 'etage' && (
           <QuestionLayout
             title={<>À quel <Highlight>étage</Highlight> est le logement ?</>}
-            help={
-              answers.ges.trim() !== ''
-                ? 'Facultatif. RDC = 0.'
-                : "Nécessaire sans émission de gaz à effet de serre, pour garder la recherche exploitable. RDC = 0."
-            }
+            help="Facultatif : il sert d'indicateur, jamais à écarter une adresse. RDC = 0."
           >
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!(answers.ges.trim() === '' && answers.etage.trim() === '')) goNext(2);
+                goNext(2);
               }}
             >
               <input
@@ -482,25 +479,19 @@ function RechercheWizard() {
               />
               {fieldErrors.etage && <p className="mt-2 text-sm text-destructive">{fieldErrors.etage}</p>}
               <div className="mt-8 space-y-3">
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={answers.ges.trim() === '' && answers.etage.trim() === ''}
-                >
+                <Button type="submit" className="w-full">
                   Continuer
                 </Button>
-                {answers.ges.trim() !== '' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      set('etage', '');
-                      goNext(2);
-                    }}
-                    className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
-                  >
-                    Je ne sais pas, passer
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    set('etage', '');
+                    goNext(2);
+                  }}
+                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                >
+                  Je ne sais pas, passer
+                </button>
               </div>
             </form>
           </QuestionLayout>
@@ -526,6 +517,11 @@ function RechercheWizard() {
                   }));
                 }}
               />
+              {answers.chercherToutMarseille && (
+                <p data-testid="tout-marseille-hint" className="text-xs text-muted-foreground">
+                  {COPY.arrondissementsHint}
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 {MARSEILLE_CODES_POSTAUX.map((cp) => (
                   <ChoiceCard
@@ -689,7 +685,7 @@ function DetailsStep({
         )}
       </div>
 
-      <details className="mt-6 rounded-card border border-border bg-card p-5" open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <details className="mt-6 rounded-card border border-border bg-card p-5" open={expanded || Boolean(fieldErrors.surfaceApprox)} onToggle={(e) => setExpanded(e.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-bold text-ink">Ajouter des détails sur l&apos;annonce</summary>
 
         <DetailsFields answers={answers} set={set} fieldErrors={fieldErrors} />
@@ -794,6 +790,11 @@ function DetailsFields({
           onChange={(e) => set('dateDpe', e.target.value)}
         />
       </DetailField>
+      {dpeDateWarning(answers.dateDpe) && (
+        <p data-testid="date-warning" role="status" className="-mt-3 text-xs text-destructive">
+          {dpeDateWarning(answers.dateDpe)}
+        </p>
+      )}
 
       <DetailField label="Lien de l'annonce" error={fieldErrors.listingUrl}>
         <input
@@ -918,6 +919,11 @@ function EditStep({
                 }));
               }}
             />
+            {answers.chercherToutMarseille && (
+              <p data-testid="tout-marseille-hint" className="text-xs text-muted-foreground">
+                {COPY.arrondissementsHint}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-3">
               {MARSEILLE_CODES_POSTAUX.map((cp) => (
                 <ChoiceCard

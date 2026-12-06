@@ -81,11 +81,8 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
   await expect(chips.filter({ hasText: 'DPE du 19/05/2026' })).toHaveCount(1);
   await expect(chips.filter({ hasText: /^13004$/ })).toHaveCount(1);
 
-  // Date et surface saisies, rien ne correspond : dit avant la liste.
-  const notice = page.locator('[data-testid="no-match-notice"]');
-  await expect(notice).toContainText('Aucun logement ne correspond à cette date.');
-  await expect(notice).toContainText('Aucun logement ne correspond à cette surface (±2 %).');
-  await expect(notice).toContainText('peu probables');
+  // Tous « Peu probable » : le sous-titre dit déjà ce qui ne correspond, plus de bandeau redondant.
+  await expect(page.locator('[data-testid="no-match-notice"]')).toHaveCount(0);
 
   const cards = page.locator('[data-testid="result-card"]');
   await expect(cards).toHaveCount(3);
@@ -122,12 +119,10 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
   await expect(page.locator('[data-testid="bdnb-notice"]')).toContainText('n\'ont pas pu être récupérées');
   await expect(cards.nth(0)).toContainText('Non vérifié');
 
-  // La date est corrigeable dans « Affiner les filtres » : le message sur la date disparaît
-  // quand elle correspond (ici, le DPE de l'Impasse Fissiaux).
+  // La date est corrigeable dans « Affiner les filtres » : quand elle correspond (Impasse Fissiaux), le sous-titre ne la nomme plus.
   await page.locator('summary:has-text("Affiner les filtres")').click();
   await page.locator('input[type="date"]').fill('2026-02-17');
-  await expect(notice).not.toContainText('cette date');
-  await expect(notice).toContainText('cette surface');
+  await expect(subtitle).toHaveText('3 adresses ont le même DPE, mais aucune ne correspond à la surface.');
 });
 
 test('cas Boisson (non-régression, données BDNB présentes) : « Très probable », rien de contredit', async ({ page }) => {
@@ -289,9 +284,14 @@ test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat q
   expect(await page.locator('[data-testid="confidence-badge"]').allInnerTexts()).toEqual(badgesSans);
   expect(await cards.locator('p.font-extrabold').allInnerTexts()).toEqual(titresSans);
 
-  // Chave : « Très probable » (surface 50,1 m²), étage du DPE (0) différent de 5.
+  // 4 adresses atteignent « Très probable » (surface à ±2 %) : règle d'unicité (> 3), toutes « Possible » + bandeau.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('4 adresses possibles');
+  await expect(page.locator('[data-testid="too-many-banner"]')).toHaveText(
+    "4 adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE, l'année ou l'étage pour les départager."
+  );
+  // Chave : étage du DPE (0) différent de 5, sans effet sur le niveau.
   const chave = cards.filter({ hasText: '301 Boulevard Chave' });
-  await expect(chave.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(chave.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
   await expect(chave.locator('[data-testid="etage-indicator"]')).toHaveText('Étage différent (le DPE indique 0)');
   await expect(chave).not.toContainText('Contredit');
   // DPE sans étage : « non renseigné ».
@@ -302,7 +302,7 @@ test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat q
   await page.goto(`/shortlist/${rdc.body.queryId}`);
   const chaveRdc = page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' });
   await expect(chaveRdc.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
-  await expect(chaveRdc.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(chaveRdc.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
 });
 
 test('tolérance ±0,5 : un DPE à 171,6 pour 172 saisi apparaît, avec l\'exact ; 172,6 jamais ; valeurs du DPE affichées', async ({ page }) => {
@@ -320,14 +320,18 @@ test('tolérance ±0,5 : un DPE à 171,6 pour 172 saisi apparaît, avec l\'exact
 
   // « Conso 172 confirmée » comme pour l'exact ; valeur réelle du DPE en détail.
   await expect(arrondie).toContainText('Conso 172 kWh/m²/an');
-  await expect(arrondie.locator('[data-testid="dpe-values"]')).toHaveText(' · 171,6 kWh/m²/an · 26 kg CO₂/m²/an dans le DPE');
-  await expect(cards.filter({ hasText: '301 Boulevard Chave' }).locator('[data-testid="dpe-values"]')).toContainText('172 kWh/m²/an');
+  // Seules les valeurs qui diffèrent de la saisie : conso 171,6 (≠ 172) oui, GES 26 (= 26) non ; l'exact : aucune ligne.
+  await expect(arrondie.locator('[data-testid="dpe-values"]')).toHaveText(' · 171,6 kWh/m²/an dans le DPE');
+  await expect(cards.filter({ hasText: '301 Boulevard Chave' }).locator('[data-testid="dpe-values"]')).toHaveCount(0);
+  await expect(cards.filter({ hasText: '3 Rue Limite' }).locator('[data-testid="dpe-values"]')).toHaveText(
+    ' · 171,5 kWh/m²/an · 25,5 kg CO₂/m²/an dans le DPE'
+  );
   // Aucun « Conso proche » : l'écart d'arrondi n'est pas un état distinct.
   await expect(page.getByText('proche')).toHaveCount(0);
 
-  // Sans effet sur le niveau : même niveau que l'exact (surface à ±2 % pour les deux).
-  await expect(arrondie.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
-  await expect(cards.filter({ hasText: '301 Boulevard Chave' }).locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  // Sans effet sur le niveau : même niveau que l'exact.
+  const niveauArrondie = await arrondie.locator('[data-testid="confidence-badge"]').innerText();
+  await expect(cards.filter({ hasText: '301 Boulevard Chave' }).locator('[data-testid="confidence-badge"]')).toHaveText(niveauArrondie);
 });
 
 test('cas Figaro 177/29 : la ligne exacte et la ligne à 176,6 apparaissent', async ({ page }) => {
@@ -366,4 +370,66 @@ test('plus de 100 adresses : limite appliquée après le classement, message « 
   // Sans le paramètre (historique), pas de message : jamais d'affirmation sans donnée.
   await page.goto(`/shortlist/${body.queryId}`);
   await expect(page.locator('[data-testid="limit-notice"]')).toHaveCount(0);
+});
+
+// --- Règle d'unicité : « Très probable » seulement si au plus 3 adresses l'atteignent ---
+const SURFACE_55 = { surfaceApprox: 54.98, surfaceTolerancePct: 15, chercherToutMarseille: true, codesPostaux: [] };
+
+test('38 adresses dont 6 à la bonne surface : plus aucun « Très probable », titre neutre, bandeau, ordre inchangé', async ({ page }) => {
+  const { status, body } = await createQuery(page, { consoEp: 150, emissionGes: 30, ...SURFACE_55 });
+  expect(status).toBe(201);
+  expect(body.candidateCount).toBe(38);
+  await page.goto(`/shortlist/${body.queryId}`);
+
+  const badges = page.locator('[data-testid="confidence-badge"]');
+  await expect(page.locator('[data-testid="result-card"]')).toHaveCount(38);
+  await expect(badges.filter({ hasText: 'Très probable' })).toHaveCount(0);
+  // Les 6 adresses à la bonne surface passent « Possible » et restent en tête ; les 32 autres : « Peu probable ».
+  await expect(badges.filter({ hasText: /^Possible$/ })).toHaveCount(6);
+  await expect(badges.filter({ hasText: 'Peu probable' })).toHaveCount(32);
+  await expect(badges.nth(5)).toHaveText('Possible');
+  await expect(badges.nth(6)).toHaveText('Peu probable');
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('6 adresses possibles');
+  await expect(page.getByRole('heading', { level: 1 })).not.toContainText('quartier');
+  await expect(page.locator('[data-testid="too-many-banner"]')).toHaveText(
+    "6 adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE, l'année ou l'étage pour les départager."
+  );
+  await expect(page.locator('[data-testid="results-subtitle"]')).toHaveCount(0); // Tout Marseille : pas de sous-titre redondant
+});
+
+test('3 adresses à la bonne surface : « Très probable » conservé, titre habituel, pas de bandeau', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 160, emissionGes: 22, ...SURFACE_55 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText(['Très probable', 'Très probable', 'Très probable']);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Le bien is in the quartier !');
+  await expect(page.locator('[data-testid="too-many-banner"]')).toHaveCount(0);
+});
+
+test('1 adresse : inchangé (« Très probable », titre habituel)', async ({ page }) => {
+  await page.goto('/shortlist/q-boisson');
+  await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Le bien is in the quartier !');
+  await expect(page.locator('[data-testid="too-many-banner"]')).toHaveCount(0);
+});
+
+test('adresse sans numéro : titre « (numéro non précisé) », aide, marqueur de carte distinct', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(2);
+
+  const rampal = cards.filter({ hasText: 'Avenue Rampal' });
+  await expect(rampal.locator('p').first()).toHaveText(/^\d\. Avenue Rampal \(numéro non précisé\)$/);
+  await expect(rampal.locator('[data-testid="no-number-help"]')).toHaveText(
+    "Le diagnostic ne précise pas le numéro. Cherche les résidences de cette rue ou ajoute l'étage et l'année."
+  );
+  // L'adresse avec numéro : titre normal, pas d'aide.
+  const numbered = cards.filter({ hasText: 'Rue Avec Numero' });
+  await expect(numbered.locator('p').first()).toHaveText(/^\d\. 2 Rue Avec Numero$/);
+  await expect(numbered.locator('[data-testid="no-number-help"]')).toHaveCount(0);
+
+  // Marqueur approximatif (contour en pointillés) uniquement pour l'adresse sans numéro.
+  await expect(page.locator('.dpe-pin[data-approx="true"]')).toHaveCount(1);
+  await expect(page.locator('.dpe-pin')).toHaveCount(2);
 });

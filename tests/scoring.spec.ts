@@ -4,7 +4,10 @@ import { noMatchSubtitle } from '../lib/copy';
 import { streetOnly } from '../lib/format-address';
 import { test, expect } from '@playwright/test';
 import { scoreCandidate, compareRelevance, parsePeriode, type ScoringQuery, type ScorableCandidate } from '../lib/scoring';
-import { groupCandidates, rankGroups, keepBestAddresses } from '../lib/group';
+import { groupCandidates, rankGroups, keepBestAddresses, applyUniquenessRule } from '../lib/group';
+import { dpeDateWarning, resultsDistrict } from '../lib/copy';
+import { hasStreetNumber } from '../lib/format-address';
+import { newSearchQuerySchema } from '../types/dpe';
 import type { ScoredCandidate } from '../lib/scoring';
 
 // Niveaux de confiance (fiabilité du moteur). Tests purs : aucune
@@ -335,4 +338,52 @@ test('limite des 100 meilleures adresses : après classement, diagnostics d\'une
   expect(keptIndexes).toContain(7); // même adresse : les deux diagnostics restent
   expect(keptIndexes).toHaveLength(4); // 3 adresses (la meilleure + 2), 4 lignes
   expect(keepBestAddresses(items, 100).keptIndexes).toHaveLength(8);
+});
+
+test('règle d\'unicité : ≤ 3 adresses « Très probable » conservées ; au-delà, toutes « Possible », ordre inchangé', () => {
+  const q = { ...BASE_QUERY, surfaceMin: 51, surfaceMax: 69 }; // cible 60
+  const mk = (n: number): ScoredCandidate[] =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `c${i}`, identifiantBan: `k${i}`, adresse: `a${i}`, latitude: 43 + i / 1e4, longitude: 5,
+      ...candidate({ surfaceHabitable: 60 + i * 0.1 }), ...scoreCandidate(q, candidate({ surfaceHabitable: 60 + i * 0.1 })),
+    } as unknown as ScoredCandidate));
+  for (const n of [1, 3]) {
+    const r = applyUniquenessRule(rankGroups(groupCandidates(mk(n))));
+    expect(r.demoted).toBe(false);
+    expect(r.groups.every((g) => g.primary.level === 'tres_probable')).toBe(true);
+  }
+  const base = rankGroups(groupCandidates(mk(4)));
+  expect(base.every((g) => g.primary.level === 'tres_probable')).toBe(true);
+  const r = applyUniquenessRule(base);
+  expect(r.demoted).toBe(true);
+  expect(r.groups.every((g) => g.primary.level === 'possible' && g.members.every((m) => m.level === 'possible'))).toBe(true);
+  expect(r.groups.map((g) => g.key)).toEqual(base.map((g) => g.key)); // ordre inchangé
+});
+
+test('date du DPE improbable : avant juillet 2021 ou dans le futur', () => {
+  const today = '2026-12-06';
+  expect(dpeDateWarning('2021-06-30', today)).toContain('trop ancienne');
+  expect(dpeDateWarning('2021-07-01', today)).toBeNull();
+  expect(dpeDateWarning('2026-12-06', today)).toBeNull();
+  expect(dpeDateWarning('2026-12-07', today)).toContain('futur');
+  expect(dpeDateWarning('', today)).toBeNull();
+});
+
+test('adresse sans numéro de voie ; arrondissement seul', () => {
+  expect(hasStreetNumber('25 BOULEVARD BOISSON 13004 MARSEILLE')).toBe(true);
+  expect(hasStreetNumber('Avenue rampal 13004 Marseille')).toBe(false);
+  expect(hasStreetNumber('3bis Rue de la Paix 13001 Marseille')).toBe(true);
+  expect(resultsDistrict(['13004', '13004'], false)).toBe('Marseille 4e');
+  expect(resultsDistrict(['13004', '13005'], false)).toBeNull();
+  expect(resultsDistrict(['13004'], true)).toBeNull();
+});
+
+test('garde-fou de volume : GES ou surface requis (pas l\'étage)', () => {
+  const base = { consoEp: 150, codesPostaux: [], chercherToutMarseille: true };
+  expect(newSearchQuerySchema.safeParse(base).success).toBe(false); // conso seule
+  expect(newSearchQuerySchema.safeParse({ ...base, etage: 3 }).success).toBe(false); // l'étage ne suffit plus
+  expect(newSearchQuerySchema.safeParse({ ...base, emissionGes: 30 }).success).toBe(true);
+  expect(newSearchQuerySchema.safeParse({ ...base, surfaceApprox: 55 }).success).toBe(true);
+  const err = newSearchQuerySchema.safeParse(base);
+  expect(!err.success && err.error.issues.some((i) => i.path[0] === 'surfaceApprox')).toBe(true);
 });

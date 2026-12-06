@@ -4,7 +4,7 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type CandidateRow } from '@/lib/db';
 import { ShortlistView } from '@/components/ShortlistView';
 import { Chip } from '@/components/ui/Chip';
-import { etageLabel, resultsSubtitle } from '@/lib/copy';
+import { etageLabel, resultsDistrict, resultsSubtitle } from '@/lib/copy';
 import { formatDate, surfaceTarget } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
 
@@ -97,6 +97,10 @@ export default async function ShortlistPage({
         query={query}
         candidates={candidates}
         defaultSubtitle={subtitle}
+        districtSubtitle={resultsDistrict(
+          distinctLogements.map((c) => c.codePostal),
+          query.chercherToutMarseille
+        )}
         chips={chips}
         totalAddresses={totalAddresses}
       />
