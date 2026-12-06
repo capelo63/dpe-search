@@ -31,7 +31,7 @@ type Answers = {
   nbNiveauMax: string;
   nbLotsMin: string;
   nbLotsMax: string;
-  anneeConstructionMax: string;
+  anneeConstruction: string;
   dateDpe: string;
   listingUrl: string;
   listingAgence: string;
@@ -50,7 +50,7 @@ const EMPTY_ANSWERS: Answers = {
   nbNiveauMax: '',
   nbLotsMin: '',
   nbLotsMax: '',
-  anneeConstructionMax: '',
+  anneeConstruction: '',
   dateDpe: '',
   listingUrl: '',
   listingAgence: '',
@@ -93,7 +93,7 @@ function answersFromQuery(query: SearchQuery): Answers {
     nbNiveauMax: query.nbNiveauMax != null ? String(query.nbNiveauMax) : '',
     nbLotsMin: query.nbLotsMin != null ? String(query.nbLotsMin) : '',
     nbLotsMax: query.nbLotsMax != null ? String(query.nbLotsMax) : '',
-    anneeConstructionMax: query.anneeConstructionMax != null ? String(query.anneeConstructionMax) : '',
+    anneeConstruction: query.anneeConstruction != null ? String(query.anneeConstruction) : '',
     dateDpe: query.dateDpe ?? '',
     listingUrl: query.listingUrl ?? '',
     listingAgence: query.listingAgence ?? '',
@@ -278,7 +278,7 @@ function RechercheWizard() {
       nbNiveauMax: answers.nbNiveauMax,
       nbLotsMin: answers.nbLotsMin,
       nbLotsMax: answers.nbLotsMax,
-      anneeConstructionMax: answers.anneeConstructionMax,
+      anneeConstruction: answers.anneeConstruction,
       dateDpe: answers.dateDpe,
       listingUrl: answers.listingUrl,
       listingAgence: answers.listingAgence,
@@ -729,14 +729,14 @@ function DetailsStep({
             </DetailField>
           </div>
 
-          <DetailField label="Année de construction (±1 an)" error={fieldErrors.anneeConstructionMax}>
+          <DetailField label="Année de construction (±1 an)" error={fieldErrors.anneeConstruction}>
             <input
               className="input"
               type="text"
               inputMode="numeric"
               placeholder="ex. 1930"
-              value={answers.anneeConstructionMax}
-              onChange={(e) => set('anneeConstructionMax', e.target.value)}
+              value={answers.anneeConstruction}
+              onChange={(e) => set('anneeConstruction', e.target.value)}
             />
           </DetailField>
 

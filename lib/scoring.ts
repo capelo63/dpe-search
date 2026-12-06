@@ -44,7 +44,7 @@ export type ScoringQuery = Pick<
   | 'surfaceMax'
   | 'etageMin'
   | 'dateDpe'
-  | 'anneeConstructionMax'
+  | 'anneeConstruction'
   | 'nbNiveauMax'
   | 'nbLotsMin'
   | 'nbLotsMax'
@@ -240,8 +240,8 @@ function dateCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | n
  * période incompatible contredit).
  */
 function anneeCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
-  if (query.anneeConstructionMax == null) return null;
-  const target = query.anneeConstructionMax;
+  if (query.anneeConstruction == null) return null;
+  const target = query.anneeConstruction;
   const label = `Construit en ${target} (±${ANNEE_TOLERANCE} an)`;
   const year = c.bdnbAnneeConstruction ?? c.anneeConstructionAdeme;
   if (year != null) {

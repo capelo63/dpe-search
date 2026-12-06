@@ -9,14 +9,20 @@ import { CarteCandidats } from './CarteCandidats';
 import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
-import { COPY } from '@/lib/copy';
+import { COPY, noMatchSubtitle } from '@/lib/copy';
 
 export function ShortlistView({
   query,
   candidates: initialCandidates,
+  defaultSubtitle,
+  chips,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
+  /** Sous-titre habituel (arrondissement · décompte), calculé côté serveur. */
+  defaultSubtitle: string;
+  /** Pastilles de récap de la recherche, affichées sous le titre. */
+  chips: React.ReactNode;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -97,6 +103,14 @@ export function ShortlistView({
   const bdnbUnavailable = groups.some((g) =>
     g.members.some((m) => m.unverified.some((c) => BDNB_KEYS.includes(c.key)))
   );
+  // Aucun candidat « Très probable » ni « Possible » : le titre dit qu'on n'a
+  // pas trouvé le bien, et le sous-titre nomme les critères qu'aucune adresse
+  // ne satisfait (contredits pour chaque adresse).
+  const noneFound = groups.length > 0 && groups.every((g) => g.primary.level === 'peu_probable');
+  const unmatchedKeys = ['surface', 'date', 'annee', 'niveaux', 'lots'].filter(
+    (key) =>
+      groups.every((g) => g.primary.contradicted.some((c) => c.key === key))
+  );
   const allUnlikely = ranked.length > 0 && ranked.every((g) => g.primary.level === 'peu_probable');
 
   const handleLocate = useCallback((id: string) => {
@@ -140,6 +154,8 @@ export function ShortlistView({
 
   if (candidates.length === 0) {
     return (
+      <>
+      {chips}
       <div className="mt-8">
         <EmptyState
           icon={<SearchIllustration />}
@@ -152,10 +168,19 @@ export function ShortlistView({
           </Button>
         </EmptyState>
       </div>
+      </>
     );
   }
 
   return (
+    <>
+      <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">
+        {noneFound ? COPY.results.notFoundTitle : <span lang="en">{COPY.results.title}</span>}
+      </h1>
+      <p data-testid="results-subtitle" className="mt-1 text-base text-ink-secondary">
+        {noneFound ? noMatchSubtitle(groups.length, unmatchedKeys) : defaultSubtitle}
+      </p>
+      {chips}
     <div className="mt-6 space-y-6">
       <FiltresDynamiques
         bounds={bounds}
@@ -245,6 +270,7 @@ export function ShortlistView({
         Résultats classés par pertinence, d&apos;après les diagnostics publics.
       </p>
     </div>
+    </>
   );
 }
 

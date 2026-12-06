@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { toTitleCase } from '@/lib/format-address';
+import { toTitleCase, streetOnly } from '@/lib/format-address';
 import { PROBABILITY_LABELS, PROBABILITY_STYLES } from '@/lib/probability';
 import { formatDate, type Criterion } from '@/lib/scoring';
 import type { CandidateGroup } from '@/lib/group';
@@ -60,7 +60,7 @@ export function ResultCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-extrabold text-ink">
-            {rank}. {toTitleCase(candidate.adresse)}
+            {rank}. {toTitleCase(streetOnly(candidate.adresse))}
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">{candidate.codePostal} Marseille</p>
         </div>
@@ -73,7 +73,7 @@ export function ResultCard({
       </div>
 
       {facts.length > 0 && (
-        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-border pt-4 text-center">
+        <div data-testid="building-facts" className="mt-4 flex flex-wrap gap-x-8 gap-y-3 border-t border-border pt-4 text-left">
           {facts.map((f) => (
             <div key={f.label}>
               <p className="font-extrabold text-ink">{f.value}</p>

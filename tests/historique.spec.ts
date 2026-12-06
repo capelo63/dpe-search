@@ -33,7 +33,7 @@ function mockQuery(index: number): SearchQuery {
     nbLotsMin: null,
     nbLotsMax: null,
     nbNiveauMax: null,
-    anneeConstructionMax: null,
+    anneeConstruction: null,
     dateDpe: null,
     chercherToutMarseille: false,
     listingUrl: null,
