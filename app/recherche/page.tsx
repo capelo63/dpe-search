@@ -650,7 +650,7 @@ function DetailsStep({
       </h1>
       <p className="mt-3 text-sm text-muted-foreground">
         Ajouter des détails sur l&apos;annonce est facultatif, mais ça aide à affiner le classement des
-        adresses trouvées.
+        adresses probables.
       </p>
 
       <div className="mt-4 rounded-field bg-secondary px-4 py-3 text-sm text-ink">

@@ -17,17 +17,17 @@ test('visiteur déconnecté sur / : pas de redirection, la page s\'affiche', asy
   expect(response?.status()).toBe(200);
   expect(new URL(page.url()).pathname).toBe('/');
   const h1 = page.getByRole('heading', { level: 1 });
-  await expect(h1).toContainText('Where is bien ?');
+  await expect(h1).toContainText('Where is le bien ?');
   // Fragment anglais dans une page française : balisé lang="en".
   await expect(h1.locator('span[lang="en"]')).toHaveCount(1);
-  await expect(page.locator('body')).toContainText('Le bien est dans ce quartier !');
-  await expect(page).toHaveTitle('Where is bien ? — retrouve l\u2019adresse d\u2019une annonce');
+  await expect(page.locator('body')).toContainText('Le bien is in the quartier !');
+  await expect(page).toHaveTitle('Where is le bien ? — retrouve les adresses probables d\u2019une annonce');
   // En-tête : "Comment ça marche" + "Connexion", jamais "Mes recherches".
   await expect(page.locator('header a[href="/login"]')).toBeVisible();
   await expect(page.locator('header a[href="/historique"]')).toHaveCount(0);
 });
 
-test('visiteur déconnecté : "Trouver l\'adresse" sauvegarde le brouillon et redirige vers /login', async ({ page }) => {
+test('visiteur déconnecté : "Trouver les adresses" sauvegarde le brouillon et redirige vers /login', async ({ page }) => {
   // Préchauffe la compilation à la demande de /login (next dev) : sans ça,
   // la 1ère compilation déclenchée par la navigation du clic entre en
   // course avec le Fast Refresh et peut annuler la navigation en cours.
@@ -35,7 +35,7 @@ test('visiteur déconnecté : "Trouver l\'adresse" sauvegarde le brouillon et re
   await page.goto('/');
 
   await page.locator('#annonce').fill(ANNONCE);
-  await page.locator('button:has-text("Trouver l\'adresse")').click();
+  await page.locator('button:has-text("Trouver les adresses")').click();
 
   await page.waitForURL(/\/login\?/);
   const url = new URL(page.url());
@@ -128,16 +128,20 @@ test('/login : erreur réseau à l\'envoi -> message générique, pas « Network
   await expect(page.locator('body')).not.toContainText(/NetworkError|Failed to fetch/i);
 });
 
-// Nom et logo (lib/brand.ts) : « where is bien ? » en en-tête, « Where is bien ? »
+// Nom et logo (lib/brand.ts) : « where is le bien ? » en en-tête, « Where is le bien ? »
 // en pied de page, aucune trace de l'ancien nom dans l'interface.
-test('/ : logo et nom « Where is bien ? », plus d\'ancien nom', async ({ page }) => {
+test('/ : logo et nom « Where is le bien ? », plus d\'ancien nom', async ({ page }) => {
   await page.goto('/');
   const logo = page.locator('header [lang="en"]').first();
-  await expect(logo).toHaveText(/where is bien\s\?/);
-  await expect(logo.locator('span.text-primary')).toHaveText('bien');
-  await expect(page.locator('footer')).toContainText(/Where is bien\s\?/);
-  await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', /Where is bien/);
-  await expect(page.locator('body')).not.toContainText(/ouestcebien/i);
+  await expect(logo).toHaveText(/where is le bien\s\?/);
+  await expect(logo.locator('span.text-primary')).toHaveText('le bien');
+  await expect(page.locator('footer')).toContainText(/Where is le bien\s\?/);
+  await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', /Where is le bien/);
+  await expect(page.locator('body')).not.toContainText(/ouestcebien|whereisbien|where is bien/i);
   const html = await page.content();
-  expect(html).not.toMatch(/ouestcebien/i);
+  expect(html).not.toMatch(/ouestcebien|whereisbien|where is bien/i);
+  // Pied de page : adresses probables, jamais « l'adresse » au singulier.
+  await expect(page.locator('footer')).toContainText(
+    "Retrouve les adresses probables d'une annonce immobilière à partir de son diagnostic énergétique."
+  );
 });

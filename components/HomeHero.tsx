@@ -53,7 +53,9 @@ export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
             {COPY.home.h1After}
           </span>
         </h1>
-        <p className="mt-3 text-2xl font-extrabold text-ink">{COPY.home.answer}</p>
+        <p lang="en" className="mt-3 text-2xl font-extrabold text-ink">
+          {COPY.home.answer}
+        </p>
         <p className="mt-5 text-lg text-ink-secondary">{COPY.home.explainer}</p>
       </div>
 
@@ -74,7 +76,7 @@ export function HomeHero({ isAuthenticated }: { isAuthenticated: boolean }) {
         />
         <div className="mt-4">
           <Button type="submit" className="w-full">
-            Trouver l&apos;adresse
+            {COPY.home.cta}
           </Button>
         </div>
         <Link
