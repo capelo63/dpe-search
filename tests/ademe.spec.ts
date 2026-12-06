@@ -1,0 +1,64 @@
+import { test, expect } from '@playwright/test';
+import { normalizeAdemeLine, sanitizeAdemeAnnee, sanitizeAdemeDate, type RawAdemeLine } from '../lib/ademe';
+import { normalizeBdnbLine } from '../lib/bdnb';
+
+// Les colonnes Supabase date_* (date) et ademe_annee_construction (integer)
+// rejettent toute valeur mal formée : une valeur ADEME invalide doit devenir
+// null dès la normalisation, sinon POST /api/queries répond 500.
+
+const base: RawAdemeLine = {
+  numero_dpe: 'X1',
+  code_insee_ban: '13204',
+  etiquette_dpe: 'D',
+  etiquette_ges: 'C',
+  conso_5_usages_par_m2_ep: 148,
+  emission_ges_5_usages_par_m2: 32,
+};
+
+test('annee_construction ADEME : entier conservé, décimal ou texte invalide -> null', () => {
+  expect(sanitizeAdemeAnnee(1950)).toBe(1950);
+  expect(sanitizeAdemeAnnee('1950')).toBe(1950);
+  expect(sanitizeAdemeAnnee(1950.5)).toBeNull();
+  expect(sanitizeAdemeAnnee('1950.5')).toBeNull();
+  expect(sanitizeAdemeAnnee('avant 1948')).toBeNull();
+  expect(sanitizeAdemeAnnee('')).toBeNull();
+  expect(sanitizeAdemeAnnee(null)).toBeNull();
+  expect(sanitizeAdemeAnnee(undefined)).toBeNull();
+  expect(sanitizeAdemeAnnee(NaN)).toBeNull();
+  expect(sanitizeAdemeAnnee(0)).toBeNull();
+  expect(sanitizeAdemeAnnee(99999)).toBeNull();
+});
+
+test('normalizeAdemeLine : année décimale ou invalide -> null, sans exception', () => {
+  expect(normalizeAdemeLine({ ...base, annee_construction: 1950 }).anneeConstruction).toBe(1950);
+  expect(normalizeAdemeLine({ ...base, annee_construction: 1950.5 }).anneeConstruction).toBeNull();
+  expect(normalizeAdemeLine({ ...base, annee_construction: 'inconnue' }).anneeConstruction).toBeNull();
+  expect(normalizeAdemeLine(base).anneeConstruction).toBeNull();
+});
+
+test('dates ADEME : valides conservées (YYYY-MM-DD), invalides -> null', () => {
+  expect(sanitizeAdemeDate('2026-05-19')).toBe('2026-05-19');
+  expect(sanitizeAdemeDate('2026-05-19T10:00:00.000Z')).toBe('2026-05-19');
+  for (const bad of ['', 'n/a', '19/05/2026', '2026-13-01', '2026-02-30', '2026-5-9', 20260519, null, undefined]) {
+    expect(sanitizeAdemeDate(bad)).toBeNull();
+  }
+});
+
+test('les trois dates invalides deviennent null sans erreur', () => {
+  const m = normalizeAdemeLine({
+    ...base,
+    date_etablissement_dpe: 'pas une date',
+    date_visite_diagnostiqueur: '2026-02-30',
+    date_reception_dpe: '31/12/2026',
+  });
+  expect(m.dateEtablissementDpe).toBeNull();
+  expect(m.dateVisiteDiagnostiqueur).toBeNull();
+  expect(m.dateReceptionDpe).toBeNull();
+  const ok = normalizeAdemeLine({ ...base, date_etablissement_dpe: '2026-05-19', date_visite_diagnostiqueur: '2026-05-18', date_reception_dpe: '2026-05-20' });
+  expect([ok.dateEtablissementDpe, ok.dateVisiteDiagnostiqueur, ok.dateReceptionDpe]).toEqual(['2026-05-19', '2026-05-18', '2026-05-20']);
+});
+
+test('BDNB annee_construction décimale arrondie (colonne integer)', () => {
+  const e = normalizeBdnbLine({ batiment_groupe_id: 'bg', libelle_adr_principale_ban: 'x', hauteur_mean: null, annee_construction: 1950.4, nb_log: 5, nb_log_rnc: null, nb_niveau: 3, surface_emprise_sol: null, classe_bilan_dpe: null });
+  expect(e.anneeConstruction).toBe(1950);
+});

@@ -95,7 +95,7 @@ export type RawAdemeLine = {
   date_etablissement_dpe?: string;
   date_visite_diagnostiqueur?: string;
   date_reception_dpe?: string;
-  annee_construction?: number;
+  annee_construction?: number | string;
   periode_construction?: string;
   numero_etage_appartement?: number;
   _geopoint?: string; // "lat,lon"
@@ -121,6 +121,28 @@ function sanitizeSurfaceHabitable(value: number | null, numeroDpe: string): numb
   return value;
 }
 
+/**
+ * Les colonnes Supabase `date_*` (type date) et `ademe_annee_construction`
+ * (integer) rejettent toute valeur mal formée (HTTP 500 sur POST
+ * /api/queries). ADEME renvoie parfois du texte libre ou un décimal : on
+ * neutralise en `null` plutôt que de faire échouer toute la recherche.
+ */
+export function sanitizeAdemeDate(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(value.trim());
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+export function sanitizeAdemeAnnee(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : NaN;
+  if (!Number.isInteger(n) || n < 1000 || n > 2100) return null;
+  return n;
+}
+
 export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
   const [latStr, lonStr] = (line._geopoint ?? '').split(',');
   const lat = latStr ? Number(latStr) : NaN;
@@ -141,10 +163,10 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
     emissionGes: line.emission_ges_5_usages_par_m2,
     surfaceHabitable,
     typeBatiment: line.type_batiment ?? null,
-    dateEtablissementDpe: line.date_etablissement_dpe ?? null,
-    dateVisiteDiagnostiqueur: line.date_visite_diagnostiqueur ?? null,
-    dateReceptionDpe: line.date_reception_dpe ?? null,
-    anneeConstruction: line.annee_construction ?? null,
+    dateEtablissementDpe: sanitizeAdemeDate(line.date_etablissement_dpe),
+    dateVisiteDiagnostiqueur: sanitizeAdemeDate(line.date_visite_diagnostiqueur),
+    dateReceptionDpe: sanitizeAdemeDate(line.date_reception_dpe),
+    anneeConstruction: sanitizeAdemeAnnee(line.annee_construction),
     periodeConstruction: line.periode_construction ?? null,
     numeroEtageAppartement: line.numero_etage_appartement ?? null,
     latitude: Number.isFinite(lat) ? lat : null,

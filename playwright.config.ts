@@ -54,7 +54,7 @@ export default defineConfig({
         NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:4010',
         NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
         NODE_OPTIONS: '--require ./tests/fixtures/redirect-external-fetch.cjs',
-      NEXT_DIST_DIR: '.next-resultats',
+        NEXT_DIST_DIR: '.next-resultats',
       },
     },
   ],
@@ -79,7 +79,7 @@ export default defineConfig({
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],
