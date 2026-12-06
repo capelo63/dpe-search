@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { toTitleCase, streetOnly } from '@/lib/format-address';
+import { toTitleCase, streetOnly, hasStreetNumber } from '@/lib/format-address';
 import { PROBABILITY_LABELS, PROBABILITY_STYLES } from '@/lib/probability';
 import { formatDate, type Criterion } from '@/lib/scoring';
 import type { CandidateGroup } from '@/lib/group';
@@ -19,6 +19,8 @@ export function ResultCard({
   group,
   rank,
   isTop,
+  consoSaisie,
+  gesSaisie,
   kept,
   discarded,
   onLocate,
@@ -28,6 +30,9 @@ export function ResultCard({
   group: CandidateGroup;
   rank: number;
   isTop: boolean;
+  /** Valeurs saisies : la ligne « dans le DPE » n'affiche que celles qui diffèrent. */
+  consoSaisie: number | null;
+  gesSaisie: number | null;
   kept: boolean;
   discarded: boolean;
   onLocate: () => void;
@@ -36,6 +41,7 @@ export function ResultCard({
 }) {
   const candidate = group.primary;
   const style = PROBABILITY_STYLES[candidate.level];
+  const noNumber = !hasStreetNumber(candidate.adresse);
 
   const annee = candidate.bdnbAnneeConstruction ?? candidate.anneeConstructionAdeme;
   const facts = [
@@ -61,6 +67,7 @@ export function ResultCard({
         <div>
           <p className="font-extrabold text-ink">
             {rank}. {toTitleCase(streetOnly(candidate.adresse))}
+            {noNumber ? ` ${COPY.results.noNumberSuffix}` : ''}
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">{candidate.codePostal} Marseille</p>
         </div>
@@ -71,6 +78,12 @@ export function ResultCard({
           {PROBABILITY_LABELS[candidate.level]}
         </span>
       </div>
+
+      {noNumber && (
+        <p data-testid="no-number-help" className="mt-3 text-sm text-muted-foreground">
+          {COPY.results.noNumberHelp}
+        </p>
+      )}
 
       {facts.length > 0 && (
         <div data-testid="building-facts" className="mt-4 flex flex-wrap gap-x-8 gap-y-3 border-t border-border pt-4 text-left">
@@ -119,15 +132,18 @@ export function ResultCard({
               DPE {m.ademeNumero ?? '–'}
               {m.dateEtablissementDpe ? ` · établi le ${formatDate(m.dateEtablissementDpe)}` : ''}
               {m.surfaceHabitable != null ? ` · ${String(m.surfaceHabitable).replace('.', ',')} m²` : ''}
-              {m.consoEp != null ? (
-                <span data-testid="dpe-values">
-                  {' · '}
-                  {COPY.results.inDpe(
-                    String(m.consoEp).replace('.', ','),
-                    m.emissionGes != null ? String(m.emissionGes).replace('.', ',') : null
-                  )}
-                </span>
-              ) : null}
+              {(() => {
+                const differs = (v: number | null, saisie: number | null) =>
+                  v != null && saisie != null && Math.abs(v - saisie) > 1e-9;
+                const conso = differs(m.consoEp, consoSaisie) ? String(m.consoEp).replace('.', ',') : null;
+                const ges = differs(m.emissionGes, gesSaisie) ? String(m.emissionGes).replace('.', ',') : null;
+                return conso || ges ? (
+                  <span data-testid="dpe-values">
+                    {' · '}
+                    {COPY.results.inDpe(conso, ges)}
+                  </span>
+                ) : null;
+              })()}
             </li>
           ))}
         </ul>

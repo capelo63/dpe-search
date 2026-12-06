@@ -180,3 +180,13 @@ public non technique.
 ## « Modifier la recherche » (?queryId=…)
 
 Ouvre `?step=edition` : un seul écran avec tous les critères préremplis (conso, GES, étage — 0 = rez-de-chaussée —, arrondissements, surface, tolérance, niveaux, logements, année, date du DPE, annonce, notes) et « Relancer la recherche ». Valider crée une NOUVELLE recherche (POST /api/queries) ; l'ancienne reste dans l'historique avec ses statuts Gardée / Écartée. Retour = `router.back()` (résultats d'origine). Test : `tests/resultats.spec.ts`.
+
+## Règle d'unicité et finitions (résultats trop optimistes)
+
+- **« Très probable » seulement si au plus 3 adresses l'atteignent** (`applyUniquenessRule`, `lib/group.ts`, adresses distinctes, évaluée sur la liste affichée donc recalculée avec les filtres / la date). Au-delà, toutes passent « Possible » (ordre inchangé). Si plus de 3 adresses au meilleur niveau « Possible » : titre neutre « N adresses possibles » + bandeau « N adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE, l'année ou l'étage pour les départager. » ; sous-titre limité à l'arrondissement.
+- Tous « Peu probable » : le sous-titre nomme les critères ; le bandeau « Aucun logement ne correspond à cette date / surface » n'est plus affiché.
+- Adresse sans numéro de voie : titre « Avenue Rampal (numéro non précisé) », phrase d'aide, marqueur de carte en pointillés (`data-approx`) et popup « Position approximative ».
+- Ligne « dans le DPE » : seulement les valeurs (conso, GES) qui diffèrent de celles saisies.
+- Date du DPE avant juillet 2021 ou dans le futur : avertissement non bloquant à la saisie (`dpeDateWarning`).
+- « Tout Marseille » coché : « Décoche pour choisir des arrondissements ».
+- Garde-fou de volume : GES ou surface requis pour lancer une recherche (la conso seule peut dépasser 2 000 lignes) ; l'étage n'est plus exigé.

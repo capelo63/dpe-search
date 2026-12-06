@@ -111,6 +111,29 @@ const ADEME_BEAUCOUP = Array.from({ length: 130 }, (_, i) => {
     _geopoint: `43.${30000 + i * 7},5.${40000 + i * 11}`,
   });
 });
+// Règle d'unicité : 38 adresses (conso 150 / GES 30), dont 6 à la bonne surface (55 m²) -> plus de 3 « Très probable »
+// possibles, donc toutes « Possible » ; les 32 autres ont une surface contredite (« Peu probable »).
+const ADEME_38 = Array.from({ length: 38 }, (_, i) =>
+  ademe({
+    numero_dpe: `2613E4${String(i).padStart(6, '0')}Y`, identifiant_ban: `13204_9${String(i).padStart(3, '0')}_00001`,
+    adresse_ban: `${i + 1} Rue du test ${i + 1} 13004 Marseille`, conso_5_usages_par_m2_ep: 150, emission_ges_5_usages_par_m2: 30,
+    surface_habitable_logement: i < 6 ? 54.9 + i * 0.2 : i % 2 ? 47 + (i % 7) * 0.5 : 58.5 + (i % 5) * 0.8,
+    _geopoint: `43.${30000 + i * 5},5.${39000 + i * 9}`,
+  })
+);
+// Exactement 3 adresses à la bonne surface : « Très probable » conservé.
+const ADEME_3 = [0, 1, 2].map((i) =>
+  ademe({
+    numero_dpe: `2613E5${i}00000X`, identifiant_ban: `13204_7${i}00_00004`, adresse_ban: `${i + 4} Rue des trois 13004 Marseille`,
+    conso_5_usages_par_m2_ep: 160, emission_ges_5_usages_par_m2: 22, surface_habitable_logement: 55 + i * 0.3,
+    _geopoint: `43.31${i}00,5.40${i}00`,
+  })
+);
+// Adresse sans numéro de voie (« Avenue rampal ») : titre « (numéro non précisé) », position approximative.
+const ADEME_SANSNUM = [
+  ademe({ numero_dpe: '2613E6000001W', identifiant_ban: '13204_7000', adresse_ban: 'Avenue rampal 13004 Marseille', conso_5_usages_par_m2_ep: 170, emission_ges_5_usages_par_m2: 24, surface_habitable_logement: 55, _geopoint: '43.3100,5.4000' }),
+  ademe({ numero_dpe: '2613E6000002V', identifiant_ban: '13204_7100_00002', adresse_ban: '2 Rue avec numero 13004 Marseille', conso_5_usages_par_m2_ep: 170, emission_ges_5_usages_par_m2: 24, surface_habitable_logement: 55, _geopoint: '43.3110,5.4010' }),
+];
 const ADEME_BOISSON = [
   ademe({ numero_dpe: '2613E1799295J', identifiant_ban: '13204_1262_00025', adresse_ban: '25 Boulevard boisson 13004 Marseille', conso_5_usages_par_m2_ep: 206, emission_ges_5_usages_par_m2: 8, surface_habitable_logement: 85.9, date_etablissement_dpe: '2026-07-02', date_visite_diagnostiqueur: '2026-07-01', date_reception_dpe: '2026-07-02', periode_construction: 'avant 1948', _geopoint: '43.30,5.40' }),
 ];
@@ -149,7 +172,7 @@ http
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.

@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
 import { scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
-import { groupCandidates, groupKey, rankGroups, type CandidateGroup } from '@/lib/group';
+import { applyUniquenessRule, groupCandidates, groupKey, rankGroups, type CandidateGroup } from '@/lib/group';
 import { FiltresDynamiques, type Filters, type FilterBounds } from './FiltresDynamiques';
 import { CarteCandidats } from './CarteCandidats';
 import { ResultCard } from './ui/ResultCard';
@@ -15,6 +15,7 @@ export function ShortlistView({
   query,
   candidates: initialCandidates,
   defaultSubtitle,
+  districtSubtitle = null,
   chips,
   totalAddresses = null,
 }: {
@@ -22,6 +23,8 @@ export function ShortlistView({
   candidates: Candidate[];
   /** Sous-titre habituel (arrondissement · décompte), calculé côté serveur. */
   defaultSubtitle: string;
+  /** Arrondissement seul (« Marseille 4e »), pour le sous-titre quand le titre porte déjà le nombre d'adresses. */
+  districtSubtitle?: string | null;
   /** Pastilles de récap de la recherche, affichées sous le titre. */
   chips: React.ReactNode;
   /** Adresses trouvées avant la limite des 100 meilleures (`null` : limite non atteinte). */
@@ -89,7 +92,10 @@ export function ShortlistView({
   // coordonnées), puis tri par pertinence (critères contredits, confirmés,
   // écart de surface — cf. lib/group.ts, lib/scoring.ts). Les groupes écartés
   // sont masqués par défaut mais restent accessibles via "Voir les écartés".
-  const groups = useMemo(() => rankGroups(groupCandidates(filtered)), [filtered]);
+  const { groups, demoted } = useMemo(
+    () => applyUniquenessRule(rankGroups(groupCandidates(filtered))),
+    [filtered]
+  );
   const discardedCount = groups.filter((g) => g.primary.status === 'ecarte').length;
   const ranked = useMemo(
     () => (showDiscarded ? groups : groups.filter((g) => g.primary.status !== 'ecarte')),
@@ -114,7 +120,14 @@ export function ShortlistView({
     (key) =>
       groups.every((g) => g.primary.contradicted.some((c) => c.key === key))
   );
-  const allUnlikely = ranked.length > 0 && ranked.every((g) => g.primary.level === 'peu_probable');
+  // Règle d'unicité : plus de 3 adresses au meilleur niveau « Possible » -> titre neutre + bandeau.
+  const bestLevel = groups.some((g) => g.primary.level === 'tres_probable')
+    ? 'tres_probable'
+    : groups.some((g) => g.primary.level === 'possible')
+      ? 'possible'
+      : 'peu_probable';
+  const bestCount = groups.filter((g) => g.primary.level === bestLevel).length;
+  const tooMany = bestLevel === 'possible' && bestCount > 3;
 
   const handleLocate = useCallback((id: string) => {
     setSelectedId(id);
@@ -178,11 +191,19 @@ export function ShortlistView({
   return (
     <>
       <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">
-        {noneFound ? COPY.results.notFoundTitle : <span lang="en">{COPY.results.title}</span>}
+        {noneFound ? (
+          COPY.results.notFoundTitle
+        ) : tooMany ? (
+          COPY.results.possibleTitle(bestCount)
+        ) : (
+          <span lang="en">{COPY.results.title}</span>
+        )}
       </h1>
-      <p data-testid="results-subtitle" className="mt-1 text-base text-ink-secondary">
-        {noneFound ? noMatchSubtitle(groups.length, unmatchedKeys) : defaultSubtitle}
-      </p>
+      {(noneFound || !tooMany || districtSubtitle) && (
+        <p data-testid="results-subtitle" className="mt-1 text-base text-ink-secondary">
+          {noneFound ? noMatchSubtitle(groups.length, unmatchedKeys) : tooMany ? districtSubtitle : defaultSubtitle}
+        </p>
+      )}
       {totalAddresses != null && (
         <p data-testid="limit-notice" className="mt-1 text-sm font-bold text-ink-secondary">
           {COPY.results.bestAddresses(new Set(candidates.map((c) => groupKey(c))).size, totalAddresses)}
@@ -209,7 +230,14 @@ export function ShortlistView({
         </button>
       )}
 
-      {(noDateMatch || noSurfaceMatch) && (
+      {tooMany && (
+        <div role="status" data-testid="too-many-banner" className="rounded-field bg-highlight px-4 py-3 text-sm font-bold text-ink">
+          {COPY.results.tooMany(bestCount)}
+        </div>
+      )}
+
+      {/* Quand tous les candidats sont « Peu probable », le sous-titre dit déjà ce qui ne correspond pas. */}
+      {!noneFound && (noDateMatch || noSurfaceMatch) && (
         <div
           role="status"
           data-testid="no-match-notice"
@@ -217,7 +245,6 @@ export function ShortlistView({
         >
           {noDateMatch && <p>{COPY.results.noDateMatch}</p>}
           {noSurfaceMatch && <p>{COPY.results.noSurfaceMatch}</p>}
-          {allUnlikely && <p className="mt-1 font-normal text-ink-secondary">{COPY.results.unlikelyOnly}</p>}
         </div>
       )}
 
@@ -243,6 +270,8 @@ export function ShortlistView({
                   key={g.key}
                   group={g}
                   rank={index + 1}
+                  consoSaisie={query.consoEpMin}
+                  gesSaisie={query.emissionGesMin}
                   isTop={index === 0 && g.primary.level !== 'peu_probable'}
                   kept={g.primary.status === 'confirme'}
                   discarded={g.primary.status === 'ecarte'}

@@ -39,7 +39,18 @@ export const COPY = {
     diagnostics: (n: number) => `${n} diagnostics`,
     // Plus d'adresses trouvées que la limite : seules les meilleures sont gardées.
     bestAddresses: (shown: number, total: number) => `${shown} meilleures adresses sur ${total}`,
-    inDpe: (conso: string, ges: string | null) => `${conso} kWh/m²/an${ges ? ` · ${ges} kg CO₂/m²/an` : ''} dans le DPE`,
+    // Valeurs du DPE : seulement celles qui diffèrent de la valeur saisie.
+    inDpe: (conso: string | null, ges: string | null) =>
+      [conso ? `${conso} kWh/m²/an` : null, ges ? `${ges} kg CO₂/m²/an` : null].filter(Boolean).join(' · ') + ' dans le DPE',
+    // Trop d'adresses au meilleur niveau : titre neutre + bandeau (règle d'unicité).
+    possibleTitle: (n: number) => `${n} adresses possibles`,
+    tooMany: (n: number) =>
+      `${n} adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE, l'année ou l'étage pour les départager.`,
+    // Adresse du DPE sans numéro de voie.
+    noNumberSuffix: '(numéro non précisé)',
+    noNumberHelp:
+      'Le diagnostic ne précise pas le numéro. Cherche les résidences de cette rue ou ajoute l\'étage et l\'année.',
+    approxPosition: 'Position approximative (numéro non précisé)',
     confirmed: 'Confirmé',
     contradicted: 'Contredit',
     unverified: 'Non vérifié',
@@ -53,6 +64,8 @@ export const COPY = {
     title: 'Le bien reste introuvable.',
     text: "Aucune adresse ne correspond à ces critères. Essaie d'élargir le quartier.",
   },
+
+  arrondissementsHint: 'Décoche pour choisir des arrondissements',
 
   login: {
     rateLimited: 'Patiente une minute avant de redemander un lien.',
@@ -90,9 +103,28 @@ export function resultsSubtitle(
   chercherToutMarseille: boolean
 ): string {
   const count = COPY.resultsCount(candidatePostalCodes.length);
-  const distinct = Array.from(new Set(candidatePostalCodes));
-  const label = !chercherToutMarseille && distinct.length === 1 ? districtLabel(distinct[0]) : null;
+  const label = resultsDistrict(candidatePostalCodes, chercherToutMarseille);
   return label ? `${label} · ${count}` : count;
+}
+
+/** « Marseille 4e » si tous les candidats sont dans le même arrondissement (hors « Tout Marseille »), sinon null. */
+export function resultsDistrict(candidatePostalCodes: string[], chercherToutMarseille: boolean): string | null {
+  const distinct = Array.from(new Set(candidatePostalCodes));
+  return !chercherToutMarseille && distinct.length === 1 ? districtLabel(distinct[0]) : null;
+}
+
+/** Les DPE actuels datent de juillet 2021 ou après (réforme du DPE). */
+export const DPE_MIN_DATE = '2021-07-01';
+
+/**
+ * Avertissement (non bloquant) sur une date de DPE improbable : antérieure à
+ * juillet 2021 ou dans le futur. `today` : AAAA-MM-JJ, injectable pour les tests.
+ */
+export function dpeDateWarning(iso: string, today: string = new Date().toISOString().slice(0, 10)): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  if (iso < DPE_MIN_DATE) return 'Cette date semble trop ancienne : les DPE actuels datent de juillet 2021 ou après.';
+  if (iso > today) return 'Cette date est dans le futur : vérifie-la.';
+  return null;
 }
 
 /** Étage affiché : « Rez-de-chaussée » pour 0, sinon « Étage N ». */

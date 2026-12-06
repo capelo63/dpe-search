@@ -4,7 +4,8 @@ import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { ScoredCandidate } from '@/lib/scoring';
-import { toTitleCase } from '@/lib/format-address';
+import { toTitleCase, streetOnly, hasStreetNumber } from '@/lib/format-address';
+import { COPY } from '@/lib/copy';
 
 // Tuiles IGN Plan v2, Géoplateforme, licence ouverte — aucune clé requise.
 // ⚠️ Piège vérifié empiriquement (curl direct, tuiles réelles récupérées) :
@@ -22,12 +23,14 @@ function popupHtml(c: ScoredCandidate, rank: number): string {
       : null;
   // URL de recherche Pappers Immobilier construite à partir de l'adresse —
   // pattern non vérifié par curl (contrairement à BAN/ADEME/BDNB), à confirmer.
-  const adresse = toTitleCase(c.adresse);
+  const approx = !hasStreetNumber(c.adresse);
+  const adresse = toTitleCase(streetOnly(c.adresse)) + (approx ? ` ${COPY.results.noNumberSuffix}` : '');
   const pappers = `https://immobilier.pappers.fr/recherche?q=${encodeURIComponent(adresse)}`;
 
   return `
     <div style="font-family:inherit;font-size:13px;line-height:1.5;min-width:190px;color:#14213D">
       <div style="font-weight:800;margin-bottom:4px">${rank}. ${escapeHtml(adresse)}</div>
+      ${approx ? `<div style="font-style:italic">${escapeHtml(COPY.results.approxPosition)}</div>` : ''}
       <div>DPE ${escapeHtml(c.consoEp?.toString() ?? '–')} kWh/m²/an · ${escapeHtml(c.emissionGes?.toString() ?? '–')} kgCO2/m²/an</div>
       <div>Nb niveaux : ${c.bdnbNbNiveau ?? '–'} · Nb lots : ${c.bdnbNbLots ?? '–'} · Année : ${c.bdnbAnneeConstruction ?? '–'}</div>
       <div style="margin-top:6px;display:flex;gap:10px">
@@ -52,7 +55,7 @@ function escapeHtml(s: string): string {
  * (survol, cf. .dpe-marker-highlighted) l'écraserait sinon — même piège que
  * l'ancien marker SVG, cf. app/globals.css.
  */
-function createMarkerElement(rank: number, isTop: boolean): HTMLDivElement {
+function createMarkerElement(rank: number, isTop: boolean, approx: boolean): HTMLDivElement {
   const outer = document.createElement('div');
   const pin = document.createElement('div');
   pin.className = [
@@ -61,6 +64,11 @@ function createMarkerElement(rank: number, isTop: boolean): HTMLDivElement {
       ? 'h-9 w-9 bg-primary text-base text-white shadow-[0_2px_6px_rgba(20,33,61,0.35)]'
       : 'h-7 w-7 border-2 border-ink bg-white text-xs text-ink shadow-[0_2px_6px_rgba(20,33,61,0.25)]',
   ].join(' ');
+  if (approx) {
+    // Position approximative (adresse sans numéro : centre de la rue) : contour en pointillés + halo.
+    pin.setAttribute('data-approx', 'true');
+    pin.classList.add('border-2', 'border-dashed', 'ring-4', 'ring-primary/25');
+  }
   pin.textContent = String(rank);
   outer.appendChild(pin);
   return outer;
@@ -129,7 +137,7 @@ export function CarteCandidats({
         );
 
       for (const { c, rank } of withCoords) {
-        const element = createMarkerElement(rank, rank === 1);
+        const element = createMarkerElement(rank, rank === 1, !hasStreetNumber(c.adresse));
         const marker = new maplibregl.Marker({ element })
           .setLngLat([c.longitude, c.latitude])
           .setPopup(new maplibregl.Popup({ offset: 24 }).setHTML(popupHtml(c, rank)))

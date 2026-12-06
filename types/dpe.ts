@@ -193,9 +193,10 @@ export const newSearchQuerySchema = z
     message: 'Le nb de lots min doit être ≤ au nb de lots max',
     path: ['nbLotsMax'],
   })
-  .refine((data) => data.emissionGes != null || data.etage != null, {
-    message: "Sans émission GES, l'étage est requis pour garder une recherche exploitable",
-    path: ['etage'],
+  // Garde-fou de volume : la conso seule peut renvoyer plus de 2 000 lignes. L'étage, lui, est facultatif.
+  .refine((data) => data.emissionGes != null || data.surfaceApprox != null, {
+    message: 'Indique le GES ou la surface : la consommation seule renvoie trop de logements.',
+    path: ['surfaceApprox'],
   })
   .refine((data) => data.chercherToutMarseille || data.codesPostaux.length > 0, {
     message: 'Sélectionne au moins un arrondissement, ou "Tout Marseille"',

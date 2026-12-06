@@ -75,3 +75,27 @@ export function keepBestAddresses<T extends Pick<ScoredCandidate, 'identifiantBa
   const kept = new Set(groups.slice(0, max).flatMap((g) => g.indexes));
   return { keptIndexes: items.map((_, i) => i).filter((i) => kept.has(i)), totalAddresses: groups.length };
 }
+
+/** Au plus ce nombre d'adresses peut être « Très probable » ; au-delà, elles passent « Possible ». */
+export const MAX_TOP_ADDRESSES = 3;
+
+/**
+ * Règle d'unicité : « Très probable » n'a de sens que si peu d'adresses
+ * l'atteignent. S'il y en a plus de MAX_TOP_ADDRESSES (adresses distinctes,
+ * pas diagnostics), toutes passent « Possible » ; l'ordre ne change pas.
+ * Évaluée sur les groupes affichés, donc recalculée quand un filtre ou la
+ * date de l'annonce réduit la liste.
+ */
+export function applyUniquenessRule(groups: CandidateGroup[]): { groups: CandidateGroup[]; demoted: boolean } {
+  const top = groups.filter((g) => g.primary.level === 'tres_probable').length;
+  if (top <= MAX_TOP_ADDRESSES) return { groups, demoted: false };
+  const demote = (c: ScoredCandidate): ScoredCandidate => (c.level === 'tres_probable' ? { ...c, level: 'possible' } : c);
+  return {
+    demoted: true,
+    groups: groups.map((g) =>
+      g.primary.level === 'tres_probable'
+        ? { ...g, primary: demote(g.primary), members: g.members.map(demote) }
+        : g
+    ),
+  };
+}

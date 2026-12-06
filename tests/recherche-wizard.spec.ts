@@ -168,3 +168,57 @@ test('annonce collée (conso + GES + étage détectés) : ne reste que quartier,
   await page.waitForURL(/step=details/);
   expect(await progressText(page)).toBe('Dernière étape');
 });
+
+// --- Finitions : étage facultatif, aide « Tout Marseille », date improbable, garde-fou de volume ---
+
+test('étape étage : facultative (Continuer actif champ vide, avec ou sans GES)', async ({ page }) => {
+  await page.goto('/recherche?step=etage');
+  await expect(page.locator('button:has-text("Continuer")')).toBeEnabled();
+  await expect(page.locator('button:has-text("Je ne sais pas, passer")')).toBeVisible();
+});
+
+test('étape quartier : « Décoche pour choisir des arrondissements » sous « Tout Marseille » coché', async ({ page }) => {
+  await page.goto('/recherche?step=quartier');
+  const hint = page.locator('[data-testid="tout-marseille-hint"]');
+  await expect(hint).toHaveCount(0);
+  await page.locator('input[name="tout-marseille"]').check();
+  await expect(hint).toHaveText('Décoche pour choisir des arrondissements');
+  await page.locator('input[name="tout-marseille"]').uncheck();
+  await expect(hint).toHaveCount(0);
+});
+
+test('date du DPE improbable : avertissement avant juillet 2021 et dans le futur, rien pour une date plausible', async ({ page }) => {
+  await page.goto('/recherche?step=details');
+  await page.locator('summary:has-text("Ajouter des détails")').click();
+  const date = page.locator('input[type="date"]');
+  const warning = page.locator('[data-testid="date-warning"]');
+
+  await date.fill('2026-05-19');
+  await expect(warning).toHaveCount(0);
+  await date.fill('2021-06-30');
+  await expect(warning).toContainText('trop ancienne');
+  await date.fill('2021-07-01');
+  await expect(warning).toHaveCount(0);
+  await date.fill('2099-01-01');
+  await expect(warning).toContainText('dans le futur');
+});
+
+test('garde-fou de volume : conso seule (ni GES ni surface) refusée, avec le champ surface ouvert et le message', async ({ page }) => {
+  await page.goto('/recherche');
+  await page.waitForURL(/step=conso/);
+  await typeDigitByDigit(page, 'input[inputmode="decimal"]', '150');
+  await page.locator('button:has-text("Continuer")').click();
+  await page.waitForURL(/step=ges/);
+  await page.locator('button:has-text("Je ne sais pas, passer")').click();
+  await page.waitForURL(/step=etage/);
+  await page.locator('button:has-text("Je ne sais pas, passer")').click(); // l'étage n'est plus exigé
+  await page.waitForURL(/step=quartier/);
+  await page.locator('input[name="tout-marseille"]').check();
+  await page.locator('button:has-text("Continuer")').click();
+  await page.waitForURL(/step=details/);
+
+  await page.locator('button:has-text("Voir les résultats")').click();
+  await expect(page.getByText('Indique le GES ou la surface')).toBeVisible();
+  await expect(page.getByText('Surface habitable (m²)')).toBeVisible(); // le panneau de détails s'est ouvert
+  expect(stepOf(page.url())).toBe('details');
+});
