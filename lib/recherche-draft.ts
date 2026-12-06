@@ -1,10 +1,16 @@
 import type { ParsedAnnonce } from '@/lib/parse-annonce';
+import type { CaptureField, Reliability } from '@/lib/capture/types';
 
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
 
 export type RechercheDraft = {
   raw: string;
   parsed: ParsedAnnonce;
+  /**
+   * Présent seulement pour un import par capture : fiabilité de chaque valeur
+   * (jamais l'image elle-même). Absent = brouillon issu du texte collé.
+   */
+  capture?: { reliability: Record<CaptureField, Reliability> };
 };
 
 /**

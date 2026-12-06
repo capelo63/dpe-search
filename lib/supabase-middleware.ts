@@ -50,7 +50,11 @@ function buildCsp(nonce: string): string {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
-    "img-src 'self' data: https://data.geopf.fr",
+    // blob: = aperçu LOCAL de la capture d'écran (URL d'objet, jamais envoyée).
+    "img-src 'self' blob: data: https://data.geopf.fr",
+    // Worker OCR (Tesseract.js) auto-hébergé dans /ocr/v1/. Sous 'strict-dynamic',
+    // 'self' est ignoré dans script-src : sans cette directive le worker serait bloqué.
+    "worker-src 'self'",
     `connect-src 'self' https://data.geopf.fr${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
   ].join('; ');
 }
