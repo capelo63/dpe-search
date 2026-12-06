@@ -34,6 +34,7 @@ test('visiteur déconnecté : "Trouver les adresses" sauvegarde le brouillon et 
   await page.goto('/login');
   await page.goto('/');
 
+  await page.getByRole('button', { name: /Colle le texte de l/ }).click();
   await page.locator('#annonce').fill(ANNONCE);
   await page.locator('button:has-text("Trouver les adresses")').click();
 

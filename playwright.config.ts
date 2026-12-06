@@ -61,7 +61,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testMatch: ['recherche-wizard.spec.ts', 'historique.spec.ts'],
+      testMatch: ['recherche-wizard.spec.ts', 'historique.spec.ts', 'import-capture.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3919' },
     },
     // Émulation mobile en Chromium (seul moteur installé dans cet
@@ -69,7 +69,7 @@ export default defineConfig({
     // WebKit par défaut et échouerait faute de binaire WebKit local.
     {
       name: 'mobile-chromium',
-      testMatch: 'recherche-wizard.spec.ts',
+      testMatch: ['recherche-wizard.spec.ts', 'import-capture.spec.ts'],
       use: { ...devices['Pixel 7'], baseURL: 'http://localhost:3919' },
     },
     {
@@ -79,7 +79,7 @@ export default defineConfig({
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],
