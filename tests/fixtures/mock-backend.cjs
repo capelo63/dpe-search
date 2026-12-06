@@ -12,7 +12,7 @@ const query = (id, o = {}) => ({
   id, created_at: '2026-12-06T10:00:00Z', user_id: 'u1', code_postal: '13004', codes_postaux: ['13004'],
   etiquette_dpe: 'C', etiquette_ges: 'D', conso_ep_min: 148, conso_ep_max: 148, emission_ges_min: 32,
   emission_ges_max: 32, surface_min: null, surface_max: null, etage_min: null, etage_max: null,
-  nb_lots_min: null, nb_lots_max: null, nb_niveau_max: null, annee_construction_max: null, date_dpe: null,
+  nb_lots_min: null, nb_lots_max: null, nb_niveau_max: null, annee_construction_max: null, annee_construction: null, date_dpe: null,
   chercher_tout_marseille: false, listing_url: null, listing_agence: null, listing_prix: null, notes: null, ...o,
 });
 const cand = (qid, i, o = {}) => ({
@@ -36,7 +36,7 @@ const fixtures = {
     q: query('q-boisson', {
       code_postal: '13004', conso_ep_min: 206, conso_ep_max: 206, emission_ges_min: 8, emission_ges_max: 8,
       surface_min: 86 * 0.85, surface_max: 86 * 1.15, nb_niveau_max: 3, nb_lots_min: 10, nb_lots_max: 15,
-      annee_construction_max: 1900,
+      annee_construction: 1900,
     }),
     cands: [
       cand('q-boisson', 1, {
@@ -44,6 +44,21 @@ const fixtures = {
         conso_ep: 206, emission_ges: 8, surface_habitable: 85.9, date_etablissement_dpe: '2026-07-02',
         date_visite_diagnostiqueur: '2026-07-01', ademe_periode_construction: 'avant 1948',
         bdnb_annee_construction: 1900, bdnb_nb_niveau: 3, bdnb_nb_lots: 10, bdnb_enriched_at: '2026-12-06T10:00:00Z',
+      }),
+    ],
+  },
+  // Ancienne recherche : annee_construction_max (« construit avant 1955 ») renseignée, annee_construction absente.
+  // Le bâtiment (BDNB 1900) contredirait 1955 si la valeur était lue comme une année à ±1 an.
+  'q-ancienne': {
+    q: query('q-ancienne', {
+      code_postal: '13004', conso_ep_min: 206, conso_ep_max: 206, surface_min: 86 * 0.85, surface_max: 86 * 1.15,
+      annee_construction_max: 1955,
+    }),
+    cands: [
+      cand('q-ancienne', 1, {
+        ademe_numero: '2613E1799295J', identifiant_ban: '13204_1262_00025', adresse: '25 BOULEVARD BOISSON 13004 MARSEILLE',
+        conso_ep: 206, emission_ges: 8, surface_habitable: 85.9, bdnb_annee_construction: 1900,
+        bdnb_enriched_at: '2026-12-06T10:00:00Z',
       }),
     ],
   },

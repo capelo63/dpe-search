@@ -531,7 +531,7 @@ const CONTRAINTES = {
   nbLotsMin: 10,
   nbLotsMax: 15,
   // Sémantique « année du bâtiment ±1 » (BDNB : 25 boulevard Boisson = 1900).
-  anneeConstructionMax: 1900,
+  anneeConstruction: 1900,
   surfaceApprox: 86,
   surfaceTolerance: 0.15, // +/- 15%
 };
@@ -595,7 +595,7 @@ function buildSearchQueryStub(overrides: Partial<SearchQuery>): SearchQuery {
     nbLotsMin: CONTRAINTES.nbLotsMin,
     nbLotsMax: CONTRAINTES.nbLotsMax,
     nbNiveauMax: CONTRAINTES.nbNiveauMax,
-    anneeConstructionMax: CONTRAINTES.anneeConstructionMax,
+    anneeConstruction: CONTRAINTES.anneeConstruction,
     dateDpe: null,
     chercherToutMarseille: false,
     listingUrl: null,
@@ -764,7 +764,7 @@ async function runApiFlowTest(): Promise<'ok' | 'fail' | 'skipped'> {
         nbNiveauMax: CONTRAINTES.nbNiveauMax,
         nbLotsMin: CONTRAINTES.nbLotsMin,
         nbLotsMax: CONTRAINTES.nbLotsMax,
-        anneeConstructionMax: CONTRAINTES.anneeConstructionMax,
+        anneeConstruction: CONTRAINTES.anneeConstruction,
       }),
     });
     const body = await res.json();
