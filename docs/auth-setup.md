@@ -54,6 +54,7 @@ Objet : `Ton code de connexion : {{ .Token }}`
 <p>Ton code à 6 chiffres :</p>
 <p style="font-size:28px;font-weight:bold;letter-spacing:6px">{{ .Token }}</p>
 <p>Saisis-le sur la page de connexion : ça marche depuis n'importe quel navigateur ou appareil.</p>
+<p>Ce code est valable 1 heure.</p>
 <p>Tu peux aussi <a href="{{ .ConfirmationURL }}">cliquer ici pour te connecter</a>
 (à ouvrir dans le même navigateur que celui où tu as demandé le lien).</p>
 <p>Si tu n'es pas à l'origine de cette demande, ignore cet e-mail.</p>
