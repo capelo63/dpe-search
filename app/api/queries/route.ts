@@ -74,8 +74,6 @@ export async function POST(request: Request) {
       chercherToutMarseille: input.chercherToutMarseille,
       surfaceMin,
       surfaceMax,
-      etageMin: input.etage ?? null,
-      etageMax: input.etage ?? null,
     });
   } catch (err) {
     return NextResponse.json(
@@ -86,7 +84,7 @@ export async function POST(request: Request) {
 
   // Quota BDNB (offre Open, plafond mensuel) : on n'enrichit que les
   // candidats les plus pertinents d'après ce qu'ADEME fournit déjà (surface,
-  // date, étage, année du DPE), jamais les ~100+ résultats bruts ; les clés
+  // date, année du DPE), jamais les ~100+ résultats bruts ; les clés
   // sans numéro de voie, les doublons et les clés déjà vues sont en plus
   // évités dans lib/bdnb.ts::enrichBuildings. Les candidats non enrichis
   // restent dans la shortlist, avec des critères BDNB « non vérifiés ».
@@ -234,6 +232,7 @@ function buildCandidate(
     dateEtablissementDpe: m.dateEtablissementDpe,
     dateVisiteDiagnostiqueur: m.dateVisiteDiagnostiqueur,
     dateReceptionDpe: m.dateReceptionDpe,
+    etageAdeme: m.numeroEtageAppartement,
     anneeConstructionAdeme: m.anneeConstruction,
     periodeConstruction: m.periodeConstruction,
     bdnbAnneeConstruction: enrichment?.anneeConstruction ?? null,

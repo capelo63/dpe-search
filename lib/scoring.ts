@@ -10,7 +10,7 @@ import type { Candidate, SearchQuery } from '@/types/dpe';
  */
 export type CriterionStatus = 'confirmed' | 'contradicted' | 'unverified';
 
-export type CriterionKey = 'conso' | 'ges' | 'etage' | 'surface' | 'date' | 'annee' | 'niveaux' | 'lots';
+export type CriterionKey = 'conso' | 'ges' | 'surface' | 'date' | 'annee' | 'niveaux' | 'lots';
 
 export type Criterion = {
   key: CriterionKey;
@@ -22,6 +22,17 @@ export type Criterion = {
 
 export type ConfidenceLevel = 'tres_probable' | 'possible' | 'peu_probable';
 
+/**
+ * Indicateur d'étage, affiché sur la carte. N'est PAS un critère : il n'entre
+ * ni dans confirmed / contradicted / unverified, ni dans le niveau, ni dans
+ * le classement — l'étage ne doit jamais éliminer ni départager un candidat
+ * (absent ou numéroté autrement dans bien des DPE).
+ */
+export type EtageIndicator = {
+  status: 'confirmed' | 'absent' | 'different';
+  label: string;
+};
+
 export type CandidateScore = {
   /** Seulement les critères saisis sur la recherche (les autres n'existent pas). */
   criteria: Criterion[];
@@ -29,6 +40,8 @@ export type CandidateScore = {
   contradicted: Criterion[];
   unverified: Criterion[];
   level: ConfidenceLevel;
+  /** Indicateur d'étage (`null` si aucun étage saisi). Sans effet sur le niveau ni le tri. */
+  etage: EtageIndicator | null;
   /** Écart relatif de surface par rapport à la surface saisie (0 = identique), `null` si inconnu. */
   surfaceGap: number | null;
 };
@@ -59,6 +72,7 @@ export type ScorableCandidate = Pick<
   | 'dateEtablissementDpe'
   | 'dateVisiteDiagnostiqueur'
   | 'dateReceptionDpe'
+  | 'etageAdeme'
   | 'anneeConstructionAdeme'
   | 'periodeConstruction'
   | 'bdnbAnneeConstruction'
@@ -112,7 +126,7 @@ function fmt(n: number): string {
  *    ne départagent pas les candidats).
  * Conso EP et émission GES apparaissent comme critères (confirmés si égaux à
  * la valeur saisie, « non vérifiés » si seulement proches — repli ±0,5) mais
- * ne sont jamais discriminants — l'étage non plus (pré-filtre exact ADEME).
+ * ne sont jamais discriminants. L'étage n'est pas un critère : simple indicateur (etageIndicator).
  */
 export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate): CandidateScore {
   const criteria: Criterion[] = [];
@@ -122,7 +136,6 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
 
   add(consoCriterion(query, candidate));
   add(gesCriterion(query, candidate));
-  add(etageCriterion(query));
   add(surfaceCriterion(query, candidate));
   add(dateCriterion(query, candidate));
   add(anneeCriterion(query, candidate));
@@ -144,7 +157,7 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
       ? Math.abs(candidate.surfaceHabitable - target) / target
       : null;
 
-  return { criteria, confirmed, contradicted, unverified, level, surfaceGap };
+  return { criteria, confirmed, contradicted, unverified, level, etage: etageIndicator(query, candidate), surfaceGap };
 }
 
 /**
@@ -186,21 +199,19 @@ function gesCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | nu
   };
 }
 
+function etageText(n: number): string {
+  return n === 0 ? 'Rez-de-chaussée' : `Étage ${n}`;
+}
+
 /**
- * L'étage est un filtre exact côté ADEME (numero_etage_appartement) : tout
- * candidat renvoyé pour une recherche avec étage a donc la donnée, et elle
- * correspond. Affiché « confirmé » dès que l'étage est saisi, mais NON
- * discriminant : étant déjà un pré-filtre, il ne départage pas les
- * candidats et ne suffit pas à porter un candidat à « Très probable ».
+ * Indicateur d'étage (jamais un critère, jamais un filtre) : « Étage 5
+ * confirmé », « Étage non renseigné » ou « Étage différent (le DPE indique 3) ».
  */
-function etageCriterion(query: ScoringQuery): Criterion | null {
+export function etageIndicator(query: ScoringQuery, c: ScorableCandidate): EtageIndicator | null {
   if (query.etageMin == null) return null;
-  return {
-    key: 'etage',
-    label: query.etageMin === 0 ? 'Rez-de-chaussée' : `Étage ${query.etageMin}`,
-    status: 'confirmed',
-    discriminating: false,
-  };
+  if (c.etageAdeme == null) return { status: 'absent', label: 'Étage non renseigné' };
+  if (c.etageAdeme === query.etageMin) return { status: 'confirmed', label: `${etageText(query.etageMin)} confirmé` };
+  return { status: 'different', label: `Étage différent (le DPE indique ${c.etageAdeme})` };
 }
 
 function surfaceCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {

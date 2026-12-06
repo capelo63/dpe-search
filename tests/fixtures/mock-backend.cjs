@@ -29,7 +29,7 @@ const cand = (qid, i, o = {}) => ({
 const fixtures = {
   'q-etage-seul': {
     q: query('q-etage-seul', { etage_min: 0, etage_max: 0 }),
-    cands: [cand('q-etage-seul', 1, { adresse: '1 RUE A 13004 MARSEILLE', identifiant_ban: 'a1' })],
+    cands: [cand('q-etage-seul', 1, { adresse: '1 RUE A 13004 MARSEILLE', identifiant_ban: 'a1', ademe_etage: 0 })],
   },
   // Boisson : surface 86 ±15 %, année 1900, 3 niveaux max, 10 à 15 logements. Données BDNB présentes.
   'q-boisson': {
@@ -80,6 +80,13 @@ const ADEME_BIENICI = [
   ademe({ numero_dpe: '2513E2344791Y', identifiant_ban: '13204_8167', adresse_ban: 'Boulevard de roux prolonge 13004 Marseille', surface_habitable_logement: 52.3, date_etablissement_dpe: '2025-07-16', date_visite_diagnostiqueur: '2025-07-15', date_reception_dpe: '2025-07-16', annee_construction: 1957, periode_construction: '1948-1974', _geopoint: '43.308535,5.408798' }),
   ademe({ numero_dpe: '2613E2488625B', identifiant_ban: '13204_3015_00014', adresse_ban: '14 Rue edouard deiss 13004 Marseille', surface_habitable_logement: 60.9, date_etablissement_dpe: '2026-09-29', date_reception_dpe: '2026-09-29', periode_construction: '1948-1974', _geopoint: '43.311661,5.402175' }),
 ];
+// Cas SeLoger : conso 172, GES 26, surface 50 m², tout Marseille. Les DPE indiquent l'étage 0
+// (Chave, Tyrans) ou pas d'étage du tout (Bonnefoy) : aucun n'est au 5e étage saisi par l'utilisateur.
+const ADEME_SELOGER = [
+  ademe({ numero_dpe: '2613E1000001A', identifiant_ban: '13204_1900_00301', adresse_ban: '301 Boulevard chave 13004 Marseille', conso_5_usages_par_m2_ep: 172, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 50.1, numero_etage_appartement: 0, _geopoint: '43.3010,5.4040' }),
+  ademe({ numero_dpe: '2613E1000002B', identifiant_ban: '13204_9100_00019', adresse_ban: '19 Rue des tyrans 13007 Marseille', code_postal_ban: '13007', conso_5_usages_par_m2_ep: 172, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 51.9, numero_etage_appartement: 0, _geopoint: '43.2870,5.3660' }),
+  ademe({ numero_dpe: '2613E1000003C', identifiant_ban: '13204_700_00007', adresse_ban: '7 Rue bonnefoy 13006 Marseille', code_postal_ban: '13006', conso_5_usages_par_m2_ep: 172, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 49.5, numero_etage_appartement: undefined, _geopoint: '43.2900,5.3800' }),
+];
 const ADEME_BOISSON = [
   ademe({ numero_dpe: '2613E1799295J', identifiant_ban: '13204_1262_00025', adresse_ban: '25 Boulevard boisson 13004 Marseille', conso_5_usages_par_m2_ep: 206, emission_ges_5_usages_par_m2: 8, surface_habitable_logement: 85.9, date_etablissement_dpe: '2026-07-02', date_visite_diagnostiqueur: '2026-07-01', date_reception_dpe: '2026-07-02', periode_construction: 'avant 1948', _geopoint: '43.30,5.40' }),
 ];
@@ -108,7 +115,11 @@ http
     }
     if (p === '/ademe') {
       const qs = u.searchParams.get('qs') || '';
-      const rows = qs.includes('conso_5_usages_par_m2_ep:206') ? ADEME_BOISSON : ADEME_BIENICI;
+      let rows = qs.includes('conso_5_usages_par_m2_ep:206') ? ADEME_BOISSON : qs.includes('conso_5_usages_par_m2_ep:172') ? ADEME_SELOGER : ADEME_BIENICI;
+      // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.
+      // L'application ne doit JAMAIS l'envoyer (l'étage n'élimine pas) : si elle le fait, les résultats se vident.
+      const m = /numero_etage_appartement:(\d+)/.exec(qs);
+      if (m) rows = rows.filter((r) => r.numero_etage_appartement === Number(m[1]));
       return send(res, 200, { total: rows.length, results: rows });
     }
     if (p === '/bdnb') return send(res, 504); // BDNB indisponible : la recherche doit aboutir quand même.

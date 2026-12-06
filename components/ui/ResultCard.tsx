@@ -84,6 +84,15 @@ export function ResultCard({
       )}
 
       <div className="mt-4 space-y-1.5 border-t border-border pt-4 text-sm">
+        {candidate.etage && (
+          <p
+            data-testid="etage-indicator"
+            data-status={candidate.etage.status}
+            className={candidate.etage.status === 'confirmed' ? 'text-ink' : 'text-muted-foreground'}
+          >
+            {candidate.etage.label}
+          </p>
+        )}
         <CriteriaRow title={COPY.results.confirmed} mark="✓" items={candidate.confirmed} className="text-ink" />
         <CriteriaRow
           title={COPY.results.contradicted}

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { normalizeAdemeLine, sanitizeAdemeAnnee, sanitizeAdemeDate, type RawAdemeLine } from '../lib/ademe';
+import { searchDpe, normalizeAdemeLine, sanitizeAdemeAnnee, sanitizeAdemeDate, type RawAdemeLine } from '../lib/ademe';
 import { normalizeBdnbLine } from '../lib/bdnb';
 
 // Les colonnes Supabase date_* (date) et ademe_annee_construction (integer)
@@ -61,4 +61,24 @@ test('les trois dates invalides deviennent null sans erreur', () => {
 test('BDNB annee_construction décimale arrondie (colonne integer)', () => {
   const e = normalizeBdnbLine({ batiment_groupe_id: 'bg', libelle_adr_principale_ban: 'x', hauteur_mean: null, annee_construction: 1950.4, nb_log: 5, nb_log_rnc: null, nb_niveau: 3, surface_emprise_sol: null, classe_bilan_dpe: null });
   expect(e.anneeConstruction).toBe(1950);
+});
+
+test('requête ADEME : aucune clause sur l\'étage, quelle que soit la recherche', async () => {
+  const realFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    await searchDpe({ codesPostaux: [], chercherToutMarseille: true, consoEp: 172, emissionGes: 26, surfaceMin: 42, surfaceMax: 58 });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  expect(urls.length).toBeGreaterThan(0);
+  for (const u of urls) {
+    const qs = new URL(u).searchParams.get('qs') ?? '';
+    expect(qs).toContain('conso_5_usages_par_m2_ep');
+    expect(qs).not.toContain('numero_etage');
+  }
 });

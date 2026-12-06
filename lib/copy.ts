@@ -48,7 +48,7 @@ export const COPY = {
 
   empty: {
     title: 'Le bien reste introuvable.',
-    text: "Aucune adresse ne correspond à ces critères. Essaie d'élargir le quartier ou de retirer l'étage.",
+    text: "Aucune adresse ne correspond à ces critères. Essaie d'élargir le quartier.",
   },
 
   login: {

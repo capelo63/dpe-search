@@ -106,6 +106,7 @@ export type CandidateRow = {
   date_etablissement_dpe: string | null;
   date_visite_diagnostiqueur: string | null;
   date_reception_dpe: string | null;
+  ademe_etage: number | null;
   ademe_annee_construction: number | null;
   ademe_periode_construction: string | null;
   bdnb_annee_construction: number | null;
@@ -136,6 +137,7 @@ export function candidateFromRow(row: CandidateRow): Candidate {
     dateEtablissementDpe: row.date_etablissement_dpe,
     dateVisiteDiagnostiqueur: row.date_visite_diagnostiqueur,
     dateReceptionDpe: row.date_reception_dpe,
+    etageAdeme: row.ademe_etage ?? null,
     anneeConstructionAdeme: row.ademe_annee_construction,
     periodeConstruction: row.ademe_periode_construction,
     bdnbAnneeConstruction: row.bdnb_annee_construction,
@@ -166,6 +168,7 @@ export function candidateToInsertRow(c: NewCandidate): Omit<CandidateRow, 'id' |
     date_etablissement_dpe: c.dateEtablissementDpe,
     date_visite_diagnostiqueur: c.dateVisiteDiagnostiqueur,
     date_reception_dpe: c.dateReceptionDpe,
+    ademe_etage: c.etageAdeme,
     ademe_annee_construction: c.anneeConstructionAdeme,
     ademe_periode_construction: c.periodeConstruction,
     bdnb_annee_construction: c.bdnbAnneeConstruction,

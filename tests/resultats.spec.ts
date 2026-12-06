@@ -171,11 +171,10 @@ test('cas Boisson (parcours réel, BDNB en 504) : la recherche aboutit, reste «
   await expect(page.locator('[data-testid="results-subtitle"]')).toContainText('1 adresse probable');
 });
 
-test('étage seul : affiché « confirmé » mais le candidat reste « Possible »', async ({ page }) => {
+test('étage seul : indicateur « confirmé » mais le candidat reste « Possible »', async ({ page }) => {
   await page.goto('/shortlist/q-etage-seul');
   const card = page.locator('[data-testid="result-card"]').first();
-  await expect(card).toContainText('Confirmé');
-  await expect(card).toContainText('Rez-de-chaussée');
+  await expect(card.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
   await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
 });
 
@@ -196,6 +195,7 @@ test('ancienne recherche (annee_construction_max = 1955) : champ année non pré
 });
 
 test('« Modifier la recherche » : écran d\'édition complet et prérempli, retour, relance avec une autre surface', async ({ page }) => {
+  test.setTimeout(60_000); // première compilation de /recherche en dev
   const { body } = await createQuery(page, {
     consoEp: 148,
     emissionGes: 32,
@@ -253,4 +253,54 @@ test('« Modifier la recherche » : écran d\'édition complet et prérempli, re
   // L'ancienne recherche est toujours consultable.
   await page.goto(resultsUrl);
   await expect(page.locator('main span.rounded-full').filter({ hasText: /^55 m²$/ })).toHaveCount(1);
+});
+
+// Cas SeLoger : conso 172, GES 26, surface 50 m², tout Marseille. Le faux ADEME se comporte comme le vrai :
+// une clause d'étage vide les résultats. L'étage saisi (5) ne doit rien éliminer.
+const SELOGER = {
+  consoEp: 172,
+  emissionGes: 26,
+  chercherToutMarseille: true,
+  codesPostaux: [],
+  surfaceApprox: 50,
+  surfaceTolerancePct: 15,
+};
+
+test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat que sans étage), indicateur « différent » / « non renseigné »', async ({ page }) => {
+  const sans = await createQuery(page, SELOGER);
+  expect(sans.status).toBe(201);
+  expect(sans.body.candidateCount).toBe(3);
+  await page.goto(`/shortlist/${sans.body.queryId}`);
+  const cardsSans = page.locator('[data-testid="result-card"]');
+  await expect(cardsSans).toHaveCount(3);
+  await expect(page.locator('[data-testid="etage-indicator"]')).toHaveCount(0);
+  const badgesSans = await page.locator('[data-testid="confidence-badge"]').allInnerTexts();
+  const titresSans = await cardsSans.locator('p.font-extrabold').allInnerTexts();
+
+  const avec = await createQuery(page, { ...SELOGER, etage: 5 });
+  expect(avec.status).toBe(201);
+  expect(avec.body.candidateCount).toBe(3); // l'étage n'élimine personne
+  await page.goto(`/shortlist/${avec.body.queryId}`);
+  await expect(page.getByText('Le bien reste introuvable')).toHaveCount(0);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(3);
+
+  // Mêmes niveaux, même classement que sans étage.
+  expect(await page.locator('[data-testid="confidence-badge"]').allInnerTexts()).toEqual(badgesSans);
+  expect(await cards.locator('p.font-extrabold').allInnerTexts()).toEqual(titresSans);
+
+  // Chave : « Très probable » (surface 50,1 m²), étage du DPE (0) différent de 5.
+  const chave = cards.filter({ hasText: '301 Boulevard Chave' });
+  await expect(chave.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(chave.locator('[data-testid="etage-indicator"]')).toHaveText('Étage différent (le DPE indique 0)');
+  await expect(chave).not.toContainText('Contredit');
+  // DPE sans étage : « non renseigné ».
+  await expect(cards.filter({ hasText: 'Rue Bonnefoy' }).locator('[data-testid="etage-indicator"]')).toHaveText('Étage non renseigné');
+
+  // Étage correspondant au DPE (0) : « confirmé », toujours sans effet sur le niveau.
+  const rdc = await createQuery(page, { ...SELOGER, etage: 0 });
+  await page.goto(`/shortlist/${rdc.body.queryId}`);
+  const chaveRdc = page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' });
+  await expect(chaveRdc.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
+  await expect(chaveRdc.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
 });
