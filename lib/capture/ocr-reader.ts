@@ -4,14 +4,26 @@
 // données de langue sont auto-hébergés dans /ocr/v1/ (aucun CDN tiers).
 import { CaptureError } from './file-check';
 import { applyRereads, findRereadTargets, isSatisfying, mergeParse, normalizeWords, parseCapture } from './parser';
-import { prepareBinarized, prepareMain } from './preprocess';
+import { binarizeAt, prepareBinarized, prepareMain } from './preprocess';
 import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
 
 export const OCR_BASE = '/ocr/v1';
 /** Au-delà : message + saisie à la main (cible v1 : < 10 s sur une capture d'écran courante). */
 export const OCR_TIMEOUT_MS = 25_000;
 
-export type RereadInfo = { text: string; reread: string; conf: number; origConf: number; x: number; y: number; kept: boolean };
+export type RereadVote = { variant: string; digits: string; conf: number };
+export type RereadInfo = {
+  text: string;
+  reread: string;
+  conf: number;
+  origConf: number;
+  x: number;
+  y: number;
+  kept: boolean;
+  /** Une lecture par prétraitement (×3/×4, binarisation à deux seuils) et si elles s'accordent. */
+  votes?: RereadVote[];
+  unanimous?: boolean;
+};
 
 export type DetailedRead = {
   extracted: ExtractedDpe;
@@ -87,19 +99,40 @@ export class OcrReader implements CaptureReader {
           await w.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '7' as never });
           for (const t of targets) {
             const crop = cropForReread(canvas, t);
-            const { data } = await w.recognize(crop);
-            const digits = (data.text ?? '').replace(/\D/g, '');
-            const conf = Math.round(data.confidence ?? 0);
-            const readable = digits.length >= 1 && digits.length <= 4 && conf >= 50;
+            // Petites cases (caractères < 28 px) : plusieurs prétraitements et vote ; sinon une seule lecture.
+            const variants: { name: string; c: HTMLCanvasElement }[] = [{ name: 'agrandi ×3/×4', c: crop }];
+            if (t.h < 28) {
+              variants.push({ name: 'binarisé seuil 110', c: binarizeAt(crop, 110) }, { name: 'binarisé seuil 160', c: binarizeAt(crop, 160) }, { name: 'agrandi ×6', c: cropForReread(canvas, t, 6) });
+            }
+            const votes: RereadVote[] = [];
+            for (const v of variants) {
+              stop();
+              const { data } = await w.recognize(v.c);
+              votes.push({ variant: v.name, digits: (data.text ?? '').replace(/\D/g, ''), conf: Math.round(data.confidence ?? 0) });
+            }
+            const readableVotes = votes.filter((v) => v.digits.length >= 1 && v.digits.length <= 4 && v.conf >= 50);
+            // Vote : la lecture la plus fréquente (égalité : confiance cumulée la plus haute).
+            const tally = new Map<string, { n: number; conf: number }>();
+            for (const v of readableVotes) {
+              const e = tally.get(v.digits) ?? { n: 0, conf: 0 };
+              tally.set(v.digits, { n: e.n + 1, conf: e.conf + v.conf });
+            }
+            const win = [...tally.entries()].sort((a, b) => b[1].n - a[1].n || b[1].conf - a[1].conf)[0];
+            const digits = win ? win[0] : (votes[0]?.digits ?? '');
+            const conf = win ? Math.round(win[1].conf / win[1].n) : (votes[0]?.conf ?? 0);
+            const unanimous = votes.every((v) => v.digits === votes[0].digits) && readableVotes.length === votes.length;
+            const readable = !!win;
             const orig = norm.words[t.id];
             const origDigits = t.text.replace(/\D/g, '');
             // La relecture ne remplace que ce qui est douteux (confiance basse, chiffre unique = case coupée) ;
             // si elle contredit une lecture confiante, on garde l'OCR mais la valeur sera « à vérifier ».
+            // Désaccord entre prétraitements = « à vérifier » aussi.
             const suspicious = orig.conf < 80 || origDigits.length <= 1;
             const differs = readable && digits !== origDigits && conf >= orig.conf;
-            if (readable && suspicious) patches[t.id] = { text: digits, conf };
-            else if (differs) patches[t.id] = { doubt: true };
-            rereadInfos.push({ text: t.text, reread: digits, conf, origConf: Math.round(orig.conf), x: t.x0, y: t.y0, kept: !(readable && suspicious) });
+            const disagree = votes.length > 1 && !unanimous;
+            if (readable && suspicious) patches[t.id] = { text: digits, conf, ...(disagree ? { doubt: true } : {}) };
+            else if (differs || (disagree && readable)) patches[t.id] = { doubt: true };
+            rereadInfos.push({ text: t.text, reread: digits, conf, origConf: Math.round(orig.conf), x: t.x0, y: t.y0, kept: !(readable && suspicious), votes, unanimous });
           }
           await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' as never });
         }
@@ -151,14 +184,14 @@ export class OcrReader implements CaptureReader {
 }
 
 /** Recadre une boîte numérique (marges élargies), l'agrandit ×3/×4 sur fond blanc. */
-function cropForReread(src: HTMLCanvasElement, t: { x0: number; y0: number; x1: number; y1: number; h: number }): HTMLCanvasElement {
+function cropForReread(src: HTMLCanvasElement, t: { x0: number; y0: number; x1: number; y1: number; h: number }, forceScale?: number): HTMLCanvasElement {
   const padX = 0.2 * t.h;
   const padY = 0.2 * t.h;
   const sx = Math.max(0, Math.floor(t.x0 - padX));
   const sy = Math.max(0, Math.floor(t.y0 - padY));
   const sw = Math.min(src.width - sx, Math.ceil(t.x1 - t.x0 + 2 * padX));
   const sh = Math.min(src.height - sy, Math.ceil(t.y1 - t.y0 + 2 * padY));
-  const scale = t.h < 40 ? 4 : 3;
+  const scale = forceScale ?? (t.h < 40 ? 4 : 3);
   const margin = 24;
   const c = document.createElement('canvas');
   c.width = Math.max(1, sw * scale + 2 * margin);

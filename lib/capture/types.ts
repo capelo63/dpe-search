@@ -59,7 +59,28 @@ export type OcrWord = { text: string; x0: number; y0: number; x1: number; y1: nu
 export type OcrResult = { width: number; height: number; words: OcrWord[] };
 
 /** Décision du parseur pour un champ (affichée en mode diagnostic). */
-export type FieldDecision = { field: CaptureField; value: number | string | null; reliability: Reliability; why: string };
+export type FieldDecision = {
+  field: CaptureField;
+  value: number | string | null;
+  reliability: Reliability;
+  why: string;
+  /** Conso / GES : toutes les lectures candidates et la règle appliquée (mode diagnostic). */
+  candidates?: ReadingCandidate[];
+  rule?: string;
+};
+
+/** Une lecture candidate d'une grandeur : d'où elle vient, ce qu'elle vaut, et si elle a été retenue. */
+export type ReadingCandidate = {
+  value: number;
+  /** « case de gauche », « flèche de l'échelle », « encadré », « chiffre collé à l'unité »… */
+  source: string;
+  panel: 'gauche' | 'droite' | 'inconnu';
+  /** Hauteur des caractères (px) ; 0 si inconnue. */
+  h: number;
+  conf: number;
+  anchor: 'stricte' | 'déformée' | 'aucune';
+  retained: boolean;
+};
 
 export type ParseOutcome = { extracted: ExtractedDpe; decisions: FieldDecision[] };
 

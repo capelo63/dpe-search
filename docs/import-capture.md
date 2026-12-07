@@ -85,3 +85,16 @@ L'interface est `CaptureReader { read(image: Blob): Promise<ExtractedDpe> }` (`l
 
 - `tests/capture-parser.spec.ts` : parseur sur fixtures JSON (mots + boîtes), dans `tests/fixtures/ocr/`.
 - `tests/import-capture.spec.ts` (desktop + mobile) : dépôt, collage, fichier, message « aucun chiffre », récap « à vérifier », aucune requête sortante portant l'image, et un **vrai OCR** sur une image synthétique dessinée dans le test. Lecteur factice injectable via `globalThis.__CAPTURE_READER__` (hors production seulement, branche éliminée du build).
+
+## Recoupement des occurrences (conso / GES)
+
+Une même grandeur apparaît souvent deux fois : la petite case récapitulative (« 177 | 29 », avec unités) et la flèche de l'échelle (grands caractères, unité parfois illisible). `crossCheckPanels` (`lib/capture/parser.ts`) les compare :
+
+1. **Deux panneaux** : le x0 du titre « Emission de Gaz à Effet de Serre » sépare la consommation (gauche) du GES (droite). Sans les deux titres reconnus, rien n'est modifié.
+2. **Candidats** : les lectures rattachées à une unité, plus le nombre aux plus grands caractères du panneau (≥ 1,25 × la hauteur médiane des mots, 1 à 3 chiffres plausibles) même sans ancre d'unité. Les petits chiffres de l'échelle (seuils) ne concourent pas.
+3. **Décision** : concordantes → fiabilité inchangée (« lu » seulement si elle l'était) ; discordantes → candidat aux caractères les plus hauts (écart ≥ 15 %), sinon le plus confiant, **toujours « à vérifier »** ; les autres lectures restent dans le diagnostic. Aucune lecture ancrée mais un nombre dans le panneau → proposé, « à vérifier ».
+4. **Classe** : la lettre A–G voisine de la flèche doit contenir la valeur (bornes conso 70/110/180/250/330/420, GES 6/11/30/50/70/100) ; sinon « à vérifier » (non bloquant). Le contrôle par la position de la flèche sur l'échelle n'est pas implémenté.
+5. **Relecture des chiffres ambigus** (`lib/capture/ocr-reader.ts`) : pour les petites cases (caractères < 28 px), quatre lectures en liste blanche de chiffres — agrandi ×3/×4, ×6, binarisé aux seuils 110 et 160 — puis vote. Désaccord entre prétraitements = « à vérifier ».
+6. **Diagnostic** (`?ocr-debug=1`) : pour chaque grandeur, tableau de toutes les lectures candidates (valeur, source, panneau, hauteur, confiance, ancre, retenue/écartée) et règle appliquée ; pour chaque relecture, le détail par prétraitement.
+
+Fixtures : `real-figaro-ges25` (cas GES 25 → 29, **reconstruite** à partir des coordonnées du JSON de debug communiquées, pas le JSON brut : à remplacer par le JSON réel dès qu'il est copié depuis `?ocr-debug=1`) et `_reference-fiabilites.json` (sortie du parseur avant ce changement, pour la non-régression SeLoger / Bien'ici / Figaro).

@@ -5,7 +5,7 @@
 // pouvant être à gauche de l'unité (même ligne) ou juste au-dessus ; en repli,
 // deux gros chiffres côte à côte séparés par une barre verticale. En cas de
 // doute on ne devine rien (null) : la valeur sera signalée sur le récap.
-import type { CaptureField, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, Reliability } from './types';
+import type { CaptureField, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadingCandidate, Reliability } from './types';
 import { ExtractedDpeSchema, FIELDS } from './types';
 
 // ---------- Plages de plausibilité (hors plage → null, sans erreur) ----------
@@ -416,6 +416,130 @@ function parseArrondissement(lines: W[][]): { v: number | null; why: string } {
   return { v: null, why: 'aucun arrondissement' };
 }
 
+
+// ---------- Panneaux, recoupement des occurrences, cohérence de classe ----------
+// Bornes hautes des classes A→F (G au-delà) du DPE actuel.
+const CLASS_UPPER: Record<'conso' | 'ges', number[]> = { conso: [70, 110, 180, 250, 330, 420], ges: [6, 11, 30, 50, 70, 100] };
+const CLASS_LETTERS = 'ABCDEFG';
+
+export function classOf(kind: 'conso' | 'ges', v: number): string {
+  const i = CLASS_UPPER[kind].findIndex((u) => v <= u);
+  return CLASS_LETTERS[i === -1 ? 6 : i];
+}
+
+type CrossIn = { words: W[]; nums: Num[]; readings: Record<'conso' | 'ges', { value: number; n?: Num; src: string; conf: number; good: boolean; strict: boolean }[]>; med: number };
+type CrossCur = { conso: number | null; ges: number | null; consoRel: Reliability; gesRel: Reliability };
+type CrossDebug = { candidates: ReadingCandidate[]; rule: string };
+type CrossOut = { conso: number | null; ges: number | null; consoRel: Reliability; gesRel: Reliability; whyConso?: string; whyGes?: string; debugConso?: CrossDebug; debugGes?: CrossDebug };
+
+/**
+ * Sépare la capture en deux panneaux grâce au titre « Emission de Gaz à Effet de Serre » (son x0 =
+ * frontière) ; chaque grandeur est alors recherchée des deux côtés de l'unité : la case récapitulative
+ * (petits caractères, avec unité) ET la flèche de l'échelle (grands caractères, parfois sans unité lue).
+ * - lectures concordantes → fiabilité inchangée (« lu » seulement si elle l'était déjà) ;
+ * - discordantes → candidat aux plus grands caractères (à défaut le plus confiant), toujours « à vérifier »,
+ *   les autres lectures sont conservées dans le diagnostic ;
+ * - cohérence : la lettre de classe voisine de la flèche doit contenir la valeur (non bloquant).
+ * Renvoie null si la mise en page n'a pas deux panneaux reconnaissables (rien n'est alors modifié).
+ */
+function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
+  const { words, nums, readings, med } = inp;
+  const title = words.find((w) => /^emission/.test(norm(w.text)));
+  const hasLeftTitle = words.some((w) => /^(performance|diagnostic)/.test(norm(w.text)) && w.x0 < (title?.x0 ?? 0));
+  if (!title || !hasLeftTitle) return null;
+  const splitX = title.x0;
+  const out: CrossOut = { conso: cur.conso, ges: cur.ges, consoRel: cur.consoRel, gesRel: cur.gesRel };
+
+  for (const kind of ['conso', 'ges'] as const) {
+    const field = kind === 'conso' ? 'consoKwh' : 'gesKg';
+    const inPanel = (x0: number, x1: number) => (kind === 'ges' ? x0 >= splitX - 4 : x1 <= splitX + 4);
+    const current = kind === 'conso' ? cur.conso : cur.ges;
+    const currentRel = kind === 'conso' ? cur.consoRel : cur.gesRel;
+    const readingsK = readings[kind];
+
+    // Candidats déjà rattachés à une unité (case récapitulative, ou flèche si son unité est lue).
+    const arrowPanel = kind === 'ges' ? 'droite' : 'gauche';
+    const cands: (ReadingCandidate & { n?: Num })[] = readingsK.map((r) => {
+      const panel = r.n ? (r.n.x0 >= splitX - 4 ? 'droite' : 'gauche') : 'inconnu';
+      const isArrow = !!r.n && r.n.h >= 1.25 * med;
+      return {
+        value: r.value,
+        source: `${r.n ? (isArrow ? 'flèche de l’échelle' : 'case récapitulative') : 'encadré'} · ${r.src}`,
+        panel,
+        h: r.n?.h ?? 0,
+        conf: Math.round(r.conf),
+        anchor: r.strict ? ('stricte' as const) : ('déformée' as const),
+        retained: false,
+        n: r.n,
+      };
+    });
+
+    // Candidat du panneau : le nombre aux plus grands caractères (flèche), même sans ancre d'unité.
+    const known = new Set(readingsK.map((r) => r.n?.id).filter((x) => x != null));
+    const inside = nums.filter((n) => inPanel(n.x0, n.x1) && Number.isInteger(n.value) && String(n.value).length <= 3 && plausible(field, n.value) && n.y0 > title.y1 - 2 && n.h >= 1.25 * med && !known.has(n.id));
+    inside.sort((a, b) => b.h - a.h);
+    const top = inside[0];
+    if (top) {
+      cands.push({ value: top.value, source: `${kind === 'ges' ? 'flèche de l’échelle GES' : 'flèche de l’échelle'} (panneau ${kind === 'ges' ? 'de droite' : 'de gauche'}, sans ancre d’unité)`, panel: kind === 'ges' ? 'droite' : 'gauche', h: top.h, conf: Math.round(top.conf), anchor: 'aucune', retained: false, n: top });
+    }
+    if (!cands.length) continue;
+    const values = new Set(cands.map((c) => c.value));
+    let value = current;
+    let rel = currentRel;
+    let rule = '';
+    if (current == null) {
+      // Aucune lecture ancrée mais un nombre dans le panneau : proposé, à vérifier.
+      const best = cands.reduce((a, b) => (b.h > a.h || (b.h === a.h && b.conf > a.conf) ? b : a));
+      value = best.value;
+      rel = 'repli';
+      rule = 'aucune lecture ancrée : plus grand nombre du panneau, à vérifier';
+    } else if (values.size === 1) {
+      rule = `${cands.length} lecture(s) concordantes : fiabilité inchangée`;
+    } else {
+      // Discordance : plus grande hauteur de caractères (écart ≥ 15 %), sinon plus confiant.
+      const best = cands.reduce((a, b) => {
+        const hi = Math.max(a.h, b.h);
+        if (hi > 0 && Math.abs(a.h - b.h) >= 0.15 * hi) return b.h > a.h ? b : a;
+        return b.conf > a.conf ? b : a;
+      });
+      value = best.value;
+      rel = 'repli';
+      rule = `lectures discordantes (${[...values].join(' / ')}) : retenu ${best.value} (${best.h ? 'caractères les plus hauts' : 'le plus confiant'}), à vérifier`;
+    }
+    // Cohérence de classe : la lettre voisine de la flèche doit contenir la valeur.
+    let classNote = '';
+    const arrow = cands.find((c) => c.n && c.value === value && c.panel === arrowPanel)?.n;
+    if (arrow && value != null) {
+      const letters = words.filter((w) => /^[A-G]$/.test(w.text) && inPanel(w.x0, w.x1) && w.h >= 1.2 * med && Math.abs(w.cy - arrow.cy) < 0.9 * Math.max(w.h, arrow.h));
+      letters.sort((a, b) => Math.abs(a.cx - arrow.cx) - Math.abs(b.cx - arrow.cx));
+      if (letters[0]) {
+        const expected = classOf(kind, value);
+        if (letters[0].text === expected) classNote = `classe ${expected} cohérente`;
+        else {
+          classNote = `classe ${letters[0].text} lue près de la flèche mais ${value} relève de la classe ${expected} : à vérifier`;
+          rel = 'repli';
+        }
+        rule += ` ; ${classNote}`;
+      }
+    }
+    for (const c of cands) c.retained = c.value === value;
+    const dbg: CrossDebug = { candidates: cands.map(({ n: _n, ...c }) => c), rule };
+    const why = values.size > 1 || current == null || classNote ? rule : undefined;
+    if (kind === 'conso') {
+      out.conso = value;
+      out.consoRel = rel;
+      out.debugConso = dbg;
+      out.whyConso = why;
+    } else {
+      out.ges = value;
+      out.gesRel = rel;
+      out.debugGes = dbg;
+      out.whyGes = why;
+    }
+  }
+  return out;
+}
+
 // ---------- Point d'entrée ----------
 export type ParseDetails = { coherent: boolean };
 
@@ -436,13 +560,13 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   const anchors = findAnchors(lines, words);
   const nums = numberTokens(lines);
   const med = medianHeight(words);
-  type Reading = { value: number; score: number; note: string; strict: boolean; good: boolean };
+  type Reading = { value: number; score: number; note: string; strict: boolean; good: boolean; n?: Num; src: string; conf: number };
   const readings: Record<'conso' | 'ges', Reading[]> = { conso: [], ges: [] };
   const cands: Cand[] = [];
   anchors.forEach((a, ai) => {
     const field = a.kind === 'conso' ? 'consoKwh' : 'gesKg';
     if (a.embedded && plausible(field, a.embedded.value)) {
-      readings[a.kind].push({ value: a.embedded.value, score: -1, note: `chiffre collé à l’unité (${a.kind === 'conso' ? 'kWh' : 'kg CO₂'})`, strict: a.strict, good: a.strict && a.conf >= 50 });
+      readings[a.kind].push({ value: a.embedded.value, score: -1, note: `chiffre collé à l’unité (${a.kind === 'conso' ? 'kWh' : 'kg CO₂'})`, strict: a.strict, good: a.strict && a.conf >= 50, src: 'chiffre collé à l’unité', conf: a.conf });
     } else cands.push(...candidatesFor(ai, a, nums, field));
   });
   const usedA = new Set<number>();
@@ -459,6 +583,9 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
       note: `chiffre ${c.how === 'gauche' ? 'à gauche' : 'au-dessus'} de l’unité (écart ${c.score.toFixed(2)}${an.strict ? '' : ', unité déformée'}${an.conf < 50 ? `, confiance unité ${Math.round(an.conf)}` : ''}${n.conf < 60 ? `, confiance chiffre ${Math.round(n.conf)}` : ''}${n.doubt ? ', relecture ciblée discordante' : ''})`,
       strict: an.strict,
       good: an.strict && an.conf >= 50 && n.conf >= 60 && !n.doubt,
+      n,
+      src: `chiffre ${c.how === 'gauche' ? 'à gauche' : 'au-dessus'} de l’unité`,
+      conf: n.conf,
     });
   }
   const pick = (k: 'conso' | 'ges') => {
@@ -497,6 +624,17 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     ges = gesAlt.value;
     rel.gesKg = 'repli';
     gesGood = false;
+  }
+
+  // --- 1 ter) Deux panneaux (gauche = consommation, droite = GES) : recoupement des occurrences ---
+  const panelInfo = crossCheckPanels({ words, nums, readings, med }, { conso, ges, consoRel: rel.consoKwh, gesRel: rel.gesKg });
+  if (panelInfo) {
+    conso = panelInfo.conso;
+    ges = panelInfo.ges;
+    rel.consoKwh = panelInfo.consoRel;
+    rel.gesKg = panelInfo.gesRel;
+    if (panelInfo.whyConso) why.consoKwh = `${why.consoKwh ?? ''}${why.consoKwh ? ' ; ' : ''}${panelInfo.whyConso}`;
+    if (panelInfo.whyGes) why.gesKg = `${why.gesKg ?? ''}${why.gesKg ? ' ; ' : ''}${panelInfo.whyGes}`;
   }
 
   // --- 2) Deux gros nombres côte à côte : le premier est la consommation, le second le GES ---
@@ -559,11 +697,13 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, prix: prix.why, arrondissement: arr.why,
   };
   for (const f of FIELDS) {
+    const dbg = f === 'consoKwh' ? panelInfo?.debugConso : f === 'gesKg' ? panelInfo?.debugGes : undefined;
     decisions.push({
       field: f,
       value: extracted[f],
       reliability: extracted.reliability[f],
       why: why[f] ?? textWhy[f] ?? (f === 'consoKwh' ? 'aucune unité kWh/m²/an rattachée à un chiffre plausible' : 'aucune unité kg CO₂/m²/an rattachée à un chiffre plausible'),
+      ...(dbg ? { candidates: dbg.candidates, rule: dbg.rule } : {}),
     });
   }
   return { extracted: ExtractedDpeSchema.parse(extracted), decisions };
