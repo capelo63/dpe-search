@@ -9,22 +9,22 @@ Un visiteur dépose (ou colle) une capture d'écran d'annonce ; on en lit **uniq
 - **On ne devine jamais** : valeur illisible ou hors plage = `null`, signalée « non lu » sur le récap.
 - **Chaque valeur porte une fiabilité** : `ancre` (rattachée à une unité/un libellé), `repli` (déduite par position → « à vérifier »), `absent`.
 - **Rien ne part sans confirmation** : l'écran « On a lu ça sur ta capture, c'est bon ? » est obligatoire avant le parcours de questions.
-- Les classes A–G ne sont pas extraites ; sans conso **ni** GES (kWh et kg CO₂), aucune recherche n'est lancée (message dédié → « Refaire une capture » / « Saisir à la main »).
+- Les classes A–G ne sont pas extraites ; sans conso **ni** GES (kWh et kg CO₂), aucune recherche n'est lancée (message dédié → « Changer d'image » / « Je saisis les valeurs moi-même »).
 
 ## Fonctionnement
 
 ```
-image (drop / Ctrl+V / fichier)
+image (drop / Ctrl+V sur la zone / fichier) → aperçu → pause 400 ms
   └─ lib/capture/file-check.ts   octets magiques JPEG/PNG/WebP, 15 Mo max
-  └─ lib/capture/index.ts        readCapture() — import dynamique d'OcrReader
+  └─ lib/capture/index.ts        readCapture(image, { signal, onStage }) — import dynamique d'OcrReader ; `signal` annule (worker terminé, erreur `annule` ignorée par l'accueil)
        └─ lib/capture/preprocess.ts   réduction > 6000 px, agrandissement ×2 (plafonné), niveaux de gris + contraste
        └─ lib/capture/ocr-reader.ts   Tesseract.js (worker), mots + boîtes ; 2ᵉ passe binarisée/inversée si conso ou GES manque
        └─ lib/capture/parser.ts       fonction pure : mots + boîtes → ExtractedDpe + décisions
-  └─ lib/capture/to-draft.ts     ExtractedDpe → même type que le collage de texte (`ParsedAnnonce`) + fiabilités
+  └─ lib/capture/to-draft.ts     ExtractedDpe → type du brouillon de recherche (`ParsedAnnonce`) + fiabilités
   └─ sessionStorage `ouestcebien:recherche-draft` (clé inchangée, rétro-compatible) → /recherche (récap, public)
 ```
 
-Les deux chemins (texte collé, capture) convergent sur le même récap puis le même parcours ; le parcours ne pose que les questions manquantes, les compteurs « N sur X » sont inchangés.
+Les deux chemins (capture, saisie manuelle) convergent sur le même parcours ; le parcours ne pose que les questions manquantes, les compteurs « N sur X » sont inchangés.
 
 ### Le parseur (`lib/capture/parser.ts`)
 
