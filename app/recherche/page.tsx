@@ -861,7 +861,7 @@ function CaptureRecapView({
 
       {capture.previewUrl && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={capture.previewUrl} alt={C.previewAlt} className="mt-5 max-h-48 rounded-card border border-border object-contain" />
+        <img src={capture.previewUrl} alt={C.previewAlt} className="mt-5 max-h-32 rounded-card border border-border object-contain" />
       )}
 
       <div className="mt-6 space-y-3">

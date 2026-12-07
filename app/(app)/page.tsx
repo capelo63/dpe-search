@@ -4,15 +4,7 @@ import { HomeHero } from '@/components/HomeHero';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { BRAND_NAME, BRAND_SUBTITLE } from '@/lib/brand';
-
-const COMMENT_CA_MARCHE = [
-  { title: 'Tu colles l’annonce', description: 'Le texte tel quel, copié depuis le site d’annonces.' },
-  {
-    title: 'On croise avec les données publiques',
-    description: 'Diagnostics de performance énergétique et base nationale des bâtiments.',
-  },
-  { title: 'Tu compares les adresses', description: 'Une shortlist classée par probabilité, sur une carte.' },
-];
+import { COPY } from '@/lib/copy';
 
 // Page publique (cf. lib/supabase-middleware.ts) : un visiteur déconnecté
 // doit pouvoir l'ouvrir sans être redirigé vers /login. Seul le formulaire
@@ -31,13 +23,12 @@ export default async function Home() {
           Comment ça marche, <Highlight>en 3 minutes</Highlight>
         </h2>
         <div className="mt-10 grid gap-6 sm:grid-cols-3">
-          {COMMENT_CA_MARCHE.map((step, i) => (
-            <div key={step.title} className="rounded-card border border-border bg-card p-6">
+          {COPY.home.steps.map((step, i) => (
+            <div key={step} className="rounded-card border border-border bg-card p-6">
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-sm font-extrabold text-primary-foreground">
                 {i + 1}
               </span>
-              <p className="mt-4 font-extrabold text-ink">{step.title}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{step.description}</p>
+              <p className="mt-4 font-extrabold text-ink">{step}</p>
             </div>
           ))}
         </div>

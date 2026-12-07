@@ -24,17 +24,18 @@ function trackPaths(page: Page) {
   return paths;
 }
 
+/** Attend l'hydratation React de la zone (next dev) : le geste n'est joué qu'une fois, sans être perdu. */
+async function hydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const z = document.querySelector('[data-testid=capture-dropzone]');
+    return !!z && Object.keys(z).some((k) => k.startsWith('__reactProps'));
+  });
+}
+
 async function dropWhenReady(page: Page) {
-  for (let i = 0; i < 20; i++) {
-    try {
-      await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
-      await page.waitForURL((u) => u.pathname !== '/', { timeout: 1500 });
-      return;
-    } catch {
-      /* page pas encore hydratée */
-    }
-  }
-  throw new Error('aucune navigation après le dépôt');
+  await hydrated(page);
+  await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await page.waitForURL((u) => u.pathname !== '/', { timeout: 10_000 });
 }
 
 test('sans session : capture → récap visible, aucun passage par /login ; connexion seulement à « Voir les résultats »', async ({ page }) => {
@@ -67,21 +68,11 @@ test('sans session : capture → récap visible, aucun passage par /login ; conn
   expect(JSON.stringify(draft)).not.toMatch(/data:image|blob:|iVBOR/);
 });
 
-test('sans session : « coller le texte » et saisie à la main restent publics jusqu’au lancement', async ({ page }) => {
+test('sans session : « Je saisis les valeurs moi-même » reste public jusqu’au lancement', async ({ page }) => {
   await page.goto('/recherche');
   await page.goto('/');
   const paths = trackPaths(page);
-
-  await page.getByRole('button', { name: /Colle le texte de l/ }).click();
-  await page.locator('#annonce').fill("Appartement au 2e étage. DPE : conso 296 kWh/m²/an, 54 kg CO2/m²/an. Marseille 8e.");
-  await page.getByRole('button', { name: 'Trouver les adresses' }).click();
-  await page.waitForURL(/\/recherche/);
-  await expect(page.getByRole('heading', { name: /On a compris ça/ })).toBeVisible();
-  expect(paths).not.toContain('/login');
-
-  // Saisie à la main : le parcours s'ouvre sans compte.
-  await page.goto('/');
-  await page.getByRole('link', { name: /Saisis les infos à la main/ }).click();
+  await page.getByRole('link', { name: 'Je saisis les valeurs moi-même' }).click();
   await page.waitForURL(/\/recherche/);
   await expect(page.getByRole('heading', { name: /consommation/ })).toBeVisible();
   expect(paths).not.toContain('/login');

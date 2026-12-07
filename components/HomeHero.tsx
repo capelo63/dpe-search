@@ -1,10 +1,9 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { parseAnnonce } from '@/lib/parse-annonce';
 import { writeRechercheDraft } from '@/lib/recherche-draft';
 import { readCapture } from '@/lib/capture';
 import { CaptureError } from '@/lib/capture/file-check';
@@ -19,92 +18,209 @@ import { COPY } from '@/lib/copy';
 // Chargé seulement en mode diagnostic (?ocr-debug=1).
 const CaptureDebug = dynamic(() => import('@/components/CaptureDebug').then((m) => m.CaptureDebug), { ssr: false });
 
-type CaptureState = { kind: 'idle' } | { kind: 'reading' } | { kind: 'nofigures' } | { kind: 'error'; message: string };
+/** Pause entre l'aperçu et le début de l'analyse : on laisse voir ce qui a été reçu. */
+export const PREVIEW_PAUSE_MS = 400;
 
-const PLACEHOLDER_ANNONCE = `Bel appartement traversant au 2e étage d'une résidence calme.
-DPE : conso 296 kWh/m²/an, émissions 54 kg CO2/m²/an.
-Surface 72 m², Marseille 8e.`;
+type Phase =
+  | { kind: 'idle' }
+  | { kind: 'loading' } // image reçue, pas encore décodée
+  | { kind: 'ready' } // décodée : courte pause avant l'analyse
+  | { kind: 'analyzing'; stage: 'lecture' | 'verification' }
+  | { kind: 'done' }
+  | { kind: 'nofigures' }
+  | { kind: 'error'; message: string };
+
+function imageFromClipboard(e: { clipboardData: DataTransfer | null }): File | null {
+  const item = [...(e.clipboardData?.items ?? [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+  return item?.getAsFile() ?? null;
+}
 
 /**
  * "/" est public, tout comme le parcours /recherche : un visiteur déconnecté peut déposer une
- * capture ou coller une annonce, voir le récap et répondre aux questions. Le brouillon
- * (sessionStorage, lib/recherche-draft.ts) fait le pont ; la connexion n'est demandée qu'au
- * lancement de la recherche (cf. handleFinalSubmit dans app/recherche).
+ * capture, voir le récap et répondre aux questions. Le brouillon (sessionStorage,
+ * lib/recherche-draft.ts) fait le pont ; la connexion n'est demandée qu'au lancement de la
+ * recherche (cf. handleFinalSubmit dans app/recherche).
+ *
+ * Interaction « champ de collage » : zone → aperçu (miniature locale) → pause → analyse
+ * automatique → récap. « Changer d'image » annule proprement la lecture à tout moment.
  */
 export function HomeHero(_props: { isAuthenticated?: boolean }) {
   const router = useRouter();
-  const [text, setText] = useState('');
-  const [showText, setShowText] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  const [capture, setCapture] = useState<CaptureState>({ kind: 'idle' });
+  const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const [thumb, setThumb] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [noClipboardImage, setNoClipboardImage] = useState(false);
+  const [announce, setAnnounce] = useState('');
   const [debug, setDebug] = useState(false);
   const [debugFile, setDebugFile] = useState<Blob | null>(null);
-  const busy = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const zoneRef = useRef<HTMLDivElement>(null);
+
+  // Tout ce qui doit survivre aux rendus : image courante, jeton de travail, annulation, minuteur.
+  const job = useRef(0);
+  const fileRef = useRef<Blob | null>(null);
+  const urlRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const pauseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setDebug(new URLSearchParams(window.location.search).get('ocr-debug') === '1');
   }, []);
 
-  const handleImage = useCallback(
-    async (file: Blob) => {
-      if (busy.current) return;
-      busy.current = true;
-      setCapture({ kind: 'reading' });
+  /** Annule tout travail en cours : minuteur, lecture OCR (worker terminé), résultats tardifs ignorés. */
+  const cancelWork = useCallback(() => {
+    job.current += 1;
+    if (pauseTimer.current) clearTimeout(pauseTimer.current);
+    pauseTimer.current = null;
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
+
+  const releaseUrl = useCallback(() => {
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    urlRef.current = null;
+  }, []);
+
+  // Démontage : annule la lecture et libère l'URL d'aperçu.
+  useEffect(
+    () => () => {
+      cancelWork();
+      releaseUrl();
+    },
+    [cancelWork, releaseUrl]
+  );
+
+  const analyze = useCallback(
+    async (file: Blob, myJob: number) => {
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setPhase({ kind: 'analyzing', stage: 'lecture' });
+      setAnnounce(COPY.capture.liveReading);
       try {
-        if (debug) {
-          setDebugFile(file);
-          setCapture({ kind: 'idle' });
-          return;
-        }
-        const extracted = await readCapture(file);
+        const extracted = await readCapture(file, {
+          signal: ctrl.signal,
+          onStage: (stage) => {
+            if (job.current === myJob) setPhase({ kind: 'analyzing', stage });
+          },
+        });
+        if (job.current !== myJob) return; // image changée entre-temps : résultat ignoré
         if (!hasDiagnosticFigures(extracted)) {
-          setCapture({ kind: 'nofigures' });
+          setPhase({ kind: 'nofigures' });
+          setAnnounce(COPY.capture.noFigures);
           return;
         }
-        setCapturePreview(file); // aperçu local, en mémoire seulement
+        setPhase({ kind: 'done' });
+        setAnnounce(COPY.capture.liveDone);
+        setCapturePreview(file); // aperçu du récap : URL distincte, en mémoire seulement
         writeRechercheDraft(extractedToDraft(extracted));
         router.push('/recherche'); // public : la connexion n'est demandée qu'au lancement de la recherche
       } catch (e) {
+        if (job.current !== myJob) return;
         const code = e instanceof CaptureError ? e.code : 'lecture';
+        if (code === 'annule') return;
         const message =
           code === 'format' ? COPY.capture.errorFormat : code === 'taille' ? COPY.capture.errorSize : code === 'delai' ? COPY.capture.errorTimeout : COPY.capture.errorRead;
-        setCapture({ kind: 'error', message });
-      } finally {
-        busy.current = false;
+        setPhase({ kind: 'error', message });
+        setAnnounce(`${COPY.capture.liveError} ${message}`);
       }
     },
-    [debug, router]
+    [router]
   );
 
-  // Collage d'une image (Ctrl/Cmd+V) : on n'intercepte que si le presse-papiers contient une image,
-  // le collage de texte dans le champ annonce reste intact.
+  /** Réception d'une image (collage, dépôt ou fichier) : aperçu d'abord, analyse ensuite. */
+  const receive = useCallback(
+    (file: Blob) => {
+      cancelWork();
+      releaseUrl();
+      setNoClipboardImage(false);
+      fileRef.current = file;
+      urlRef.current = URL.createObjectURL(file);
+      setThumb(urlRef.current);
+      setPhase({ kind: 'loading' });
+      setAnnounce(COPY.capture.liveReceived);
+    },
+    [cancelWork, releaseUrl]
+  );
+
+  /** La miniature est décodée (ou illisible : l'analyse produira alors l'erreur de format) : pause, puis analyse. */
+  const onThumbSettled = useCallback(() => {
+    const file = fileRef.current;
+    if (!file) return;
+    setPhase((p) => (p.kind === 'loading' ? { kind: 'ready' } : p));
+    const myJob = job.current;
+    if (pauseTimer.current) clearTimeout(pauseTimer.current);
+    pauseTimer.current = setTimeout(() => {
+      pauseTimer.current = null;
+      if (job.current !== myJob) return;
+      if (debug) {
+        setDebugFile(file);
+        setPhase({ kind: 'idle' });
+        return;
+      }
+      void analyze(file, myJob);
+    }, PREVIEW_PAUSE_MS);
+  }, [analyze, debug]);
+
+  function changeImage() {
+    cancelWork();
+    releaseUrl();
+    fileRef.current = null;
+    setThumb(null);
+    setPhase({ kind: 'idle' });
+    setAnnounce(COPY.capture.liveCancelled);
+    setDebugFile(null);
+    requestAnimationFrame(() => zoneRef.current?.focus());
+  }
+
+  // Collage hors de la zone (Ctrl/Cmd+V n'importe où sur la page) : on n'intercepte que les images.
   useEffect(() => {
     function onPaste(e: ClipboardEvent) {
-      const item = [...(e.clipboardData?.items ?? [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
-      const file = item?.getAsFile();
+      if (e.defaultPrevented) return; // déjà traité par la zone
+      const file = imageFromClipboard(e);
       if (!file) return;
       e.preventDefault();
-      void handleImage(file);
+      receive(file);
     }
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [handleImage]);
+  }, [receive]);
+
+  function onZonePaste(e: ReactClipboardEvent) {
+    const file = imageFromClipboard(e.nativeEvent);
+    e.preventDefault();
+    if (file) receive(file);
+    else setNoClipboardImage(true); // message discret, la zone reste utilisable
+  }
 
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) void handleImage(file);
+    if (file) receive(file);
   }
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const parsed = parseAnnonce(text);
-    writeRechercheDraft({ raw: text, parsed });
-    router.push('/recherche');
+  function onZoneKey(e: KeyboardEvent) {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fileInput.current?.click();
+    }
   }
+
+  const hasImage = phase.kind !== 'idle' && thumb;
+  const analyzing = phase.kind === 'analyzing';
+  const progress = phase.kind === 'analyzing' ? (phase.stage === 'lecture' ? 35 : 75) : phase.kind === 'done' ? 100 : 0;
+  const statusText =
+    phase.kind === 'loading' || phase.kind === 'ready'
+      ? COPY.capture.loading
+      : phase.kind === 'analyzing'
+        ? phase.stage === 'lecture'
+          ? COPY.capture.reading
+          : COPY.capture.verifying
+        : phase.kind === 'done'
+          ? COPY.capture.liveDone
+          : null;
 
   return (
     <section className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
@@ -126,55 +242,116 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
       </div>
 
       <div className="rounded-card border border-border bg-card p-6 shadow-hero sm:p-8">
-        <div
-          data-testid="capture-dropzone"
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
+        <h2 className="text-lg font-extrabold text-ink">{COPY.capture.dropTitle}</h2>
+
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          tabIndex={-1}
+          data-testid="capture-file"
+          aria-label={COPY.capture.zoneFileLink}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) receive(f);
           }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          className={`rounded-card border-2 border-dashed p-6 text-center ${dragging ? 'border-primary bg-secondary' : 'border-border'}`}
-        >
-          <h2 className="text-lg font-extrabold text-ink">{COPY.capture.dropTitle}</h2>
-          <p className="mt-2 text-sm text-ink-secondary">{COPY.capture.dropHint}</p>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="sr-only"
-            data-testid="capture-file"
-            aria-label={COPY.capture.pick}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) void handleImage(f);
-            }}
-          />
-          <div className="mt-4">
-            <Button type="button" className="w-full" onClick={() => fileInput.current?.click()} disabled={capture.kind === 'reading'}>
-              {COPY.capture.pick}
-            </Button>
-          </div>
-          <p className="mt-3 text-xs text-muted-foreground">{COPY.capture.privacy}</p>
-          <div role="status" aria-live="polite" className="mt-3 text-sm">
-            {capture.kind === 'reading' && <p className="font-bold text-ink">{COPY.capture.reading}</p>}
-            {capture.kind === 'error' && <p className="text-destructive">{capture.message}</p>}
-          </div>
-          {capture.kind === 'nofigures' && (
-            <div className="mt-2 text-left" data-testid="capture-nofigures">
-              <p className="text-sm text-ink">{COPY.capture.noFigures}</p>
-              <div className="mt-3 flex flex-wrap gap-3">
-                <Button type="button" onClick={() => fileInput.current?.click()}>
-                  {COPY.capture.redo}
-                </Button>
-                <Link href="/recherche" className="inline-flex items-center text-sm font-bold text-muted-foreground hover:underline">
-                  {COPY.capture.manual}
-                </Link>
-              </div>
+        />
+
+        {!hasImage ? (
+          <>
+            <div
+              ref={zoneRef}
+              data-testid="capture-dropzone"
+              role="button"
+              tabIndex={0}
+              aria-label={COPY.capture.zoneLabel}
+              onPaste={onZonePaste}
+              onKeyDown={onZoneKey}
+              onClick={(e) => {
+                if (e.target === e.currentTarget || !(e.target as HTMLElement).closest('button')) zoneRef.current?.focus();
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+              className={`mt-4 flex h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-card border-2 px-4 text-center outline-none transition-colors hover:border-solid hover:border-primary hover:bg-secondary/60 focus-visible:border-solid focus-visible:border-primary focus-visible:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                dragging ? 'border-solid border-primary bg-secondary/60' : 'border-dashed border-border'
+              }`}
+            >
+              <p className="text-base font-bold text-ink [@media(pointer:coarse)]:hidden">{COPY.capture.zoneText}</p>
+              <button
+                type="button"
+                data-testid="capture-pick"
+                onClick={() => fileInput.current?.click()}
+                className="text-sm text-muted-foreground underline underline-offset-2 hover:text-ink [@media(pointer:coarse)]:hidden"
+              >
+                {COPY.capture.zoneFileLink}
+              </button>
+              <Button type="button" className="hidden w-full [@media(pointer:coarse)]:inline-flex" onClick={() => fileInput.current?.click()}>
+                {COPY.capture.zoneMobileButton}
+              </Button>
             </div>
-          )}
+            <div className="mt-2 min-h-[1.25rem] text-sm">
+              {noClipboardImage && (
+                <p data-testid="capture-noclipboard" className="text-muted-foreground">
+                  {COPY.capture.noClipboardImage}
+                </p>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="mt-4" data-testid="capture-preview-block">
+            {/* Hauteur fixe : pas de saut de mise en page entre chargement, analyse et résultat. */}
+            <div className="flex h-60 items-center justify-center rounded-card border border-border bg-secondary/40 p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                key={thumb}
+                src={thumb}
+                alt={COPY.capture.thumbAlt}
+                data-testid="capture-thumb"
+                onLoad={onThumbSettled}
+                onError={onThumbSettled}
+                className="max-h-60 max-w-full object-contain"
+              />
+            </div>
+            <div
+              role="progressbar"
+              aria-label={COPY.capture.reading}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+              aria-valuetext={statusText ?? undefined}
+              className={`mt-3 h-2 overflow-hidden rounded-full bg-secondary ${analyzing || phase.kind === 'done' ? '' : 'invisible'}`}
+            >
+              <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
+            </div>
+            <div className="mt-2 min-h-[3.25rem] text-sm">
+              {statusText && <p className="font-bold text-ink">{statusText}</p>}
+              {phase.kind === 'error' && <p className="text-destructive">{phase.message}</p>}
+              {phase.kind === 'nofigures' && (
+                <p className="text-ink" data-testid="capture-nofigures">
+                  {COPY.capture.noFigures}
+                </p>
+              )}
+            </div>
+            {phase.kind !== 'done' && (
+              <Button type="button" variant="secondary" data-testid="capture-change" onClick={changeImage}>
+                {COPY.capture.change}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {/* Annonces vocales des changements d'état (image reçue, analyse, fin, erreur). */}
+        <div role="status" aria-live="polite" className="sr-only" data-testid="capture-live">
+          {announce}
         </div>
+
+        <p className="mt-3 text-xs text-muted-foreground">{COPY.capture.privacy}</p>
 
         <button
           type="button"
@@ -186,33 +363,6 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
         </button>
         {showHelp && <CaptureHelp />}
 
-        <div className="mt-4 border-t border-border pt-4">
-          {!showText ? (
-            <button type="button" className="text-sm font-bold text-muted-foreground hover:underline" onClick={() => setShowText(true)}>
-              {COPY.capture.textLink}
-            </button>
-          ) : (
-            <form onSubmit={handleSubmit}>
-              <label htmlFor="annonce" className="mb-2 block text-sm font-bold text-ink">
-                Colle ici le texte de l&apos;annonce
-              </label>
-              <textarea
-                id="annonce"
-                className="input min-h-[150px] resize-y"
-                rows={6}
-                placeholder={PLACEHOLDER_ANNONCE}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                autoFocus
-              />
-              <div className="mt-4">
-                <Button type="submit" className="w-full">
-                  {COPY.home.cta}
-                </Button>
-              </div>
-            </form>
-          )}
-        </div>
         <Link
           href="/recherche"
           className="mt-4 block text-center text-sm font-bold text-muted-foreground hover:underline"

@@ -19,32 +19,47 @@ export const COPY = {
     // Texte actuel conservé tel quel : il décrit ce que fait l'outil.
     cta: 'Trouver les adresses',
     explainer:
-      "Colle l'annonce, réponds à trois questions sur le diagnostic énergétique, et vois les logements qui correspondent, sur une carte.",
+      'Dépose une capture du diagnostic énergétique, vérifie les valeurs lues, et vois les logements qui correspondent, sur une carte.',
+    // « Comment ça marche » (accueil).
+    steps: [
+      "Tu déposes une capture du diagnostic énergétique de l'annonce.",
+      'On lit les valeurs et on cherche dans les bases publiques.',
+      'Tu vois les adresses probables, classées par fiabilité.',
+    ],
   },
 
   // Import par capture d'écran (lecture OCR dans le navigateur, cf. docs/import-capture.md).
   capture: {
-    dropTitle: "Dépose une capture d'écran",
-    dropHint: "Glisse l'image ici, colle-la avec Ctrl/Cmd+V, ou choisis un fichier.",
-    pick: 'Choisir une image',
+    dropTitle: 'Colle ou dépose la capture du diagnostic',
+    zoneLabel: 'Zone de dépôt de la capture du diagnostic. Clique ici puis colle ta capture avec Ctrl+V ou ⌘V, ou dépose un fichier.',
+    zoneText: 'Clique ici, puis colle ta capture (Ctrl+V / ⌘V)',
+    zoneFileLink: 'ou choisis un fichier',
+    zoneMobileButton: 'Choisir une photo ou une capture',
     privacy: "L'image est lue sur ton appareil : elle n'est jamais envoyée ni enregistrée.",
+    loading: "Chargement de l'image…",
     reading: 'Lecture de la capture…',
-    textLink: "Colle le texte de l'annonce",
-    manualLink: "Pas d'annonce sous la main ? Saisis les infos à la main",
+    verifying: 'Vérification des valeurs…',
+    change: "Changer d'image",
+    noClipboardImage: "Aucune image dans le presse-papiers. Copie d'abord ta capture.",
+    thumbAlt: 'Ta capture, affichée sur cet appareil seulement',
+    // Annonces vocales (aria-live).
+    liveReceived: 'Image reçue.',
+    liveReading: 'Analyse en cours.',
+    liveDone: 'Analyse terminée.',
+    liveError: "L'analyse n'a pas abouti.",
+    liveCancelled: 'Image retirée.',
+    manualLink: 'Je saisis les valeurs moi-même',
     errorFormat: 'Ce fichier n’est pas une image JPEG, PNG ou WebP.',
     errorSize: 'Cette image est trop lourde (15 Mo maximum).',
     errorRead: "La lecture de la capture n'a pas abouti. Tu peux refaire une capture ou saisir les infos à la main.",
     errorTimeout: 'La lecture prend trop de temps. Tu peux refaire une capture plus petite ou saisir les infos à la main.',
     noFigures:
-      "On n'a pas trouvé les chiffres du diagnostic sur cette capture. Il nous faut les valeurs en kWh et en kg de CO₂ pour retrouver l'adresse.",
+      'Je ne trouve pas de diagnostic énergétique sur cette image. Ouvre la fenêtre "Performance énergétique" de l\'annonce et recommence.',
     redo: 'Refaire une capture',
     manual: 'Saisir à la main',
     helpToggle: 'Comment faire ?',
-    helpSteps: [
-      "Ouvre l'annonce et affiche les étiquettes énergie, avec leurs chiffres.",
-      'Fais une capture d’écran : Win+Maj+S (Windows), Cmd+Maj+4 (Mac), ou les boutons de ton téléphone. Garde la surface et l’étage visibles.',
-      'Dépose l’image ici, ou colle-la avec Ctrl+V.',
-    ],
+    help:
+      'Sur l\'annonce, clique sur l\'étiquette du DPE pour ouvrir la fenêtre "Performance énergétique". Fais une capture de cette fenêtre (Windows : Win+Maj+S, Mac : Maj+⌘+4, téléphone : captures d\'écran), puis colle-la ici.',
     recapTitle: 'On a lu ça sur ta capture,',
     recapTitleHighlight: "c'est bon",
     recapIntro: 'Vérifie chaque valeur : tu peux la corriger. Rien ne part avant ton accord.',

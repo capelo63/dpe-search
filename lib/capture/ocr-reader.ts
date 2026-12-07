@@ -5,7 +5,7 @@
 import { CaptureError } from './file-check';
 import { applyRereads, findRereadTargets, isSatisfying, mergeParse, normalizeWords, parseCapture } from './parser';
 import { prepareBinarized, prepareMain } from './preprocess';
-import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome } from './types';
+import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
 
 export const OCR_BASE = '/ocr/v1';
 /** Au-delà : message + saisie à la main (cible v1 : < 10 s sur une capture d'écran courante). */
@@ -39,11 +39,15 @@ function flatten(blocks: TessBlocks | null | undefined): OcrWord[] {
 }
 
 export class OcrReader implements CaptureReader {
-  async read(image: Blob): Promise<ExtractedDpe> {
-    return (await this.readDetailed(image)).extracted;
+  async read(image: Blob, opts: ReadOptions = {}): Promise<ExtractedDpe> {
+    return (await this.readDetailed(image, opts)).extracted;
   }
 
-  async readDetailed(image: Blob): Promise<DetailedRead> {
+  async readDetailed(image: Blob, opts: ReadOptions = {}): Promise<DetailedRead> {
+    const { signal } = opts;
+    const stop = () => {
+      if (signal?.aborted) throw new CaptureError('annule');
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let worker: { terminate(): Promise<unknown> } | undefined;
     const run = async (): Promise<DetailedRead> => {
@@ -58,6 +62,11 @@ export class OcrReader implements CaptureReader {
         gzip: true,
       });
       worker = w;
+      if (signal?.aborted) {
+        // Annulé pendant le chargement du moteur : le finally est déjà passé, on termine ici.
+        await w.terminate().catch(() => undefined);
+        throw new CaptureError('annule');
+      }
       const main = await prepareMain(image);
       const tPrepared = performance.now();
       const recognize = async (canvas: HTMLCanvasElement): Promise<OcrResult> => {
@@ -69,6 +78,8 @@ export class OcrReader implements CaptureReader {
       const rereadInfos: RereadInfo[] = [];
       const readPass = async (canvas: HTMLCanvasElement): Promise<{ raw: OcrResult; out: ParseOutcome }> => {
         const raw = await recognize(canvas);
+        stop();
+        opts.onStage?.('verification');
         const norm = normalizeWords(raw);
         const targets = findRereadTargets(norm);
         const patches: Record<number, { text?: string; conf?: number; doubt?: boolean }> = {};
@@ -120,8 +131,11 @@ export class OcrReader implements CaptureReader {
       };
     };
     try {
+      stop();
+      opts.onStage?.('lecture');
       return await Promise.race([
         run(),
+        new Promise<never>((_, rej) => signal?.addEventListener('abort', () => rej(new CaptureError('annule')), { once: true })),
         new Promise<never>((_, rej) => {
           timer = setTimeout(() => rej(new CaptureError('delai')), OCR_TIMEOUT_MS);
         }),

@@ -29,11 +29,7 @@ export function CaptureHelp() {
         <rect x="294" y="60" width="32" height="6" rx="3" fill="#d5dae0" />
         <text x="310" y="92" fontSize="10" textAnchor="middle" fill="#52606d">3</text>
       </svg>
-      <ol className="mt-4 list-decimal space-y-2 pl-5">
-        {COPY.capture.helpSteps.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ol>
+      <p className="mt-4">{COPY.capture.help}</p>
     </div>
   );
 }

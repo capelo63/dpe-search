@@ -30,8 +30,8 @@ migration douce) reste identique — seule l'interface change.
 
 ### Écrans
 
-- **`/` (accueil)** — hero deux colonnes (texte + carte de saisie "colle
-  l'annonce"), section "Comment ça marche" (3 étapes numérotées), bandeau
+- **`/` (accueil)** — hero deux colonnes (texte + carte « Colle ou dépose
+  la capture du diagnostic », cf. section Import par capture), section "Comment ça marche" (3 étapes numérotées), bandeau
   tarif (fond encre, CTA jaune), footer (liens placeholder). Toujours
   protégé par l'auth à ce stade (pas de landing publique, prévue au
   checkpoint 3).
@@ -193,6 +193,19 @@ Ouvre `?step=edition` : un seul écran avec tous les critères préremplis (cons
 
 ## Import par capture d'écran
 
-Carte principale de l'accueil : « Dépose une capture d'écran » (glisser-déposer, Ctrl/Cmd+V, fichier/galerie) ; « Colle le texte de l'annonce » devient un lien secondaire qui déplie le champ texte (`#annonce`). Aide « Comment faire ? » en 3 étapes avec schéma SVG dessiné pour l'occasion. Récap capture : voir `docs/import-capture.md` (valeurs éditables, badges lu / à vérifier / non lu / modifié, aperçu local, « C'est bon » / « Refaire une capture »).
+### Champ de collage (accueil)
+
+Le flux repose sur une capture de la fenêtre « Performance énergétique » de l'annonce ; le collage du texte de l'annonce n'existe plus (le texte saisi à la main passe par « Je saisis les valeurs moi-même », lien toujours visible sous la zone).
+
+1. **Zone** (`data-testid="capture-dropzone"`, ≈ 160 px, bordure en pointillés) : `role="button"`, `tabindex="0"`, `aria-label` explicite, focus visible. Survol/focus : bordure pleine + fond teinté. Texte « Clique ici, puis colle ta capture (Ctrl+V / ⌘V) » + lien discret « ou choisis un fichier ». Événement `paste` écouté sur la zone (premier `clipboardData.items` de type `image/*`) et, pour le confort, sur la page entière (images seulement). Glisser-déposer et `<input type=file accept="image/*">` alimentent le même flux. Presse-papiers sans image : message « Aucune image dans le presse-papiers. Copie d'abord ta capture. » sous la zone, sans la bloquer.
+2. **Mobile** (`@media (pointer: coarse)`) : le bouton « Choisir une photo ou une capture » est mis en avant, la phrase Ctrl+V et le lien fichier sont masqués.
+3. **Aperçu avant analyse** : à la réception, la zone est remplacée par la miniature (URL d'objet locale, `max-height` 240 px, `object-fit: contain`) avec « Chargement de l'image… » jusqu'au décodage (`onload`), puis une pause de 400 ms (`PREVIEW_PAUSE_MS`) et l'analyse démarre seule.
+4. **Analyse** : la miniature reste, barre de progression et libellés d'étape (« Lecture de la capture… » puis « Vérification des valeurs… », via `onStage` de `readCapture`) ; le bloc a une hauteur fixe (aucun saut de page). « Changer d'image » est disponible à tout moment : il annule la lecture (`AbortSignal` → worker Tesseract terminé, jeton de travail qui ignore tout résultat tardif) et rend la zone.
+5. **Résultat** : récap habituel avec la miniature réduite pour comparaison. Échec (aucun diagnostic, image illisible, fichier non image) : message existant, miniature conservée, « Changer d'image » proposé.
+6. **Invariants** : l'image n'est ni envoyée ni stockée ; l'URL d'objet est révoquée au remplacement et au démontage ; parseur, moteur et CSP inchangés. Annonces `aria-live` (image reçue, analyse en cours, terminée, erreur, image retirée).
+
+Aide « Comment faire ? » : « Sur l'annonce, clique sur l'étiquette du DPE pour ouvrir la fenêtre "Performance énergétique"… » (schéma SVG dessiné pour l'occasion). Tous les textes sont dans `lib/copy.ts` ; un test Playwright échoue si « Colle le texte » ou « texte de l'annonce » réapparaît dans une page affichée ou dans les métadonnées. Récap capture : voir `docs/import-capture.md`.
 
 Captures d'écran : `docs/img/import-capture-*.png`.
+
+Captures du champ de collage : `docs/img/capture-zone-avant-*.png` (avant) et `docs/img/capture-zone-apres-*.png` (après).

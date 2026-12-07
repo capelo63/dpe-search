@@ -71,3 +71,9 @@ export interface CaptureReader {
 export function hasDiagnosticFigures(e: ExtractedDpe): boolean {
   return e.consoKwh != null || e.gesKg != null;
 }
+
+/** Options d'une lecture : annulation (« Changer d'image ») et étapes pour l'affichage. */
+export type ReadOptions = {
+  signal?: AbortSignal;
+  onStage?: (stage: 'lecture' | 'verification') => void;
+};

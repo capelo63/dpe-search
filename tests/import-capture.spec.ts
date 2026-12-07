@@ -31,7 +31,7 @@ async function pasteImage(page: Page) {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const dt = new DataTransfer();
     dt.items.add(new File([bytes], 'capture.png', { type: 'image/png' }));
-    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    document.querySelector('[data-testid=capture-dropzone]')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   }, PNG_1X1.toString('base64'));
 }
 
@@ -45,18 +45,19 @@ async function dropImage(page: Page) {
   }, PNG_1X1.toString('base64'));
 }
 
-/** Rejoue le geste tant que la page n'est pas hydratée (next dev) : s'arrête dès que l'URL change. */
+/** Attend l'hydratation React de la zone (next dev) : le geste n'est joué qu'une fois, sans être perdu. */
+async function hydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const z = document.querySelector('[data-testid=capture-dropzone]');
+    return !!z && Object.keys(z).some((k) => k.startsWith('__reactProps'));
+  });
+}
+
+/** Joue le geste une fois la zone hydratée ; attend la navigation vers /recherche (aperçu 400 ms + analyse). */
 async function untilNavigated(page: Page, gesture: () => Promise<void>) {
-  for (let i = 0; i < 20; i++) {
-    try {
-      await gesture();
-      await page.waitForURL((u) => u.pathname !== '/', { timeout: 1500 });
-      return;
-    } catch {
-      /* page pas encore hydratée : on réessaie */
-    }
-  }
-  throw new Error('aucune navigation après le geste');
+  await hydrated(page);
+  await gesture();
+  await page.waitForURL((u) => u.pathname !== '/', { timeout: 10_000 });
 }
 
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
@@ -67,38 +68,161 @@ async function seedDraft(page: Page, draft: object) {
   await page.goto('/recherche');
 }
 
-test('accueil : carte « Dépose une capture d’écran », texte de l’annonce en lien secondaire, aide en 3 étapes', async ({ page }) => {
+test('accueil : zone de collage focusable, lien fichier, aide dépliable, saisie manuelle toujours visible', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Dépose une capture d.écran/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Colle ou dépose la capture du diagnostic' })).toBeVisible();
+  const zone = page.getByTestId('capture-dropzone');
+  await expect(zone).toHaveAttribute('role', 'button');
+  await expect(zone).toHaveAttribute('tabindex', '0');
+  await expect(zone).toHaveAttribute('aria-label', /Ctrl\+V/);
+  const box = await zone.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(150);
+  expect(box!.height).toBeLessThanOrEqual(175);
+  await expect(zone).toContainText('Clique ici, puis colle ta capture (Ctrl+V / ⌘V)'); // dans le DOM (masqué en pointeur tactile)
+  await expect(zone.getByTestId('capture-pick')).toHaveText('ou choisis un fichier');
   await expect(page.locator('#annonce')).toHaveCount(0);
-  await page.getByRole('button', { name: /Colle le texte de l/ }).click();
-  await expect(page.locator('#annonce')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Je saisis les valeurs moi-même' })).toBeVisible();
   await page.getByRole('button', { name: 'Comment faire ?' }).click();
   const help = page.getByTestId('capture-help');
-  await expect(help.locator('li')).toHaveCount(3);
+  await expect(help).toContainText('Performance énergétique');
+  await expect(help).toContainText('Win+Maj+S');
   await expect(help.locator('svg')).toBeVisible();
-  // Fichier : JPEG/PNG/WebP uniquement (galerie sur mobile).
-  await expect(page.getByTestId('capture-file')).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+  // Fichier : toute image (galerie sur mobile).
+  await expect(page.getByTestId('capture-file')).toHaveAttribute('accept', 'image/*');
 });
 
-test('aucun chiffre trouvé : message dédié, deux actions, aucune recherche lancée', async ({ page }) => {
-  await injectReader(page, extracted({ consoKwh: null, gesKg: null, surface: null, etage: null }, { consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'absent' }));
+const FORBIDDEN = [/Colle le texte/i, /texte de l.annonce/i, /Colle l.annonce/i, /Tu colles l.annonce/i];
+
+test('textes : plus aucune mention du collage du texte de l’annonce (pages affichées + métadonnées)', async ({ page }) => {
+  for (const path of ['/', '/recherche', '/recherche?step=edition', '/mentions-legales', '/confidentialite', '/contact']) {
+    await page.goto(path);
+    const shown = (await page.locator('body').innerText()) + '\n' + (await page.title());
+    const metas = await page.locator('meta[name=description], meta[property="og:title"], meta[property="og:description"], meta[name="twitter:title"], meta[name="twitter:description"]').evaluateAll((els) => els.map((e) => e.getAttribute('content') ?? ''));
+    for (const re of FORBIDDEN) {
+      expect(shown, `${path} affiche ${re}`).not.toMatch(re);
+      expect(metas.join('\n'), `${path} (meta) contient ${re}`).not.toMatch(re);
+    }
+  }
+});
+
+test('accueil : trois étapes « Comment ça marche » et aide, textes cibles', async ({ page }) => {
   await page.goto('/');
-  await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
-  const box = page.getByTestId('capture-nofigures');
-  await expect(box).toContainText("On n'a pas trouvé les chiffres du diagnostic sur cette capture.");
-  await expect(box).toContainText('kWh et en kg de CO₂');
-  await expect(box.getByRole('button', { name: 'Refaire une capture' })).toBeVisible();
-  await expect(box.getByRole('link', { name: 'Saisir à la main' })).toBeVisible();
+  const how = page.locator('#comment-ca-marche');
+  await expect(how).toContainText("Tu déposes une capture du diagnostic énergétique de l'annonce.");
+  await expect(how).toContainText('On lit les valeurs et on cherche dans les bases publiques.');
+  await expect(how).toContainText('Tu vois les adresses probables, classées par fiabilité.');
+  await page.getByRole('button', { name: 'Comment faire ?' }).click();
+  await expect(page.getByTestId('capture-help')).toContainText(
+    'Sur l\'annonce, clique sur l\'étiquette du DPE pour ouvrir la fenêtre "Performance énergétique". Fais une capture de cette fenêtre (Windows : Win+Maj+S, Mac : Maj+⌘+4, téléphone : captures d\'écran), puis colle-la ici.'
+  );
+});
+
+test('pointeur tactile : bouton « Choisir une photo ou une capture » mis en avant, phrase Ctrl+V masquée (et inversement au clavier/souris)', async ({ page }, testInfo) => {
+  await page.goto('/');
+  const zone = page.getByTestId('capture-dropzone');
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  expect(coarse).toBe(testInfo.project.name === 'mobile-chromium');
+  if (coarse) {
+    await expect(zone.getByRole('button', { name: 'Choisir une photo ou une capture' })).toBeVisible();
+    await expect(zone.getByText('Clique ici, puis colle ta capture (Ctrl+V / ⌘V)')).toBeHidden();
+  } else {
+    await expect(zone.getByRole('button', { name: 'Choisir une photo ou une capture' })).toBeHidden();
+    await expect(zone.getByText('Clique ici, puis colle ta capture (Ctrl+V / ⌘V)')).toBeVisible();
+  }
+});
+
+test('accueil : focus clavier visible (bordure pleine) sur la zone', async ({ page }) => {
+  await page.goto('/');
+  const zone = page.getByTestId('capture-dropzone');
+  await hydrated(page);
+  await zone.focus();
+  await expect(zone).toBeFocused();
+  expect(await zone.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('solid');
+});
+
+test('collage (ClipboardEvent sur la zone) : aperçu d’abord, puis analyse automatique avec étapes ; hauteur stable', async ({ page }) => {
+  // Lecteur lent : laisse le temps d’observer l’aperçu et l’analyse.
+  await page.addInitScript((r) => {
+    (globalThis as unknown as { __CAPTURE_READER__: unknown }).__CAPTURE_READER__ = {
+      read: () => new Promise((res) => setTimeout(() => res(r), 2500)),
+    };
+  }, extracted());
+  await page.goto('/');
+  await hydrated(page);
+  await pasteImage(page);
+  const thumb = page.getByTestId('capture-thumb');
+  await expect(thumb).toBeVisible();
+  await expect(page.getByTestId('capture-dropzone')).toHaveCount(0);
+  const block = page.getByTestId('capture-preview-block');
+  const h0 = (await block.boundingBox())!.height;
+  await expect(page.getByText('Lecture de la capture…')).toBeVisible({ timeout: 5000 });
+  expect(Math.abs((await block.boundingBox())!.height - h0)).toBeLessThan(2); // pas de saut de mise en page
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await expect(page.getByTestId('capture-live')).toContainText('Analyse en cours');
+  await page.waitForURL(/\/recherche/);
+  await expect(page.getByRole('heading', { name: /On a lu ça sur ta capture/ })).toBeVisible();
+  await expect(page.locator('img[alt^="Aperçu local"]')).toBeVisible(); // miniature conservée dans le récap
+});
+
+test('collage sans image dans le presse-papiers : message discret, la zone reste utilisable', async ({ page }) => {
+  await injectReader(page, extracted());
+  await page.goto('/');
+  await hydrated(page);
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', 'du texte');
+    document.querySelector('[data-testid=capture-dropzone]')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByTestId('capture-noclipboard')).toHaveText("Aucune image dans le presse-papiers. Copie d'abord ta capture.");
+  await expect(page.getByTestId('capture-dropzone')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
+  // …et un vrai collage d'image fonctionne ensuite.
+  await pasteImage(page);
+  await expect(page.getByTestId('capture-thumb')).toBeVisible();
+});
+
+test('« Changer d’image » pendant l’analyse : lecture annulée, résultat tardif ignoré, retour à la zone', async ({ page }) => {
+  await page.addInitScript((r) => {
+    (globalThis as unknown as { __CAPTURE_READER__: unknown }).__CAPTURE_READER__ = {
+      read: () => new Promise((res) => setTimeout(() => res(r), 3000)),
+    };
+  }, extracted());
+  await page.goto('/');
+  await hydrated(page);
+  await pasteImage(page);
+  await expect(page.getByText('Lecture de la capture…')).toBeVisible({ timeout: 5000 });
+  await page.getByRole('button', { name: "Changer d'image" }).click();
+  await expect(page.getByTestId('capture-dropzone')).toBeVisible();
+  await expect(page.getByTestId('capture-thumb')).toHaveCount(0);
+  // Le résultat du lecteur arrive après 3 s : il ne doit ni naviguer ni écrire de brouillon.
+  await page.waitForTimeout(3500);
   expect(new URL(page.url()).pathname).toBe('/');
   expect(await page.evaluate((k) => window.sessionStorage.getItem(k), DRAFT_KEY)).toBeNull();
+  // Une nouvelle image repart proprement.
+  await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await expect(page.getByTestId('capture-thumb')).toBeVisible();
+});
+
+test('échec de lecture : miniature conservée, message du diagnostic, « Changer d’image » proposé', async ({ page }) => {
+  await injectReader(page, extracted({ consoKwh: null, gesKg: null, surface: null, etage: null }, { consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'absent' }));
+  await page.goto('/');
+  await hydrated(page);
+  await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await expect(page.getByTestId('capture-nofigures')).toHaveText(
+    'Je ne trouve pas de diagnostic énergétique sur cette image. Ouvre la fenêtre "Performance énergétique" de l\'annonce et recommence.'
+  );
+  await expect(page.getByTestId('capture-thumb')).toBeVisible();
+  await expect(page.getByRole('button', { name: "Changer d'image" })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Je saisis les valeurs moi-même' })).toBeVisible();
 });
 
 test('fichier non image (type MIME trompeur) : refusé par les octets magiques', async ({ page }) => {
   await injectReader(page, extracted());
   await page.goto('/');
+  await hydrated(page);
   await page.setInputFiles('[data-testid=capture-file]', { name: 'faux.png', mimeType: 'image/png', buffer: Buffer.from('ceci est du texte, pas une image') });
-  await expect(page.getByRole('status')).toContainText('JPEG, PNG ou WebP');
+  await expect(page.getByTestId('capture-live')).toContainText('JPEG, PNG ou WebP');
+  await expect(page.getByTestId('capture-thumb')).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/');
 });
 

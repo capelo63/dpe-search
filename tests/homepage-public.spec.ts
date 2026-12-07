@@ -2,14 +2,11 @@ import { test, expect } from '@playwright/test';
 
 // Non-régression : "/" doit être consultable par un visiteur déconnecté
 // (plus de redirection vers /login), mais l'envoi de la recherche depuis le
-// formulaire "colle l'annonce" doit toujours exiger une session — avec le
+// parcours de recherche doit toujours exiger une session — avec le
 // brouillon conservé pour être repris après connexion (cf.
 // lib/supabase-middleware.ts, components/HomeHero.tsx).
 
 
-const ANNONCE = `Bel appartement traversant au 2e étage d'une résidence calme.
-DPE : conso 296 kWh/m²/an, émissions 54 kg CO2/m²/an.
-Surface 72 m², Marseille 8e.`;
 
 test('visiteur déconnecté sur / : pas de redirection, la page s\'affiche', async ({ page }) => {
   const response = await page.goto('/');
@@ -26,20 +23,13 @@ test('visiteur déconnecté sur / : pas de redirection, la page s\'affiche', asy
   await expect(page.locator('header a[href="/historique"]')).toHaveCount(0);
 });
 
-test('visiteur déconnecté : "Trouver les adresses" ouvre le récap sans connexion (brouillon lu au montage)', async ({ page }) => {
-  // Préchauffe la compilation à la demande de /recherche (next dev).
+test('visiteur déconnecté : « Je saisis les valeurs moi-même » ouvre le parcours sans connexion', async ({ page }) => {
   await page.goto('/recherche');
   await page.goto('/');
-
-  await page.getByRole('button', { name: /Colle le texte de l/ }).click();
-  await page.locator('#annonce').fill(ANNONCE);
-  await page.locator('button:has-text("Trouver les adresses")').click();
-
-  // Public : pas de passage par /login ; la connexion n'est demandée qu'au lancement de la recherche.
+  await page.getByRole('link', { name: 'Je saisis les valeurs moi-même' }).click();
   await page.waitForURL(/\/recherche/);
   expect(new URL(page.url()).pathname).toBe('/recherche');
-  await expect(page.getByRole('heading', { name: /On a compris ça/ })).toBeVisible();
-  await expect(page.locator('body')).toContainText('296 kWh/m²/an');
+  await expect(page.getByRole('heading', { name: /consommation/ })).toBeVisible();
 });
 
 test('visiteur déconnecté : /recherche?queryId= (recherche enregistrée) exige toujours une session', async ({ page }) => {
