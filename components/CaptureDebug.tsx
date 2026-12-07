@@ -66,10 +66,19 @@ export function CaptureDebug({ file }: { file: Blob }) {
             {res.timings.pass2Ms != null ? ` · passe 2 ${res.timings.pass2Ms}` : ' · passe 2 non nécessaire'})
           </p>
           {res.rereads.length > 0 && (
-            <p className="break-words text-xs text-muted-foreground">
-              Relectures numériques :{' '}
-              {res.rereads.map((r) => `« ${r.text} »→« ${r.reread} » (conf relue ${r.conf}, OCR ${r.origConf}${r.kept ? ', ignorée' : ''})`).join(' · ')}
-            </p>
+            <div className="text-xs text-muted-foreground" data-testid="ocr-rereads">
+              <p className="font-bold">Relectures numériques (prétraitements et vote)</p>
+              <ul className="list-disc pl-5">
+                {res.rereads.map((r, i) => (
+                  <li key={i} className="break-words">
+                    « {r.text} » → « {r.reread} » (conf relue {r.conf}, OCR {r.origConf}
+                    {r.kept ? ', ignorée' : ''}
+                    {r.votes && r.votes.length > 1 ? (r.unanimous ? ', passes unanimes' : ', passes en désaccord → à vérifier') : ''})
+                    {r.votes && r.votes.length > 1 && <> : {r.votes.map((v) => `${v.variant} = « ${v.digits} » (${v.conf})`).join(' · ')}</>}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           <table className="mt-2 w-full text-left">
             <thead>
@@ -86,7 +95,40 @@ export function CaptureDebug({ file }: { file: Blob }) {
                   <td className="pr-2 font-bold">{d.field}</td>
                   <td className="pr-2">{d.value ?? 'null'}</td>
                   <td className="pr-2">{d.reliability}</td>
-                  <td>{d.why}</td>
+                  <td>
+                    {d.why}
+                    {d.candidates && (
+                      <div className="mt-2" data-testid={`ocr-candidates-${d.field}`}>
+                        <p className="text-xs font-bold">Lectures candidates — règle : {d.rule}</p>
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr>
+                              <th>Valeur</th>
+                              <th>Source</th>
+                              <th>Panneau</th>
+                              <th>Hauteur</th>
+                              <th>Conf.</th>
+                              <th>Ancre</th>
+                              <th>Décision</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {d.candidates.map((c, i) => (
+                              <tr key={i} className="border-t border-border">
+                                <td className="pr-2 font-bold">{c.value}</td>
+                                <td className="pr-2">{c.source}</td>
+                                <td className="pr-2">{c.panel}</td>
+                                <td className="pr-2">{c.h ? `${Math.round(c.h)} px` : '—'}</td>
+                                <td className="pr-2">{c.conf}</td>
+                                <td className="pr-2">{c.anchor}</td>
+                                <td>{c.retained ? 'retenue' : 'écartée'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

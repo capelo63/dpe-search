@@ -83,3 +83,24 @@ export function prepareBinarized(src: HTMLCanvasElement): HTMLCanvasElement {
   ctx.putImageData(img, 0, 0);
   return canvas;
 }
+
+/** Binarisation à seuil fixe (0–255), inversée si le fond est sombre : variantes de la relecture numérique. */
+export function binarizeAt(src: HTMLCanvasElement, threshold: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = src.width;
+  canvas.height = src.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = img.data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += d[i];
+  const dark = sum / (d.length / 4) < 110;
+  for (let i = 0; i < d.length; i += 4) {
+    let v = d[i] > threshold ? 255 : 0;
+    if (dark) v = 255 - v;
+    d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}

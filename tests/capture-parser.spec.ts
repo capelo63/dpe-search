@@ -194,3 +194,63 @@ test.describe('Robustesse OCR (échecs observés en réel)', () => {
     });
   }
 });
+
+// ---------- Recoupement des occurrences (case récapitulative / flèche de l'échelle) ----------
+test.describe('Recoupement conso / GES entre les deux panneaux', () => {
+  test('GES lu 25 dans la case de gauche, 29 sur la flèche (sans ancre) : 29 retenu, « à vérifier », 25 gardé dans le diagnostic', () => {
+    const out = parseCapture(load('real-figaro-ges25'), TODAY);
+    expect(out.extracted).toMatchObject({ consoKwh: 177, gesKg: 29 });
+    expect(out.extracted.reliability.gesKg).toBe('repli'); // jamais « lu » en cas de désaccord
+    const d = out.decisions.find((x) => x.field === 'gesKg')!;
+    expect(d.candidates!.map((c) => [c.value, c.retained]).sort()).toEqual([[25, false], [29, true]]);
+    expect(d.candidates!.find((c) => c.value === 29)).toMatchObject({ panel: 'droite', anchor: 'aucune' });
+    expect(d.candidates!.find((c) => c.value === 25)).toMatchObject({ panel: 'gauche', anchor: 'stricte' });
+    expect(d.rule).toMatch(/discordantes.*29.*caractères les plus hauts/);
+    expect(d.rule).toMatch(/classe C cohérente/);
+  });
+
+  test('lectures concordantes (25 → 29 corrigé dans la case) : fiabilité « lu » conservée', () => {
+    const o = load('real-figaro-ges25');
+    o.words = o.words.map((w) => (w.text === '25' ? { ...w, text: '29' } : w));
+    const out = parseCapture(o, TODAY);
+    expect(out.extracted).toMatchObject({ consoKwh: 177, gesKg: 29 });
+    expect(out.extracted.reliability.gesKg).toBe('ancre');
+    expect(out.decisions.find((x) => x.field === 'gesKg')!.rule).toMatch(/concordantes/);
+  });
+
+  test('la valeur des étiquettes de l’échelle (petits chiffres) n’entre pas en concurrence', () => {
+    const o = load('real-figaro-ges25');
+    const out = parseCapture(o, TODAY);
+    const d = out.decisions.find((x) => x.field === 'gesKg')!;
+    expect(d.candidates!.some((c) => [6, 11, 30, 50, 70, 100].includes(c.value))).toBe(false);
+  });
+
+  test('classe incompatible avec la valeur : « à vérifier » (non bloquant)', () => {
+    const o = load('real-figaro-ges25');
+    o.words = o.words.map((w) => (w.text === '25' ? { ...w, text: '29' } : w.text === 'C' ? { ...w, text: 'F' } : w));
+    const out = parseCapture(o, TODAY);
+    expect(out.extracted.gesKg).toBe(29);
+    expect(out.extracted.reliability.gesKg).toBe('repli');
+    expect(out.decisions.find((x) => x.field === 'gesKg')!.why).toMatch(/classe F/);
+  });
+
+  test('sans titres de panneaux : comportement inchangé', () => {
+    const o = load('real-figaro-ges25');
+    o.words = o.words.filter((w) => !/^(Emission|Diagnostic|Performance)$/.test(w.text));
+    const out = parseCapture(o, TODAY);
+    expect(out.extracted.gesKg).toBe(25);
+    expect(out.decisions.find((x) => x.field === 'gesKg')!.candidates).toBeUndefined();
+  });
+
+  test('non-régression SeLoger / Bien’ici / Figaro : mêmes valeurs et mêmes fiabilités qu’avant', () => {
+    const real = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/ocr/_reference-fiabilites.json'), 'utf8')) as Record<string, [number, number, string, string]>;
+    // Référence = sortie du parseur avant ce changement (fichier généré sur main) : valeurs ET fiabilités identiques.
+    expect(Object.keys(real).sort()).toEqual(['real-bienici', 'real-figaro', 'real-seloger']);
+    expect([real['real-seloger'].slice(0, 2), real['real-bienici'].slice(0, 2), real['real-figaro'].slice(0, 2)]).toEqual([[172, 26], [148, 32], [177, 29]]);
+    for (const n of Object.keys(real)) {
+      const e = run(n);
+      expect([e.consoKwh, e.gesKg], n).toEqual(real[n].slice(0, 2));
+      expect([e.reliability.consoKwh, e.reliability.gesKg], n).toEqual(real[n].slice(2));
+    }
+  });
+});
