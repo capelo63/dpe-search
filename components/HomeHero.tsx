@@ -264,13 +264,14 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
             <div
               ref={zoneRef}
               data-testid="capture-dropzone"
-              role="button"
+              role="group"
               tabIndex={0}
               aria-label={COPY.capture.zoneLabel}
               onPaste={onZonePaste}
               onKeyDown={onZoneKey}
               onClick={(e) => {
-                if (e.target === e.currentTarget || !(e.target as HTMLElement).closest('button')) zoneRef.current?.focus();
+                // Clic hors bouton : focus sur la zone (pour Ctrl+V), sans ouvrir le sélecteur.
+                if (!(e.target as HTMLElement).closest('button')) zoneRef.current?.focus();
               }}
               onDragOver={(e) => {
                 e.preventDefault();

@@ -31,7 +31,7 @@ export const COPY = {
   // Import par capture d'écran (lecture OCR dans le navigateur, cf. docs/import-capture.md).
   capture: {
     dropTitle: 'Colle ou dépose la capture du diagnostic',
-    zoneLabel: 'Zone de dépôt de la capture du diagnostic. Clique ici puis colle ta capture avec Ctrl+V ou ⌘V, ou dépose un fichier.',
+    zoneLabel: 'Zone de collage de la capture',
     zoneText: 'Clique ici, puis colle ta capture (Ctrl+V / ⌘V)',
     zoneFileLink: 'ou choisis un fichier',
     zoneMobileButton: 'Choisir une photo ou une capture',

@@ -71,10 +71,12 @@ async function seedDraft(page: Page, draft: object) {
 test('accueil : zone de collage focusable, lien fichier, aide dépliable, saisie manuelle toujours visible', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Colle ou dépose la capture du diagnostic' })).toBeVisible();
-  const zone = page.getByTestId('capture-dropzone');
-  await expect(zone).toHaveAttribute('role', 'button');
+  const zone = page.getByRole('group', { name: 'Zone de collage de la capture' });
+  await expect(zone).toBeVisible();
   await expect(zone).toHaveAttribute('tabindex', '0');
-  await expect(zone).toHaveAttribute('aria-label', /Ctrl\+V/);
+  await expect(page.getByTestId('capture-dropzone')).toHaveAttribute('role', 'group');
+  // Un seul vrai bouton à l'intérieur (pas d'imbrication de contrôles interactifs) en pointeur souris.
+  await expect(zone.locator('[role=button]')).toHaveCount(0);
   const box = await zone.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(150);
   expect(box!.height).toBeLessThanOrEqual(175);
@@ -396,4 +398,29 @@ test('récap : titre sans « ? » orphelin, aide « à vérifier », date en sé
   await page.locator('#recap-conso').fill('150');
   await page.locator('#recap-ges').fill('30');
   await expect(page.getByTestId('recap-check-help')).toHaveCount(0);
+});
+
+test('zone : clic hors bouton = focus sans sélecteur ; Entrée/Espace = sélecteur ; « ou choisis un fichier » = sélecteur', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await hydrated(page);
+  const zone = page.getByRole('group', { name: 'Zone de collage de la capture' });
+  // Clic dans la zone (hors bouton) : focus, aucun sélecteur de fichier.
+  let chooser = false;
+  page.on('filechooser', () => (chooser = true));
+  await zone.click({ position: { x: 8, y: 8 } });
+  await expect(zone).toBeFocused();
+  await page.waitForTimeout(400);
+  expect(chooser).toBe(false);
+  // Entrée puis Espace : ouvrent le sélecteur.
+  for (const key of ['Enter', 'Space']) {
+    const p = page.waitForEvent('filechooser', { timeout: 3000 });
+    await zone.focus();
+    await page.keyboard.press(key);
+    await p;
+  }
+  if (testInfo.project.name === 'desktop-chromium') {
+    const p = page.waitForEvent('filechooser', { timeout: 3000 });
+    await zone.getByRole('button', { name: 'ou choisis un fichier' }).click();
+    await p;
+  }
 });
