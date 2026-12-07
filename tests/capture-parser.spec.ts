@@ -206,7 +206,9 @@ test.describe('Recoupement conso / GES entre les deux panneaux', () => {
     expect(d.candidates!.find((c) => c.value === 29)).toMatchObject({ panel: 'droite', anchor: 'aucune' });
     expect(d.candidates!.find((c) => c.value === 25)).toMatchObject({ panel: 'gauche', anchor: 'stricte' });
     expect(d.rule).toMatch(/discordantes.*29.*caractères les plus hauts/);
-    expect(d.rule).toMatch(/classe C cohérente/);
+    // Conso : unité « kWh/m*.an » lue avec une confiance de 28 → « à vérifier », jamais « lu ».
+    expect(out.extracted.reliability.consoKwh).toBe('repli');
+    expect(out.decisions.find((x) => x.field === 'consoKwh')!.why).toMatch(/confiance unité 28/);
   });
 
   test('lectures concordantes (25 → 29 corrigé dans la case) : fiabilité « lu » conservée', () => {
@@ -227,11 +229,18 @@ test.describe('Recoupement conso / GES entre les deux panneaux', () => {
 
   test('classe incompatible avec la valeur : « à vérifier » (non bloquant)', () => {
     const o = load('real-figaro-ges25');
-    o.words = o.words.map((w) => (w.text === '25' ? { ...w, text: '29' } : w.text === 'C' ? { ...w, text: 'F' } : w));
+    // Lettre de classe à la hauteur de la flèche (panneau de droite) : F est incompatible avec 29 (classe C).
+    const letter = (t: string) => ({ text: t, x0: 1100, y0: 402, x1: 1126, y1: 438, conf: 88 });
+    o.words = [...o.words.map((w) => (w.text === '25' ? { ...w, text: '29' } : w)), letter('F')];
     const out = parseCapture(o, TODAY);
     expect(out.extracted.gesKg).toBe(29);
     expect(out.extracted.reliability.gesKg).toBe('repli');
     expect(out.decisions.find((x) => x.field === 'gesKg')!.why).toMatch(/classe F/);
+    // Lettre cohérente (C) : « lu » conservé, note de cohérence.
+    o.words = [...o.words.filter((w) => w.text !== 'F'), letter('C')];
+    const ok = parseCapture(o, TODAY);
+    expect(ok.extracted.reliability.gesKg).toBe('ancre');
+    expect(ok.decisions.find((x) => x.field === 'gesKg')!.rule).toMatch(/classe C cohérente/);
   });
 
   test('sans titres de panneaux : comportement inchangé', () => {
