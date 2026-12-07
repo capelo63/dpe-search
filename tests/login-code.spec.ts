@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 
+// Connexion par code ACTIVÉE (NEXT_PUBLIC_AUTH_CODE_ENABLED=true, serveur dédié, projet « auth-code-on »).
 // Connexion robuste : le lien magique ne marche que dans le navigateur de la demande (cookie PKCE) ;
 // le code à 6 chiffres de l'e-mail (verifyOtp) marche partout. Faux backend Supabase via page.route.
 

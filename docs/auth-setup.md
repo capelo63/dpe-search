@@ -36,6 +36,15 @@ Authentication → URL Configuration → **Site URL** :
 
 ## 4. Templates d'email (lien + code à 6 chiffres)
 
+### Interrupteur `NEXT_PUBLIC_AUTH_CODE_ENABLED` (désactivé par défaut)
+
+| Valeur | Comportement de `/login` |
+|---|---|
+| absente / `false` (défaut) | lien seul : pas de champ de code ; `?error=callback` → « Ce lien doit être ouvert dans le même navigateur que ta demande. Redemande un lien depuis ce navigateur. » |
+| `true` | lien **et** champ de code à 6 chiffres (`verifyOtp`) après l'envoi ; `?error=callback` → « … Saisis plutôt le code reçu par e-mail. » avec le champ de code |
+
+**Ordre d'activation** : 1) coller le modèle ci-dessous dans Supabase (Magic Link **et** Confirm signup), 2) envoyer un lien de test et vérifier que l'e-mail contient le code, 3) mettre `NEXT_PUBLIC_AUTH_CODE_ENABLED=true` dans Vercel et **redéployer** (variable `NEXT_PUBLIC_*` : lue à la compilation, un simple changement sans redéploiement n'a aucun effet). Activer l'interrupteur avant le modèle afficherait un champ de code alors que l'e-mail n'en contient pas.
+
 Le lien magique (flow PKCE) ne marche que dans le **navigateur où il a été
 demandé** (le cookie du code PKCE y est posé) : clic dans l'application Gmail
 ou lecture de l'e-mail sur téléphone après une demande sur ordinateur →
@@ -66,7 +75,7 @@ par défaut), et expiration (Email OTP Expiration) à garder à 3600 s ou moins.
 ## 5. Vérifications avant de tester en réel
 
 - [ ] Provider Email activé, mot de passe désactivé
-- [ ] Modèles d'e-mail Magic Link ET Confirm signup : contiennent `{{ .Token }}` (section 4)
+- [ ] Modèles d'e-mail Magic Link ET Confirm signup : contiennent `{{ .Token }}` (section 4), puis seulement `NEXT_PUBLIC_AUTH_CODE_ENABLED=true`
 - [ ] Redirect URLs : `localhost:3000/**` + URL Vercel prod
 - [ ] Site URL correcte pour l'environnement testé
 - [ ] Migration `supabase/migrations/20260906_dpe_auth_v1.sql` jouée (ajout

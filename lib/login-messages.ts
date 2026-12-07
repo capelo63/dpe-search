@@ -1,4 +1,5 @@
 import { COPY } from '@/lib/copy';
+import { AUTH_CODE_ENABLED } from '@/lib/auth-flags';
 
 /**
  * Messages affichables sur /login (ex. "connecte-toi pour lancer ta
@@ -16,6 +17,7 @@ const LOGIN_MESSAGES = {
   'limite-envoi': COPY.login.rateLimited,
   'envoi-impossible': COPY.login.sendFailed,
   'lien-autre-navigateur': COPY.login.otherBrowser,
+  'lien-autre-navigateur-sans-code': COPY.login.otherBrowserNoCode,
   'code-invalide': COPY.login.codeInvalid,
 } as const satisfies Record<string, string>;
 
@@ -54,5 +56,6 @@ export function sendErrorMessageKey(err: unknown): LoginMessageKey {
  * exacte « callback » est reconnue ; tout le reste est ignoré (jamais de texte libre).
  */
 export function loginErrorMessageKey(error: string | null): LoginMessageKey | null {
-  return error === 'callback' ? 'lien-autre-navigateur' : null;
+  if (error !== 'callback') return null;
+  return AUTH_CODE_ENABLED ? 'lien-autre-navigateur' : 'lien-autre-navigateur-sans-code';
 }

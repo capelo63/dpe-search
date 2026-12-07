@@ -6,6 +6,7 @@ import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
 import { sanitizeNextPath } from '@/lib/safe-redirect';
 import { loginErrorMessageKey, resolveLoginMessage, sendErrorMessageKey } from '@/lib/login-messages';
 import { COPY } from '@/lib/copy';
+import { AUTH_CODE_ENABLED } from '@/lib/auth-flags';
 import { Button } from '@/components/ui/Button';
 
 // Magic link email uniquement (pas de mot de passe, pas d'OAuth en V1, cf.
@@ -36,7 +37,7 @@ function LoginForm() {
   const [verifying, setVerifying] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
-  const showCode = status === 'sent' || callbackError != null;
+  const showCode = AUTH_CODE_ENABLED && (status === 'sent' || callbackError != null);
 
   async function handleVerify(e: FormEvent) {
     e.preventDefault();
@@ -84,7 +85,7 @@ function LoginForm() {
     <main className="mx-auto flex min-h-[70vh] max-w-sm items-center px-6 py-16">
       <div className="w-full rounded-card border border-border bg-card p-8 shadow-hero">
         <h1 className="text-2xl font-extrabold text-ink">Connexion</h1>
-        <p className="mt-2 text-sm text-muted-foreground">On t&apos;envoie un lien et un code, pas de mot de passe.</p>
+        <p className="mt-2 text-sm text-muted-foreground">{AUTH_CODE_ENABLED ? 'On t’envoie un lien et un code, pas de mot de passe.' : 'On t’envoie un lien, pas de mot de passe.'}</p>
         {message && (
           <p data-testid="login-message" className="mt-4 rounded-field bg-secondary p-3 text-sm font-bold text-ink">
             {message}
@@ -98,7 +99,7 @@ function LoginForm() {
 
         {status === 'sent' && (
           <p className="mt-6 rounded-field bg-secondary p-4 text-sm text-ink" data-testid="login-sent">
-            {COPY.login.sent}
+            {AUTH_CODE_ENABLED ? COPY.login.sent : COPY.login.sentNoCode}
           </p>
         )}
 
@@ -143,7 +144,7 @@ function LoginForm() {
           </form>
         )}
 
-        {showCode && !requesting ? (
+        {!AUTH_CODE_ENABLED && status === 'sent' ? null : showCode && !requesting ? (
           <button type="button" className="mt-4 text-sm font-bold text-primary hover:underline" onClick={() => setRequesting(true)}>
             {COPY.login.resend}
           </button>

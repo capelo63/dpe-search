@@ -114,6 +114,9 @@ export const COPY = {
     sendFailed: 'Impossible d’envoyer le lien pour le moment. Réessaie dans un instant.',
     // Lien ouvert dans un autre navigateur que celui de la demande (cookie PKCE absent).
     otherBrowser: 'Ce lien doit être ouvert dans le même navigateur que ta demande. Saisis plutôt le code reçu par e-mail.',
+    // Interrupteur désactivé : pas de code, on renvoie vers une nouvelle demande dans ce navigateur.
+    otherBrowserNoCode: 'Ce lien doit être ouvert dans le même navigateur que ta demande. Redemande un lien depuis ce navigateur.',
+    sentNoCode: 'On t’a envoyé un e-mail. Clique sur le lien qu’il contient, dans le même navigateur que ta demande. Pense aux spams.',
     codeInvalid: 'Ce code n’est pas valide ou a expiré. Redemande un lien.',
     sent: 'On t’a envoyé un e-mail. Clique sur le lien (dans le même navigateur que ta demande) ou saisis ci-dessous le code à 6 chiffres qu’il contient. Pense aux spams.',
     codeLabel: 'Code reçu par e-mail',

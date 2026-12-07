@@ -35,6 +35,20 @@ export default defineConfig({
         NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
       },
     },
+    // Serveur avec la connexion par code ACTIVÉE (NEXT_PUBLIC_AUTH_CODE_ENABLED=true), pour tests/login-code.spec.ts.
+    // Les autres serveurs l'ont désactivée (valeur par défaut).
+    {
+      command: 'npx next dev -p 3922',
+      url: 'http://localhost:3922',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1/not-a-real-supabase-project',
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
+        NEXT_PUBLIC_AUTH_CODE_ENABLED: 'true',
+        NEXT_DIST_DIR: '.next-authcode',
+      },
+    },
     // Faux backend (Supabase en mémoire + ADEME/BDNB simulés, BDNB en 504) et
     // un serveur Next dédié branché dessus, pour tests/resultats.spec.ts. Le
     // préchargement redirige les appels sortants ADEME/BDNB du serveur vers le
@@ -78,8 +92,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3921' },
     },
     {
+      name: 'auth-code-on',
+      testMatch: 'login-code.spec.ts',
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3922' },
+    },
+    {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'login-code.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],
