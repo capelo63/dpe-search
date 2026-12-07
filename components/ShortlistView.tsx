@@ -128,6 +128,14 @@ export function ShortlistView({
       : 'peu_probable';
   const bestCount = groups.filter((g) => g.primary.level === bestLevel).length;
   const tooMany = bestLevel === 'possible' && bestCount > 3;
+  // Conseils du bandeau : seulement les critères NON renseignés, dans cet ordre.
+  const missingCriteria = [
+    surfaceReference == null ? 'la surface' : null,
+    query.chercherToutMarseille ? "l'arrondissement" : null,
+    !effectiveQuery.dateDpe ? 'la date du DPE' : null,
+    query.anneeConstruction == null ? "l'année" : null,
+    query.etageMin == null ? "l'étage" : null,
+  ].filter((v): v is string => v != null);
 
   const handleLocate = useCallback((id: string) => {
     setSelectedId(id);
@@ -232,7 +240,7 @@ export function ShortlistView({
 
       {tooMany && (
         <div role="status" data-testid="too-many-banner" className="rounded-field bg-highlight px-4 py-3 text-sm font-bold text-ink">
-          {COPY.results.tooMany(bestCount)}
+          {COPY.results.tooMany(bestCount, missingCriteria)}
         </div>
       )}
 

@@ -139,10 +139,10 @@ test('récap capture : à vérifier / non lu signalés, valeurs éditables, « C
   await page.screenshot({ path: 'test-results/recap-capture.png', fullPage: true });
 
   await page.getByRole('button', { name: "C'est bon" }).click();
-  // conso et GES connus : la première question posée est l'étage ; compteur « 1 sur 2 » (étage, quartier).
-  await page.waitForURL(/step=etage/);
+  // conso, GES et surface connus ; l'étage est sur le récap (donc jamais redemandé) : seul le quartier reste.
+  await page.waitForURL(/step=quartier/);
   await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '1');
-  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuemax', '2');
+  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuemax', '1');
 });
 
 test('récap capture : « Refaire une capture » ramène à l’accueil', async ({ page }) => {
@@ -206,4 +206,70 @@ test('OCR réel sur une image synthétique : valeurs lues, « à vérifier » en
   expect(seen.filter((r) => !r.url.startsWith(base) && !r.url.startsWith('blob:') && !r.url.startsWith('data:'))).toEqual([]);
   expect(seen.filter((r) => r.method !== 'GET' && r.method !== 'HEAD')).toEqual([]);
   expect(seen.some((r) => r.url.includes('/ocr/v1/fra.traineddata.gz'))).toBe(true); // moteur auto-hébergé
+});
+
+test('capture sans surface : la surface devient une question avant « Dernière étape » ; l’étage n’est pas redemandé', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 172, ges: 26, confidence: 0.5 },
+    capture: { reliability: { ...REL_OK, surface: 'absent', etage: 'absent' } },
+  });
+  await page.waitForURL(/step=recap/);
+  // Groupés : champs facultatifs non lus sous « Pour affiner (facultatif) », étage compris.
+  const optional = page.getByTestId('recap-optional');
+  await expect(optional).toContainText('Pour affiner (facultatif)');
+  await expect(optional.locator('#recap-etage')).toBeVisible();
+  await expect(optional.locator('#recap-surface')).toBeVisible();
+  await page.getByRole('button', { name: "C'est bon" }).click();
+
+  // Pas d'écran « À quel étage ? » : on passe directement au quartier (seule question restante avec la surface).
+  await page.waitForURL(/step=quartier/);
+  await expect(page.getByRole('heading', { name: /À quel étage/ })).toHaveCount(0);
+  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuemax', '2'); // quartier, surface
+  await page.locator('input[name="cp-13004"]').check();
+  await page.getByRole('button', { name: 'Continuer' }).click();
+
+  await page.waitForURL(/step=surface/);
+  await expect(page.getByRole('heading', { name: /Quelle surface fait le logement/ })).toBeVisible();
+  await expect(page.locator('body')).toContainText('la surface affine beaucoup le résultat');
+  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '2');
+  await page.getByRole('button', { name: 'Je ne sais pas, passer' }).click();
+  await page.waitForURL(/step=details/);
+  await expect(page.locator('body')).toContainText('Dernière étape');
+});
+
+test('surface saisie à l’écran « Quelle surface » : conservée jusqu’à la dernière étape', async ({ page }) => {
+  await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, arrondissement: '13004', confidence: 0.75 }, capture: { reliability: { ...REL_OK, surface: 'absent' } } });
+  await page.waitForURL(/step=recap/);
+  await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=surface/);
+  await page.getByLabel('Surface en m²').fill('54,98');
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  await page.waitForURL(/step=details/);
+  await expect(page.locator('input[value="54,98"]')).toHaveCount(1);
+});
+
+test('surface lue sur la capture : aucune question « surface »', async ({ page }) => {
+  await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, surface: 50.1, arrondissement: '13004', confidence: 0.75 }, capture: { reliability: REL_OK } });
+  await page.waitForURL(/step=recap/);
+  await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=details/);
+});
+
+test('récap : titre sans « ? » orphelin, aide « à vérifier », date en sélecteur', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 148, ges: 32, dateDpe: '2026-05-19', confidence: 0.5 },
+    capture: { reliability: { ...REL_OK, consoKwh: 'repli', gesKg: 'repli', dateDpe: 'ancre' } },
+  });
+  await page.waitForURL(/step=recap/);
+  await expect(page.getByTestId('recap-check-help')).toContainText('à vérifier');
+  await expect(page.locator('#recap-date')).toHaveAttribute('type', 'date');
+  await expect(page.locator('#recap-date')).toHaveValue('2026-05-19');
+  const h1 = await page.getByRole('heading', { level: 1 }).innerText();
+  expect(h1).toMatch(/c'est bon \?$/);
+  // Corriger les valeurs « à vérifier » retire l'aide.
+  await page.locator('#recap-conso').fill('150');
+  await page.locator('#recap-ges').fill('30');
+  await expect(page.getByTestId('recap-check-help')).toHaveCount(0);
 });

@@ -73,7 +73,7 @@ for (const maliciousNext of ['//evil.com', 'https://evil.com']) {
     await page.goto(`/login?next=${encodeURIComponent(maliciousNext)}`);
     await page.locator('#email').fill('visiteur@example.com');
     await page.locator('button[type="submit"]').click();
-    await expect(page.locator('body')).toContainText('Un lien de connexion a été envoyé');
+    await expect(page.locator('body')).toContainText('On t’a envoyé un e-mail');
 
     expect(capturedRedirectTo).not.toBeNull();
     const redirectUrl = new URL(capturedRedirectTo!);

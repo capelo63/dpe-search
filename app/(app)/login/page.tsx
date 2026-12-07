@@ -4,12 +4,16 @@ import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
 import { sanitizeNextPath } from '@/lib/safe-redirect';
-import { resolveLoginMessage, sendErrorMessageKey } from '@/lib/login-messages';
+import { loginErrorMessageKey, resolveLoginMessage, sendErrorMessageKey } from '@/lib/login-messages';
+import { COPY } from '@/lib/copy';
+import { AUTH_CODE_ENABLED } from '@/lib/auth-flags';
 import { Button } from '@/components/ui/Button';
 
 // Magic link email uniquement (pas de mot de passe, pas d'OAuth en V1, cf.
 // docs/auth-setup.md) : moins de friction, moins de surface de risque, moins
-// de support à assurer.
+// de support à assurer. Le lien ne marche que dans le navigateur de la
+// demande (cookie PKCE) : l'e-mail contient aussi un code à 6 chiffres, saisi
+// ici (verifyOtp, sans cookie entre navigateurs).
 export default function LoginPage() {
   return (
     <Suspense>
@@ -22,10 +26,34 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = sanitizeNextPath(searchParams.get('next'));
   const message = resolveLoginMessage(searchParams.get('message'));
+  // /auth/callback renvoie ici avec ?error=callback (lien ouvert dans un autre navigateur) : message
+  // lisible + champ de code visible.
+  const callbackError = resolveLoginMessage(loginErrorMessageKey(searchParams.get('error')));
 
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [requesting, setRequesting] = useState(false);
+  const showCode = AUTH_CODE_ENABLED && (status === 'sent' || callbackError != null);
+
+  async function handleVerify(e: FormEvent) {
+    e.preventDefault();
+    setVerifying(true);
+    setCodeError(null);
+    try {
+      const supabase = getSupabaseBrowserClient();
+      const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.replace(/\s/g, ''), type: 'email' });
+      if (error) throw error;
+      // Navigation complète : le serveur doit voir les cookies de session posés par le client.
+      window.location.assign(next);
+    } catch {
+      setCodeError(resolveLoginMessage('code-invalide'));
+      setVerifying(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -44,6 +72,7 @@ function LoginForm() {
       });
       if (error) throw error;
       setStatus('sent');
+      setRequesting(false);
     } catch (err) {
       // Jamais le message technique brut (« email rate limit exceeded »,
       // « NetworkError… ») : toujours un texte de la liste blanche.
@@ -56,18 +85,69 @@ function LoginForm() {
     <main className="mx-auto flex min-h-[70vh] max-w-sm items-center px-6 py-16">
       <div className="w-full rounded-card border border-border bg-card p-8 shadow-hero">
         <h1 className="text-2xl font-extrabold text-ink">Connexion</h1>
-        <p className="mt-2 text-sm text-muted-foreground">On t&apos;envoie un lien, pas de mot de passe.</p>
+        <p className="mt-2 text-sm text-muted-foreground">{AUTH_CODE_ENABLED ? 'On t’envoie un lien et un code, pas de mot de passe.' : 'On t’envoie un lien, pas de mot de passe.'}</p>
         {message && (
           <p data-testid="login-message" className="mt-4 rounded-field bg-secondary p-3 text-sm font-bold text-ink">
             {message}
           </p>
         )}
-
-        {status === 'sent' ? (
-          <p className="mt-8 rounded-field bg-secondary p-4 text-sm text-ink">
-            Un lien de connexion a été envoyé à votre email. Vérifiez votre boîte de réception (et vos
-            spams).
+        {callbackError && (
+          <p data-testid="login-callback-error" role="alert" className="mt-4 rounded-field bg-highlight p-3 text-sm font-bold text-ink">
+            {callbackError}
           </p>
+        )}
+
+        {status === 'sent' && (
+          <p className="mt-6 rounded-field bg-secondary p-4 text-sm text-ink" data-testid="login-sent">
+            {AUTH_CODE_ENABLED ? COPY.login.sent : COPY.login.sentNoCode}
+          </p>
+        )}
+
+        {showCode && (
+          <form onSubmit={handleVerify} className="mt-6 space-y-4" data-testid="login-code-form">
+            <div>
+              <label className="mb-1 block text-sm font-bold text-ink" htmlFor="code-email">
+                Email
+              </label>
+              <input
+                id="code-email"
+                className="input bg-card"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="vous@exemple.fr"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-bold text-ink" htmlFor="code">
+                {COPY.login.codeLabel}
+              </label>
+              <input
+                id="code"
+                className="input bg-card text-lg tracking-widest"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9 ]{6,10}"
+                required
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="123456"
+              />
+            </div>
+            {codeError && <p className="text-sm text-destructive">{codeError}</p>}
+            <Button type="submit" disabled={verifying} className="w-full">
+              {verifying ? COPY.login.codeVerifying : COPY.login.codeButton}
+            </Button>
+          </form>
+        )}
+
+        {!AUTH_CODE_ENABLED && status === 'sent' ? null : showCode && !requesting ? (
+          <button type="button" className="mt-4 text-sm font-bold text-primary hover:underline" onClick={() => setRequesting(true)}>
+            {COPY.login.resend}
+          </button>
         ) : (
           <form onSubmit={handleSubmit} className="mt-8 space-y-4">
             <div>

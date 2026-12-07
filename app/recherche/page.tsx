@@ -21,8 +21,9 @@ import { COPY, dpeDateWarning } from '@/lib/copy';
 // code postal + "tout Marseille" (une seule question, deux façons d'y
 // répondre). "details" est toujours la dernière étape, jamais sautée (c'est
 // aussi l'écran de lancement de la recherche).
-type StepId = 'recap' | 'edition' | 'conso' | 'ges' | 'etage' | 'quartier' | 'details';
-const QUESTION_STEPS: StepId[] = ['conso', 'ges', 'etage', 'quartier'];
+type StepId = 'recap' | 'edition' | 'conso' | 'ges' | 'etage' | 'quartier' | 'surface' | 'details';
+// 'surface' : facultative (« Je ne sais pas, passer »), posée seulement si elle est absente ; juste avant « Dernière étape ».
+const QUESTION_STEPS: StepId[] = ['conso', 'ges', 'etage', 'quartier', 'surface'];
 
 type Answers = {
   conso: string;
@@ -106,7 +107,7 @@ function answersFromQuery(query: SearchQuery): Answers {
   };
 }
 
-function isAnswered(step: StepId, answers: Answers): boolean {
+function isAnswered(step: StepId, answers: Answers, etageInRecap = false): boolean {
   switch (step) {
     case 'conso':
       return answers.conso.trim() !== '';
@@ -119,7 +120,10 @@ function isAnswered(step: StepId, answers: Answers): boolean {
       // le step 'etage' juste en dessous).
       return answers.ges.trim() !== '';
     case 'etage':
-      return answers.etage.trim() !== '';
+      // Déjà affichée (et modifiable, facultative) sur le récap de la capture : pas de question en plus.
+      return etageInRecap || answers.etage.trim() !== '';
+    case 'surface':
+      return answers.surfaceApprox.trim() !== '';
     case 'quartier':
       return answers.chercherToutMarseille || answers.codesPostaux.length > 0;
     default:
@@ -128,10 +132,10 @@ function isAnswered(step: StepId, answers: Answers): boolean {
 }
 
 /** Premier maillon de QUESTION_STEPS pas encore répondu après `from` (inclus). */
-function firstUnansweredFrom(from: number, answers: Answers): StepId {
+function firstUnansweredFrom(from: number, answers: Answers, etageInRecap = false): StepId {
   for (let i = from; i < QUESTION_STEPS.length; i++) {
     const step = QUESTION_STEPS[i];
-    if (!isAnswered(step, answers)) return step;
+    if (!isAnswered(step, answers, etageInRecap)) return step;
   }
   return 'details';
 }
@@ -226,7 +230,8 @@ function RechercheWizard() {
   // « Modifier la recherche » (?queryId=) : écran d'édition avec tous les
   // critères préremplis, jamais la première question non répondue.
   const editing = Boolean(queryIdParam);
-  const initialStepFor = (): StepId => (editing ? 'edition' : resumeDetails ? 'details' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers));
+  const etageInRecap = captureRel != null;
+  const initialStepFor = (): StepId => (editing ? 'edition' : resumeDetails ? 'details' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers, etageInRecap));
   const step: StepId = stepParam ?? initialStepFor();
 
   // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
@@ -254,7 +259,7 @@ function RechercheWizard() {
   // disponible dès le premier rendu utile, pas un rendu de retard.
   const preAnsweredStepsRef = useRef<Set<StepId> | null>(null);
   if (initialized && preAnsweredStepsRef.current === null) {
-    preAnsweredStepsRef.current = new Set(QUESTION_STEPS.filter((s) => isAnswered(s, answers)));
+    preAnsweredStepsRef.current = new Set(QUESTION_STEPS.filter((s) => isAnswered(s, answers, etageInRecap)));
   }
   const realQuestionSteps = QUESTION_STEPS.filter((s) => !preAnsweredStepsRef.current?.has(s));
 
@@ -263,7 +268,7 @@ function RechercheWizard() {
   }
 
   function goNext(fromIndex: number) {
-    const next = firstUnansweredFrom(fromIndex + 1, answers);
+    const next = firstUnansweredFrom(fromIndex + 1, answers, etageInRecap);
     goTo(next);
   }
 
@@ -429,7 +434,7 @@ function RechercheWizard() {
               clearCapturePreview();
               router.push('/');
             }}
-            onContinue={() => goTo(firstUnansweredFrom(0, answers))}
+            onContinue={() => goTo(firstUnansweredFrom(0, answers, etageInRecap))}
           />
         )}
 
@@ -605,6 +610,47 @@ function RechercheWizard() {
           </QuestionLayout>
         )}
 
+        {step === 'surface' && (
+          <QuestionLayout
+            title={<>Quelle <Highlight>surface</Highlight> fait le logement ?</>}
+            help="En m², telle qu'elle figure dans l'annonce. Facultatif, mais la surface affine beaucoup le résultat."
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                goNext(4);
+              }}
+            >
+              <input
+                className="input text-lg"
+                type="text"
+                inputMode="decimal"
+                placeholder="ex. 54"
+                aria-label="Surface en m²"
+                value={answers.surfaceApprox}
+                onChange={(e) => set('surfaceApprox', e.target.value)}
+                autoFocus
+              />
+              {fieldErrors.surfaceApprox && <p className="mt-2 text-sm text-destructive">{fieldErrors.surfaceApprox}</p>}
+              <div className="mt-8 space-y-3">
+                <Button type="submit" className="w-full">
+                  Continuer
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    set('surfaceApprox', '');
+                    goNext(4);
+                  }}
+                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                >
+                  Je ne sais pas, passer
+                </button>
+              </div>
+            </form>
+          </QuestionLayout>
+        )}
+
         {step === 'edition' && (
           <EditStep
             answers={answers}
@@ -745,28 +791,71 @@ function CaptureRecapView({
       <input
         id={`recap-${id}`}
         className="input w-32"
-        type="text"
-        inputMode={inputMode}
+        type={id === 'date' ? 'date' : 'text'}
+        inputMode={id === 'date' ? undefined : inputMode}
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
           touch(id);
         }}
       />
-      <span className="text-xs text-muted-foreground">{unit}</span>
+      {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
       <Badge id={id} field={field} />
-      {capture.reliability[field] === 'absent' && !edited.has(id) && (field === 'consoKwh' || field === 'gesKg' || field === 'etage' || field === 'arrondissement') && (
+      {capture.reliability[field] === 'absent' && !edited.has(id) && (field === 'consoKwh' || field === 'gesKg' || field === 'arrondissement') && (
         <span className="text-xs text-muted-foreground">{C.unreadHint}</span>
       )}
     </div>
   );
 
   const arr = answers.codesPostaux[0] ? String(Number(answers.codesPostaux[0]) - 13000) : '';
+  const arrondissementRow = (
+    <div key="arrondissement" className="flex flex-wrap items-center gap-3" data-testid="recap-arrondissement" data-reliability={capture.reliability.arrondissement}>
+      <label htmlFor="recap-arrondissement" className="w-40 text-sm font-bold text-ink">
+        Arrondissement
+      </label>
+      <select
+        id="recap-arrondissement"
+        className="input w-32"
+        value={arr}
+        onChange={(e) => {
+          set('codesPostaux', e.target.value ? [`130${e.target.value.padStart(2, '0')}`] : []);
+          touch('arrondissement');
+        }}
+      >
+        <option value="">—</option>
+        {Array.from({ length: 16 }, (_, i) => i + 1).map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+      <Badge id="arrondissement" field="arrondissement" />
+      {capture.reliability.arrondissement === 'absent' && !edited.has('arrondissement') && <span className="text-xs text-muted-foreground">{C.unreadHint}</span>}
+    </div>
+  );
+
+  // Champs facultatifs NON lus : regroupés sous « Pour affiner (facultatif) » (selon la lecture initiale,
+  // pour ne pas déplacer un champ pendant la saisie).
+  const optional: { id: string; field: CaptureField; node: () => React.ReactNode }[] = [
+    { id: 'etage', field: 'etage', node: () => row('etage', 'etage', 'Étage', '(RDC = 0)', answers.etage, (v) => set('etage', v), 'numeric') },
+    { id: 'surface', field: 'surface', node: () => row('surface', 'surface', 'Surface', 'm²', answers.surfaceApprox, (v) => set('surfaceApprox', v)) },
+    { id: 'annee', field: 'anneeConstruction', node: () => row('annee', 'anneeConstruction', 'Année de construction', '', answers.anneeConstruction, (v) => set('anneeConstruction', v), 'numeric') },
+    { id: 'date', field: 'dateDpe', node: () => row('date', 'dateDpe', 'Date du DPE', '', answers.dateDpe, (v) => set('dateDpe', v), 'text') },
+    { id: 'prix', field: 'prix', node: () => row('prix', 'prix', 'Prix', '€', answers.listingPrix, (v) => set('listingPrix', v), 'numeric') },
+  ];
+  const readOptional = optional.filter((o) => capture.reliability[o.field] !== 'absent');
+  const unreadOptional = optional.filter((o) => capture.reliability[o.field] === 'absent');
+  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', prix: 'prix', arrondissement: 'arrondissement' };
+  const hasCheck = (Object.keys(idOf) as CaptureField[]).some((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]));
 
   return (
     <div data-testid="capture-recap">
       <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
-        {C.recapTitle} <Highlight>{C.recapTitleHighlight}</Highlight> ?
+        {C.recapTitle}{' '}
+        <span className="whitespace-nowrap">
+          <Highlight>{C.recapTitleHighlight}</Highlight>
+          {'\u00a0?'}
+        </span>
       </h1>
       <p className="mt-3 text-sm text-muted-foreground">{C.recapIntro}</p>
 
@@ -778,35 +867,23 @@ function CaptureRecapView({
       <div className="mt-6 space-y-3">
         {row('conso', 'consoKwh', 'Consommation', 'kWh/m²/an', answers.conso, (v) => set('conso', v))}
         {row('ges', 'gesKg', 'Émissions GES', 'kg CO₂/m²/an', answers.ges, (v) => set('ges', v))}
-        {row('etage', 'etage', 'Étage', '(RDC = 0)', answers.etage, (v) => set('etage', v), 'numeric')}
-        <div className="flex flex-wrap items-center gap-3" data-testid="recap-arrondissement" data-reliability={capture.reliability.arrondissement}>
-          <label htmlFor="recap-arrondissement" className="w-40 text-sm font-bold text-ink">
-            Arrondissement
-          </label>
-          <select
-            id="recap-arrondissement"
-            className="input w-32"
-            value={arr}
-            onChange={(e) => {
-              set('codesPostaux', e.target.value ? [`130${e.target.value.padStart(2, '0')}`] : []);
-              touch('arrondissement');
-            }}
-          >
-            <option value="">—</option>
-            {Array.from({ length: 16 }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          <Badge id="arrondissement" field="arrondissement" />
-          {capture.reliability.arrondissement === 'absent' && !edited.has('arrondissement') && <span className="text-xs text-muted-foreground">{C.unreadHint}</span>}
-        </div>
-        {row('surface', 'surface', 'Surface', 'm²', answers.surfaceApprox, (v) => set('surfaceApprox', v))}
-        {row('annee', 'anneeConstruction', 'Année de construction', '', answers.anneeConstruction, (v) => set('anneeConstruction', v), 'numeric')}
-        {row('date', 'dateDpe', 'Date du DPE', 'AAAA-MM-JJ', answers.dateDpe, (v) => set('dateDpe', v), 'text')}
-        {row('prix', 'prix', 'Prix', '€', answers.listingPrix, (v) => set('listingPrix', v), 'numeric')}
+        {arrondissementRow}
+        {readOptional.map((o) => o.node())}
       </div>
+
+      {hasCheck && (
+        <p data-testid="recap-check-help" className="mt-4 rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">
+          {C.checkHelp}
+        </p>
+      )}
+
+      {unreadOptional.length > 0 && (
+        <section className="mt-8" data-testid="recap-optional">
+          <h2 className="text-sm font-extrabold uppercase tracking-wide text-primary">{C.refineTitle}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">{C.refineHint}</p>
+          <div className="mt-3 space-y-3">{unreadOptional.map((o) => o.node())}</div>
+        </section>
+      )}
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
         <Button type="button" className="w-full sm:w-auto" onClick={onContinue}>

@@ -1,4 +1,5 @@
 import { COPY } from '@/lib/copy';
+import { AUTH_CODE_ENABLED } from '@/lib/auth-flags';
 
 /**
  * Messages affichables sur /login (ex. "connecte-toi pour lancer ta
@@ -15,6 +16,9 @@ const LOGIN_MESSAGES = {
   // résolues par la même liste blanche que les autres) : erreurs d'envoi.
   'limite-envoi': COPY.login.rateLimited,
   'envoi-impossible': COPY.login.sendFailed,
+  'lien-autre-navigateur': COPY.login.otherBrowser,
+  'lien-autre-navigateur-sans-code': COPY.login.otherBrowserNoCode,
+  'code-invalide': COPY.login.codeInvalid,
 } as const satisfies Record<string, string>;
 
 export type LoginMessageKey = keyof typeof LOGIN_MESSAGES;
@@ -44,4 +48,14 @@ export function sendErrorMessageKey(err: unknown): LoginMessageKey {
     return 'limite-envoi';
   }
   return 'envoi-impossible';
+}
+
+/**
+ * Paramètre `error` de /login (posé par /auth/callback quand l'échange du code PKCE échoue,
+ * typiquement : lien ouvert dans un autre navigateur que celui de la demande). Seule la valeur
+ * exacte « callback » est reconnue ; tout le reste est ignoré (jamais de texte libre).
+ */
+export function loginErrorMessageKey(error: string | null): LoginMessageKey | null {
+  if (error !== 'callback') return null;
+  return AUTH_CODE_ENABLED ? 'lien-autre-navigateur' : 'lien-autre-navigateur-sans-code';
 }

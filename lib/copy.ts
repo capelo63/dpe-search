@@ -54,6 +54,9 @@ export const COPY = {
     badgeUnread: 'non lu',
     badgeEdited: 'modifié',
     unreadHint: 'non lu — on te le demandera ensuite',
+    checkHelp: "« à vérifier » : valeur déduite de la position des chiffres sur la capture, sans unité clairement lue. Compare-la avec l'annonce avant de continuer.",
+    refineTitle: 'Pour affiner (facultatif)',
+    refineHint: "Non lus sur la capture. Remplis ce que tu sais : plus il y a de critères, plus les adresses sont départagées.",
     previewAlt: 'Aperçu local de ta capture (reste sur cet appareil)',
   },
 
@@ -79,8 +82,12 @@ export const COPY = {
       [conso ? `${conso} kWh/m²/an` : null, ges ? `${ges} kg CO₂/m²/an` : null].filter(Boolean).join(' · ') + ' dans le DPE',
     // Trop d'adresses au meilleur niveau : titre neutre + bandeau (règle d'unicité).
     possibleTitle: (n: number) => `${n} adresses possibles`,
-    tooMany: (n: number) =>
-      `${n} adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE, l'année ou l'étage pour les départager.`,
+    // `missing` : seulement les champs NON renseignés, dans l'ordre surface, arrondissement, date du DPE, année, étage.
+    tooMany: (n: number, missing: string[] = []) =>
+      `${n} adresses correspondent à tes critères.` +
+      (missing.length
+        ? ` Ajoute ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} ou ${missing[missing.length - 1]}` : missing[0]} pour les départager.`
+        : ''),
     // Adresse du DPE sans numéro de voie.
     noNumberSuffix: '(numéro non précisé)',
     noNumberHelp:
@@ -105,6 +112,17 @@ export const COPY = {
   login: {
     rateLimited: 'Patiente une minute avant de redemander un lien.',
     sendFailed: 'Impossible d’envoyer le lien pour le moment. Réessaie dans un instant.',
+    // Lien ouvert dans un autre navigateur que celui de la demande (cookie PKCE absent).
+    otherBrowser: 'Ce lien doit être ouvert dans le même navigateur que ta demande. Saisis plutôt le code reçu par e-mail.',
+    // Interrupteur désactivé : pas de code, on renvoie vers une nouvelle demande dans ce navigateur.
+    otherBrowserNoCode: 'Ce lien doit être ouvert dans le même navigateur que ta demande. Redemande un lien depuis ce navigateur.',
+    sentNoCode: 'On t’a envoyé un e-mail. Clique sur le lien qu’il contient, dans le même navigateur que ta demande. Pense aux spams.',
+    codeInvalid: 'Ce code n’est pas valide ou a expiré. Redemande un lien.',
+    sent: 'On t’a envoyé un e-mail. Clique sur le lien (dans le même navigateur que ta demande) ou saisis ci-dessous le code à 6 chiffres qu’il contient. Pense aux spams.',
+    codeLabel: 'Code reçu par e-mail',
+    codeButton: 'Me connecter avec le code',
+    codeVerifying: 'Vérification…',
+    resend: 'Recevoir un nouveau lien',
   },
 
   meta: {
