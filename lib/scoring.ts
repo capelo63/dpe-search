@@ -95,6 +95,10 @@ export const SURFACE_CONFIRM_TOLERANCE = 0.02;
 export const SURFACE_NEAR_TOLERANCE = 0.08;
 /** Année de construction confirmée à ±1 an. */
 export const ANNEE_TOLERANCE = 1;
+/** Année précise du DPE : « proche » de 2 à 5 ans d'écart, « contredite » au-delà. */
+export const ANNEE_NEAR_YEARS = 5;
+/** Période du DPE seule : « proche » jusqu'à 3 ans hors période, « contredite » au-delà. */
+export const ANNEE_PERIODE_NEAR_YEARS = 3;
 
 /** Surface de référence saisie : milieu de la fenêtre [surfaceMin, surfaceMax]. */
 export function surfaceTarget(query: Pick<ScoringQuery, 'surfaceMin' | 'surfaceMax'>): number | null {
@@ -129,7 +133,8 @@ function fmt(n: number): string {
 
 /**
  * Évalue chaque critère saisi sur la recherche, puis en déduit un niveau :
- *  - « peu_probable » : au moins un critère saisi est contredit ;
+ *  - « peu_probable » : au moins un critère saisi est contredit, SAUF une année contredite seule ;
+ *  - « possible » aussi : une année contredite SEULE (aucune autre contradiction) plafonne à « Possible » ;
  *  - « tres_probable » : rien n'est contredit ET au moins un critère
  *    discriminant (surface ±2 %, date du DPE, année ±1 an) est confirmé ;
  *  - « possible » : rien n'est contredit, mais rien de discriminant n'est
@@ -160,7 +165,10 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
   const unverified = criteria.filter((c) => c.status === 'unverified');
 
   let level: ConfidenceLevel;
-  if (contradicted.length > 0) level = 'peu_probable';
+  if (contradicted.length > 1 || contradicted.some((c) => c.key !== 'annee')) level = 'peu_probable';
+  // Une année contredite SEULE (rien d'autre de contredit) plafonne à « Possible » : les annonces donnent souvent
+  // une année approximative alors que le DPE saisit l'année exacte ou une période.
+  else if (contradicted.length === 1) level = 'possible';
   else if (confirmed.some((c) => c.discriminating)) level = 'tres_probable';
   else level = 'possible';
 
@@ -174,13 +182,24 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
 }
 
 /**
+ * Poids des contradictions pour le tri : une année contredite SEULE (candidat « Possible », cf. scoreCandidate) pèse
+ * 0,5 — moins qu'une autre contradiction (1) —, pour qu'un « Possible » passe toujours avant un « Peu probable ».
+ */
+export function contradictionPenalty(score: Pick<CandidateScore, 'contradicted'>): number {
+  const n = score.contradicted.length;
+  return n === 1 && score.contradicted[0].key === 'annee' ? 0.5 : n;
+}
+
+/**
  * Tri par pertinence : moins de critères contredits d'abord, puis plus de
  * critères confirmés, puis surface la plus proche de celle saisie (les
  * surfaces inconnues en dernier). Retourne un nombre négatif si `a` passe
  * avant `b`.
  */
 export function compareRelevance(a: CandidateScore, b: CandidateScore): number {
-  if (a.contradicted.length !== b.contradicted.length) return a.contradicted.length - b.contradicted.length;
+  const pa = contradictionPenalty(a);
+  const pb = contradictionPenalty(b);
+  if (pa !== pb) return pa - pb;
   if (a.confirmed.length !== b.confirmed.length) return b.confirmed.length - a.confirmed.length;
   if (a.surfaceGap == null && b.surfaceGap == null) return 0;
   if (a.surfaceGap == null) return 1;
@@ -216,7 +235,9 @@ export function evidenceWeight(score: Pick<CandidateScore, 'criteria'>): number 
  * (tri stable, cf. app/api/queries/route.ts).
  */
 export function comparePreRank(a: CandidateScore, b: CandidateScore): number {
-  if (a.contradicted.length !== b.contradicted.length) return a.contradicted.length - b.contradicted.length;
+  const pa = contradictionPenalty(a);
+  const pb = contradictionPenalty(b);
+  if (pa !== pb) return pa - pb;
   const wa = evidenceWeight(a);
   const wb = evidenceWeight(b);
   if (wa !== wb) return wb - wa;
@@ -301,10 +322,13 @@ function dateCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | n
 }
 
 /**
- * Année saisie = année du bâtiment, à ±1 an. Source : BDNB, sinon l'année
- * déclarée dans le DPE ADEME, sinon seulement la période ADEME (une période
- * compatible reste « non vérifiée » : trop large pour confirmer ; une
- * période incompatible contredit).
+ * Année saisie = année du bâtiment. Source : BDNB, sinon l'année déclarée dans le DPE ADEME, sinon seulement
+ * la période ADEME. Trois bandes (comme la surface) :
+ *  - année précise : écart ≤ 1 an « confirmé » ; 2 à 5 ans « proche » (non vérifié, `near`) ; > 5 ans « contredit »
+ *    (« année différente : 1920 dans le DPE ») ;
+ *  - période seule : année dans la période, à 1 an près, « non vérifié » (trop large pour confirmer) ; hors période
+ *    de 2 à 3 ans « proche » ; au-delà de 3 ans « contredit » (« année différente : période du DPE avant 1948 »).
+ * Une année « proche » ne confirme ni ne contredit : elle ne peut jamais rendre « Très probable » à elle seule.
  */
 function anneeCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
   if (query.anneeConstruction == null) return null;
@@ -312,23 +336,22 @@ function anneeCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | 
   const label = `Construit en ${target} (±${ANNEE_TOLERANCE} an)`;
   const year = c.bdnbAnneeConstruction ?? c.anneeConstructionAdeme;
   if (year != null) {
-    const ok = Math.abs(year - target) <= ANNEE_TOLERANCE;
-    return {
-      key: 'annee',
-      label: ok ? label : `${label} — ce bâtiment : ${year}`,
-      status: ok ? 'confirmed' : 'contradicted',
-      discriminating: true,
-    };
+    const gap = Math.abs(year - target);
+    if (gap <= ANNEE_TOLERANCE) return { key: 'annee', label, status: 'confirmed', discriminating: true };
+    if (gap <= ANNEE_NEAR_YEARS) {
+      return { key: 'annee', label: `année proche : ${year} dans le DPE`, status: 'unverified', discriminating: true, near: true };
+    }
+    return { key: 'annee', label: `année différente : ${year} dans le DPE`, status: 'contradicted', discriminating: true };
   }
   const periode = parsePeriode(c.periodeConstruction);
   if (periode) {
-    const compatible = target >= periode[0] - ANNEE_TOLERANCE && target <= periode[1] + ANNEE_TOLERANCE;
-    return {
-      key: 'annee',
-      label: compatible ? label : `${label} — période du DPE : ${c.periodeConstruction}`,
-      status: compatible ? 'unverified' : 'contradicted',
-      discriminating: true,
-    };
+    // Distance à la période : 0 dans la période, sinon nombre d'années jusqu'à la borne la plus proche.
+    const gap = target < periode[0] ? periode[0] - target : target > periode[1] ? target - periode[1] : 0;
+    if (gap <= ANNEE_TOLERANCE) return { key: 'annee', label, status: 'unverified', discriminating: true };
+    if (gap <= ANNEE_PERIODE_NEAR_YEARS) {
+      return { key: 'annee', label: `année proche : période du DPE ${c.periodeConstruction}`, status: 'unverified', discriminating: true, near: true };
+    }
+    return { key: 'annee', label: `année différente : période du DPE ${c.periodeConstruction}`, status: 'contradicted', discriminating: true };
   }
   return { key: 'annee', label, status: 'unverified', discriminating: true };
 }
