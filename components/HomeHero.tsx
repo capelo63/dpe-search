@@ -53,6 +53,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
   const [noClipboardImage, setNoClipboardImage] = useState(false);
   const [announce, setAnnounce] = useState('');
   const [debug, setDebug] = useState(false);
+  const [justConnected, setJustConnected] = useState(false);
   const [debugFile, setDebugFile] = useState<Blob | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const zoneRef = useRef<HTMLDivElement>(null);
@@ -65,7 +66,13 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
   const pauseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    setDebug(new URLSearchParams(window.location.search).get('ocr-debug') === '1');
+    const q = new URLSearchParams(window.location.search);
+    setDebug(q.get('ocr-debug') === '1');
+    // Retour de connexion sans recherche en attente : message court, puis l'URL est nettoyée (pas de réaffichage au rechargement).
+    if (q.get('connecte') === '1') {
+      setJustConnected(true);
+      window.history.replaceState(null, '', '/');
+    }
   }, []);
 
   /** Annule tout travail en cours : minuteur, lecture OCR (worker terminé), résultats tardifs ignorés. */
@@ -242,6 +249,11 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
       </div>
 
       <div className="rounded-card border border-border bg-card p-6 shadow-hero sm:p-8">
+        {justConnected && (
+          <p role="status" data-testid="home-connected" className="mb-4 rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
+            {COPY.reprise.homeConnected}
+          </p>
+        )}
         <h2 className="text-lg font-extrabold text-ink">{COPY.capture.dropTitle}</h2>
 
         <input

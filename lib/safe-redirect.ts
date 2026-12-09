@@ -22,3 +22,16 @@ export function sanitizeNextPath(next: string | null | undefined): string {
   if (!next.startsWith('/') || next.startsWith('//')) return SAFE_NEXT_FALLBACK;
   return next;
 }
+
+/**
+ * Après une connexion réussie vers /recherche, ajoute `connecte=1` : le parcours sait alors qu'il s'agit
+ * d'un retour de connexion (reprise automatique d'une recherche en attente, ou retour à l'accueil).
+ * Les autres destinations sont laissées telles quelles.
+ */
+export function withConnected(path: string): string {
+  const [pathname, query = ''] = path.split('?');
+  if (pathname !== '/recherche') return path;
+  const params = new URLSearchParams(query);
+  params.set('connecte', '1');
+  return `${pathname}?${params.toString()}`;
+}

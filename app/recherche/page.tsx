@@ -15,13 +15,14 @@ import { Chip } from '@/components/ui/Chip';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Highlight } from '@/components/ui/Highlight';
 import { Logo } from '@/components/ui/Logo';
-import { COPY, dpeDateWarning } from '@/lib/copy';
+import { COPY, districtLabel, dpeDateWarning } from '@/lib/copy';
+import { WELCOME_FLAG } from '@/lib/welcome';
 
 // Ordre des questions du parcours (brief refonte UI) — "quartier" regroupe
 // code postal + "tout Marseille" (une seule question, deux façons d'y
 // répondre). "details" est toujours la dernière étape, jamais sautée (c'est
 // aussi l'écran de lancement de la recherche).
-type StepId = 'recap' | 'edition' | 'conso' | 'ges' | 'etage' | 'quartier' | 'surface' | 'details';
+type StepId = 'recap' | 'edition' | 'conso' | 'ges' | 'etage' | 'quartier' | 'surface' | 'details' | 'reprise';
 // 'surface' : facultative (« Je ne sais pas, passer »), posée seulement si elle est absente ; juste avant « Dernière étape ».
 const QUESTION_STEPS: StepId[] = ['conso', 'ges', 'etage', 'quartier', 'surface'];
 
@@ -158,6 +159,12 @@ function RechercheWizard() {
   const [hasDraft, setHasDraft] = useState(false);
   // Reprise après connexion exigée au lancement : on repart de l'écran de lancement, réponses intactes.
   const [resumeDetails, setResumeDetails] = useState(false);
+  // Retour de connexion (?connecte=1) avec une recherche en attente : elle est relancée automatiquement,
+  // derrière un écran de transition (pas de formulaire). Échec → écran « Dernière étape » + « Relancer ».
+  const [autoResume, setAutoResume] = useState(false);
+  const [resumeFailed, setResumeFailed] = useState(false);
+  const autoResumeRef = useRef(false);
+  const draftReadRef = useRef(false);
   // Import par capture : fiabilité de chaque valeur lue + aperçu local (en mémoire).
   const [captureRel, setCaptureRel] = useState<Record<CaptureField, Reliability> | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -196,10 +203,23 @@ function RechercheWizard() {
       };
     }
 
+    // Garde : en développement (StrictMode) l'effet s'exécute deux fois et le brouillon est effacé à la lecture.
+    if (draftReadRef.current) return;
+    draftReadRef.current = true;
     const draft = readAndClearRechercheDraft();
+    const justConnected = searchParams.get('connecte') === '1';
+    if (!draft && justConnected) {
+      // Connexion sans recherche en attente : retour à l'accueil, avec un message court.
+      router.replace('/?connecte=1');
+      return;
+    }
     if (draft?.resume) {
       setAnswers((prev) => ({ ...prev, ...(draft.resume!.answers as Partial<Answers>) }));
       setResumeDetails(true);
+      if (justConnected) {
+        autoResumeRef.current = true;
+        setAutoResume(true);
+      }
       if (draft.capture) setCaptureRel(draft.capture.reliability);
     } else if (draft) {
       setAnswers((prev) => ({
@@ -231,8 +251,10 @@ function RechercheWizard() {
   // critères préremplis, jamais la première question non répondue.
   const editing = Boolean(queryIdParam);
   const etageInRecap = captureRel != null;
-  const initialStepFor = (): StepId => (editing ? 'edition' : resumeDetails ? 'details' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers, etageInRecap));
-  const step: StepId = stepParam ?? initialStepFor();
+  const initialStepFor = (): StepId => (editing ? 'edition' : autoResume ? 'reprise' : resumeDetails ? 'details' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers, etageInRecap));
+  let step: StepId = stepParam ?? initialStepFor();
+  // Rechargement sur l'écran de reprise (le brouillon est déjà consommé) : retour au parcours normal.
+  if (step === 'reprise' && !autoResume) step = initialStepFor();
 
   // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
   // `?step=` est absent, `step` ci-dessus est recalculé à chaque rendu à
@@ -291,8 +313,21 @@ function RechercheWizard() {
       ? computeDpeLabels(consoValue, typeof gesValue === 'number' ? gesValue : undefined)
       : null;
 
-  async function handleFinalSubmit(e: FormEvent) {
+  function handleFinalSubmit(e: FormEvent) {
     e.preventDefault();
+    void runSearch();
+  }
+
+  /** Reprise automatique ratée : on quitte l'écran de transition pour « Dernière étape », message clair. */
+  function failResume(message: string) {
+    autoResumeRef.current = false;
+    setAutoResume(false);
+    setResumeFailed(true);
+    setLoading(false);
+    setSubmitError(`${COPY.reprise.failed}${message ? ` (${message})` : ''}`);
+  }
+
+  async function runSearch() {
     setSubmitError(null);
     setFieldErrors({});
 
@@ -337,6 +372,7 @@ function RechercheWizard() {
       const erroredQuestion = Object.keys(errors)
         .map((key) => ERROR_KEY_TO_STEP[key])
         .find((s): s is StepId => s != null);
+      if (autoResumeRef.current) return failResume('');
       if (erroredQuestion && !editing) goTo(erroredQuestion);
       return;
     }
@@ -375,12 +411,30 @@ function RechercheWizard() {
       if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
       // totalAddresses : adresses avant la limite des 100 meilleures (affiché seulement si dépassée).
       const total = Number(body.totalAddresses);
+      if (autoResumeRef.current) {
+        // Bandeau de bienvenue : une seule fois, au premier affichage des résultats.
+        try {
+          window.sessionStorage.setItem(WELCOME_FLAG, '1');
+        } catch {
+          /* sessionStorage indisponible : pas de bandeau, rien de bloquant */
+        }
+      }
       router.push(`/shortlist/${body.queryId}${Number.isFinite(total) && total > MAX_ADDRESSES ? `?total=${total}` : ''}`);
     } catch (err) {
+      if (autoResumeRef.current) return failResume((err as Error).message);
       setSubmitError((err as Error).message);
       setLoading(false);
     }
   }
+
+  // Reprise automatique : lancée une seule fois, dès que les réponses reprises sont en place.
+  const resumeStarted = useRef(false);
+  useEffect(() => {
+    if (!autoResume || !initialized || resumeStarted.current) return;
+    resumeStarted.current = true;
+    void runSearch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoResume, initialized]);
 
   const totalQuestions = realQuestionSteps.length;
   const stepIndex = realQuestionSteps.indexOf(step as (typeof QUESTION_STEPS)[number]);
@@ -396,6 +450,9 @@ function RechercheWizard() {
   return (
     <main className="mx-auto max-w-[560px] px-6 pb-32 pt-6">
       <div className="flex items-center gap-4">
+        {step === 'reprise' ? (
+          <div className="w-11 shrink-0" aria-hidden="true" />
+        ) : (
         <button
           type="button"
           onClick={goBack}
@@ -406,13 +463,14 @@ function RechercheWizard() {
             <path d="M12.5 16 6 10l6.5-6" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
+        )}
         <p className="flex-1 text-center text-lg">
           <Logo />
         </p>
         <div className="w-11 shrink-0" aria-hidden="true" />
       </div>
 
-      {step !== 'recap' && step !== 'edition' && step !== 'details' && (
+      {step !== 'recap' && step !== 'edition' && step !== 'details' && step !== 'reprise' && (
         <div className="mt-6">
           <ProgressBar step={stepIndex + 1} total={totalQuestions} />
         </div>
@@ -663,8 +721,11 @@ function RechercheWizard() {
           />
         )}
 
+        {step === 'reprise' && <ResumeStep answers={answers} />}
+
         {step === 'details' && (
           <DetailsStep
+            resumeFailed={resumeFailed}
             answers={answers}
             set={set}
             computedLabels={computedLabels}
@@ -897,6 +958,45 @@ function CaptureRecapView({
   );
 }
 
+/** Une ligne pour reconnaître sa recherche : diagnostic lu + zone. */
+function resumeSummary(a: Answers): string {
+  const parts: string[] = [];
+  if (a.conso) parts.push(`${a.conso} kWh/m²/an`);
+  if (a.ges) parts.push(`${a.ges} kg CO₂/m²/an`);
+  if (a.chercherToutMarseille) parts.push('Tout Marseille');
+  else if (a.codesPostaux.length) parts.push(a.codesPostaux.map((cp) => districtLabel(cp) ?? cp).join(', '));
+  return parts.join(' · ');
+}
+
+/** Écran de transition après connexion : aucun champ, aucun bouton, hauteur stable. */
+function ResumeStep({ answers }: { answers: Answers }) {
+  return (
+    <div data-testid="reprise-screen" className="min-h-[18rem]">
+      <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
+        {COPY.reprise.titleBefore}
+        <Highlight>{COPY.reprise.titleHighlight}</Highlight>
+        {COPY.reprise.titleAfter}
+      </h1>
+      <p className="mt-3 text-ink-secondary">{COPY.reprise.subtitle}</p>
+      <p data-testid="reprise-recap" className="mt-6 rounded-field bg-secondary px-4 py-3 text-sm text-ink">
+        <span className="font-bold">{COPY.reprise.recapLabel} :</span> {resumeSummary(answers)}
+      </p>
+      <div
+        role="progressbar"
+        aria-label={COPY.reprise.progressLabel}
+        aria-valuetext={COPY.reprise.progressLabel}
+        className="mt-6 h-2 overflow-hidden rounded-full bg-secondary"
+      >
+        <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
+      </div>
+      <p className="mt-2 text-sm font-bold text-ink">{COPY.reprise.progressLabel}</p>
+      <div role="status" aria-live="polite" className="sr-only">
+        {COPY.reprise.liveStart}
+      </div>
+    </div>
+  );
+}
+
 function DetailsStep({
   answers,
   set,
@@ -905,7 +1005,9 @@ function DetailsStep({
   submitError,
   loading,
   onSubmit,
+  resumeFailed = false,
 }: {
+  resumeFailed?: boolean;
   answers: Answers;
   set: SetAnswer;
   computedLabels: ReturnType<typeof computeDpeLabels> | null;
@@ -948,7 +1050,7 @@ function DetailsStep({
 
       <div className="mt-8">
         <Button type="submit" className="w-full" disabled={loading}>
-          {loading ? 'Recherche en cours…' : 'Voir les résultats'}
+          {loading ? 'Recherche en cours…' : resumeFailed ? COPY.reprise.retry : 'Voir les résultats'}
         </Button>
       </div>
     </form>

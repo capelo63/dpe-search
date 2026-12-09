@@ -75,6 +75,24 @@ export const COPY = {
     previewAlt: 'Aperçu local de ta capture (reste sur cet appareil)',
   },
 
+  // Reprise après connexion (cf. docs/ui-notes.md).
+  reprise: {
+    titleBefore: 'Te voilà ',
+    titleHighlight: 'connecté',
+    titleAfter: ' !',
+    subtitle: 'On reprend ta recherche là où tu l’avais laissée.',
+    recapLabel: 'Ta recherche',
+    progressLabel: 'Reprise de ta recherche…',
+    liveStart: 'Te voilà connecté. Reprise de ta recherche en cours.',
+    failed: 'La recherche n’a pas pu être relancée. Tes réponses sont conservées : tu peux la relancer.',
+    retry: 'Relancer la recherche',
+    // Bandeau au premier affichage des résultats après connexion (rien sur les quotas).
+    welcome: 'Bienvenue sur Where is le bien ? Ta recherche est enregistrée dans ton espace.',
+    dismiss: 'Fermer le message',
+    // Connexion sans recherche en attente : retour à l'accueil.
+    homeConnected: 'Te voilà connecté !',
+  },
+
   results: {
     // Un seul titre dans tous les cas (en anglais : lang="en" côté page).
     title: 'Le bien is in the quartier !',

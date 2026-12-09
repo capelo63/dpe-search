@@ -88,7 +88,7 @@ export default defineConfig({
     },
     {
       name: 'resultats-mock',
-      testMatch: 'resultats.spec.ts',
+      testMatch: ['resultats.spec.ts', 'reprise.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3921' },
     },
     {

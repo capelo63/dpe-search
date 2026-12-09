@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
-import { sanitizeNextPath } from '@/lib/safe-redirect';
+import { sanitizeNextPath, withConnected } from '@/lib/safe-redirect';
 
 /**
  * Retour du magic link (flow PKCE, cf. lib/supabase-browser.ts /
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     const supabase = await getSupabaseServerClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${safeNext}`);
+      return NextResponse.redirect(`${origin}${withConnected(safeNext)}`);
     }
   }
 
