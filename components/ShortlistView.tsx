@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
-import { scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
+import { fmt, scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
 import { applyUniquenessRule, groupCandidates, groupKey, rankGroups, type CandidateGroup } from '@/lib/group';
 import { FiltresDynamiques, type Filters, type FilterBounds } from './FiltresDynamiques';
 import { CarteCandidats } from './CarteCandidats';
@@ -103,6 +103,18 @@ export function ShortlistView({
     groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === key)));
   const noDateMatch = Boolean(effectiveQuery.dateDpe) && groups.length > 0 && !hasConfirmed('date');
   const noSurfaceMatch = surfaceReference != null && groups.length > 0 && !hasConfirmed('surface');
+  // Surface « proche » la plus proche de celle saisie (écart relatif minimal) : nommée dans le bandeau.
+  const nearestSurface = useMemo(() => {
+    let best: { gap: number; value: number } | null = null;
+    for (const g of groups) {
+      for (const m of g.members) {
+        if (m.surfaceHabitable == null || m.surfaceGap == null) continue;
+        if (!m.criteria.some((c) => c.key === 'surface' && c.near)) continue;
+        if (!best || m.surfaceGap < best.gap) best = { gap: m.surfaceGap, value: m.surfaceHabitable };
+      }
+    }
+    return best?.value ?? null;
+  }, [groups]);
   const BDNB_KEYS = ['annee', 'niveaux', 'lots'];
   const bdnbUnavailable = groups.some((g) =>
     g.members.some((m) => m.unverified.some((c) => BDNB_KEYS.includes(c.key)))
@@ -269,7 +281,9 @@ export function ShortlistView({
           className="rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink"
         >
           {noDateMatch && <p>{COPY.results.noDateMatch}</p>}
-          {noSurfaceMatch && <p>{COPY.results.noSurfaceMatch}</p>}
+          {noSurfaceMatch && (
+            <p>{nearestSurface != null ? COPY.results.noSurfaceMatchNearest(fmt(nearestSurface)) : COPY.results.noSurfaceMatch}</p>
+          )}
         </div>
       )}
 

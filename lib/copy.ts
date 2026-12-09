@@ -122,6 +122,8 @@ export const COPY = {
     // logement : dit avant d'afficher d'éventuels candidats « Peu probable ».
     noDateMatch: 'Aucun logement ne correspond à cette date.',
     noSurfaceMatch: 'Aucun logement ne correspond à cette surface (±2 %).',
+    // Au moins une adresse a une surface « proche » (2 à 8 %) : on nomme la plus proche.
+    noSurfaceMatchNearest: (surface: string) => `Aucun logement ne correspond exactement à cette surface (±2 %). Le plus proche : ${surface} m² dans le DPE.`,
     unlikelyOnly: 'Les adresses ci-dessous sont peu probables : un critère saisi ne correspond pas.',
     // Données bâtiment (BDNB) indisponibles pour certains candidats (timeout,
     // bâtiment non apparié…) : les critères concernés restent « non vérifiés ».

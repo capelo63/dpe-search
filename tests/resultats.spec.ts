@@ -66,13 +66,11 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 6 cartes, « 2 diagnostics �
   expect(body.candidateCount).toBe(7);
 
   await page.goto(`/shortlist/${body.queryId}`);
-  // Tous « Peu probable » : titre et sous-titre dédiés, plus de « probables » dans le sous-titre.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText("On n'a pas trouvé le bien.");
+  // Duclaux n'a que l'année (1920 contre 1950) de contredite : plafonnée à « Possible », jamais « Peu probable ». Les cinq autres
+  // ont la date (et la surface ou l'année) contredite : « Peu probable ». Titre habituel, sous-titre « Marseille 4e · 1 adresse possible ».
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Le bien is in the quartier !');
   const subtitle = page.locator('[data-testid="results-subtitle"]');
-  // Surface « proche » (Roux, Duclaux) ou confirmée (voisine à 148,99) : la surface n'écarte pas tout le monde ; l'année
-  // et la date ne sont pas contredites pour toutes : le sous-titre reste général.
-  await expect(subtitle).toHaveText('6 adresses ont le même DPE, mais aucune ne correspond à ton annonce.');
-  await expect(subtitle).not.toContainText('probables');
+  await expect(subtitle).toHaveText('Marseille 4e · 1 adresse possible');
 
   // Pastilles : toutes les valeurs saisies ; « Rez-de-chaussée » pour l'étage 0.
   const chips = page.locator('main span.rounded-full').filter({ hasNotText: /probable|Possible/ });
@@ -84,20 +82,20 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 6 cartes, « 2 diagnostics �
   await expect(chips.filter({ hasText: 'DPE du 19/05/2026' })).toHaveCount(1);
   await expect(chips.filter({ hasText: /^13004$/ })).toHaveCount(1);
 
-  // Tous « Peu probable » : le sous-titre dit déjà ce qui ne correspond, plus de bandeau redondant.
   await expect(page.locator('[data-testid="no-match-notice"]')).toHaveCount(0);
 
   const cards = page.locator('[data-testid="result-card"]');
   await expect(cards).toHaveCount(6);
   await expect(page.locator('[data-testid="confidence-badge"]')).toHaveCount(6);
-  await expect(page.locator('[data-testid="confidence-badge"]').filter({ hasText: 'Peu probable' })).toHaveCount(6);
+  await expect(page.locator('[data-testid="confidence-badge"]').filter({ hasText: 'Peu probable' })).toHaveCount(5);
+  await expect(page.locator('[data-testid="confidence-badge"]').nth(0)).toHaveText('Possible'); // Duclaux passe avant les « Peu probable »
 
   // Les trois adresses d'origine, retrouvées par leur nom (Duclaux et ses voisines du 4e s'y ajoutent, cf. le test « marge de lecture »).
   const roux = cards.filter({ hasText: 'Boulevard de Roux Prolonge' });
   const deiss = cards.filter({ hasText: '14 Rue Edouard Deiss' });
   const fissiaux = cards.filter({ hasText: 'Impasse Fissiaux' });
-  // Roux Prolongé : l'année ADEME (1957) contredit l'année saisie (1950).
-  await expect(roux).toContainText('ce bâtiment : 1957');
+  // Roux Prolongé : l'année ADEME (1957, 7 ans d'écart) contredit l'année saisie (1950) ; avec la date, 2 contradictions : « Peu probable ».
+  await expect(roux).toContainText('année différente : 1957 (DPE)');
   // Surface en trois bandes : Roux Prolongé (4,9 %) « proche » — ni confirmée ni contredite, libellé dédié ;
   // Deiss (10,8 %) et Fissiaux (14,8 %) au-delà de 8 % : contredites.
   await expect(roux).toContainText('surface proche : 52,3 m² dans le DPE');
@@ -569,9 +567,9 @@ test('marge de lecture : Duclaux (148,9 / 32,1 pour 148 / 32) apparaît, date co
   await expect(duclaux).toContainText('surface proche : 51,2 m² dans le DPE');
   await expect(duclaux).not.toContainText('ce logement : 51,2 m²');
   await expect(duclaux.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
-  // L'année saisie (1950) contredit l'année du DPE (1920) : c'est ce qui le classe « Peu probable » ici.
-  await expect(duclaux).toContainText('Construit en 1950 (±1 an) — ce bâtiment : 1920');
-  await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Peu probable');
+  // L'année saisie (1950) contredit l'année du DPE (1920) : seule contradiction, donc plafond « Possible » (et non « Très probable »).
+  await expect(duclaux).toContainText('année différente : 1920 (DPE)');
+  await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Possible'); // année contredite seule : plafond « Possible »
 });
 
 test('marge de lecture : sans l\'année saisie, Duclaux est « Très probable » grâce à la date seule (la surface « proche » n\'y contribue pas)', async ({ page }) => {
@@ -600,9 +598,9 @@ test('surface « proche » : ne rend jamais « Très probable » à elle seule ;
 const { chercherToutMarseille: _tm, ...BIENICI_4E_BASE } = BIENICI_REEL;
 const SCENARIOS_DUCLAUX = [
   { nom: 'année vide, 4e seul', payload: { ...BIENICI_4E_BASE, codesPostaux: ['13004'], anneeConstruction: undefined }, niveau: 'Très probable' },
-  { nom: 'année 1950, 4e seul', payload: { ...BIENICI_4E_BASE, codesPostaux: ['13004'] }, niveau: 'Peu probable' },
+  { nom: 'année 1950, 4e seul', payload: { ...BIENICI_4E_BASE, codesPostaux: ['13004'] }, niveau: 'Possible' },
   { nom: 'année vide, Tout Marseille', payload: { ...BIENICI_REEL, anneeConstruction: undefined }, niveau: 'Très probable' },
-  { nom: 'année 1950, Tout Marseille', payload: BIENICI_REEL, niveau: 'Peu probable' },
+  { nom: 'année 1950, Tout Marseille', payload: BIENICI_REEL, niveau: 'Possible' },
 ];
 for (const sc of SCENARIOS_DUCLAUX) {
   test(`marge de lecture, Duclaux « ${sc.nom} » : ${sc.niveau}, voisines du 4e présentes, voisine à 149,0 absente`, async ({ page }) => {
@@ -622,3 +620,71 @@ for (const sc of SCENARIOS_DUCLAUX) {
     await expect(cards.filter({ hasText: 'Rue Voisine Exclue' })).toHaveCount(0);
   });
 }
+
+// Bandeau gris « surface » : si une adresse a une surface « proche », il nomme la plus proche.
+test('bandeau surface : « Aucun logement ne correspond exactement… Le plus proche : 51,2 m² dans le DPE. » quand une surface est « proche »', async ({ page }) => {
+  const { body } = await createQuery(page, { ...BIENICI_REEL, surfaceApprox: 50, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.locator('[data-testid="no-match-notice"]')).toContainText(
+    'Aucun logement ne correspond exactement à cette surface (±2 %). Le plus proche : 51,2 m² dans le DPE.'
+  );
+});
+
+// --- Année en bandes : effet sur le plafond « Possible », la règle d'unicité (> 3) et le sous-titre « aucune ne correspond » ---
+const ANNEE_1950 = { chercherToutMarseille: true, codesPostaux: ['13004'], surfaceApprox: 55, surfaceTolerancePct: 15, anneeConstruction: 1950 };
+
+test('année contredite SEULE : « Possible » (jamais « Peu probable »), libellé « année différente » ; > 3 : titre « N adresses possibles »', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 141, emissionGes: 29, ...ANNEE_1950 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const badges = page.locator('[data-testid="confidence-badge"]');
+  await expect(badges).toHaveCount(5);
+  await expect(badges.filter({ hasText: /^Possible$/ })).toHaveCount(5);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('5 adresses possibles');
+  await expect(page.locator('[data-testid="result-card"]').first()).toContainText('année différente : 1920 (DPE)');
+  await expect(page.locator('[data-testid="result-card"]').first()).toContainText('Contredit');
+});
+
+test('année contredite seule + 3 « Très probable » : les « Possible » plafonnés ne comptent pas dans la règle d\'unicité', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 142, emissionGes: 30, ...ANNEE_1950 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const badges = page.locator('[data-testid="confidence-badge"]');
+  await expect(badges).toHaveCount(8);
+  await expect(badges.filter({ hasText: 'Très probable' })).toHaveCount(3);
+  await expect(badges.filter({ hasText: /^Possible$/ })).toHaveCount(5);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Le bien is in the quartier !');
+  await expect(page.locator('[data-testid="results-subtitle"]')).toHaveText('Marseille 4e · 3 adresses très probables');
+  // Les « Très probable » passent avant les « Possible » plafonnés.
+  await expect(badges.nth(2)).toHaveText('Très probable');
+  await expect(badges.nth(3)).toHaveText('Possible');
+});
+
+test('4 « Très probable » + « Possible » plafonnés : règle d\'unicité inchangée (> 3 → toutes « Possible »)', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 144, emissionGes: 32, ...ANNEE_1950 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const badges = page.locator('[data-testid="confidence-badge"]');
+  await expect(badges).toHaveCount(9);
+  await expect(badges.filter({ hasText: 'Très probable' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('9 adresses possibles');
+});
+
+test('année ET surface contredites : « Peu probable », sous-titre « aucune ne correspond à la surface ni à l\'année de construction »', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 143, emissionGes: 31, ...ANNEE_1950 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("On n'a pas trouvé le bien.");
+  await expect(page.locator('[data-testid="results-subtitle"]')).toHaveText(
+    "3 adresses ont le même DPE, mais aucune ne correspond à la surface ni à l'année de construction."
+  );
+});
+
+test('année « proche » (précise 1953, ou période « avant 1948 ») : « Possible », « année proche », jamais « Très probable »', async ({ page }) => {
+  // Sans surface saisie : l'année « proche » est le seul critère discriminant, elle ne suffit pas pour « Très probable ».
+  const { surfaceApprox: _s, surfaceTolerancePct: _t, ...sansSurface } = ANNEE_1950;
+  const { body } = await createQuery(page, { consoEp: 145, emissionGes: 33, ...sansSurface });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(2);
+  await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText(['Possible', 'Possible']);
+  await expect(cards.filter({ hasText: 'année proche : 1953 (DPE)' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'année proche : période du DPE avant 1948' })).toHaveCount(1);
+  await expect(cards.first()).not.toContainText('Contredit');
+});

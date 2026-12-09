@@ -97,6 +97,26 @@ const ADEME_DUCLAUX = [
   ademe({ numero_dpe: '2613E1359988Y', identifiant_ban: '13204_2402_00007', adresse_ban: '7 Rue voisine exclue 13004 Marseille', conso_5_usages_par_m2_ep: 149, emission_ges_5_usages_par_m2: 32, surface_habitable_logement: 55, date_etablissement_dpe: '2026-05-19', date_visite_diagnostiqueur: '2026-05-19', date_reception_dpe: '2026-05-19', periode_construction: '1948-1974', numero_etage_appartement: 0, _geopoint: '43.3020,5.4030' }),
   ademe({ numero_dpe: '2613E1359989Z', identifiant_ban: '13204_2403_00021', adresse_ban: '21 Rue voisine basse 13004 Marseille', conso_5_usages_par_m2_ep: 147.5, emission_ges_5_usages_par_m2: 31.5, surface_habitable_logement: 60.1, date_etablissement_dpe: '2026-05-19', date_visite_diagnostiqueur: '2026-05-19', date_reception_dpe: '2026-05-19', periode_construction: '1948-1974', numero_etage_appartement: 0, _geopoint: '43.3030,5.4040' }),
 ];
+// Année (bandes précise / période) : lignes à l'année du DPE connue, recherche « année 1950 », surface 55 m².
+//   141/29 : 5 adresses dont SEULE l'année (1920) est contredite -> plafond « Possible » (> 3 : titre « N adresses possibles »).
+//   142/30 : 3 adresses à l'année juste (1950, « Très probable ») + 5 à l'année 1920 (« Possible ») : les 3 restent « Très probable ».
+//   143/31 : 3 adresses dont la surface (47 m²) ET l'année (1920) sont contredites : « Peu probable », sous-titre « aucune ne correspond ».
+//   144/32 : 4 adresses à l'année juste + 5 à l'année 1920 : plus de 3 « Très probable » -> toutes « Possible » (9).
+//   145/33 : années proches (1953 précise ; période « avant 1948 » = 3 ans) : « Possible », « année proche ».
+const anneeLignes = (tag, conso, ges, n, annee, surface = 55, periode, offset = 0) => Array.from({ length: n }, (_, i) =>
+  ademe({
+    numero_dpe: `2613EA${tag}${String(offset + i).padStart(4, '0')}Q`, identifiant_ban: `13204_A${tag}${String(offset + i).padStart(2, '0')}_00001`,
+    adresse_ban: `${offset + i + 1} Rue annee ${tag}${offset + i + 1} 13004 Marseille`, conso_5_usages_par_m2_ep: conso, emission_ges_5_usages_par_m2: ges,
+    surface_habitable_logement: surface, annee_construction: annee, periode_construction: periode, _geopoint: `43.32${tag === 'a' ? 1 : 2}${String(offset + i).padStart(2, '0')},5.41${offset + i}`,
+  })
+);
+const ADEME_ANNEE = [
+  ...anneeLignes('1', 141, 29, 5, 1920),
+  ...anneeLignes('2', 142, 30, 3, 1950), ...anneeLignes('2', 142, 30, 5, 1920, 55, undefined, 3),
+  ...anneeLignes('3', 143, 31, 3, 1920, 47),
+  ...anneeLignes('4', 144, 32, 4, 1950), ...anneeLignes('4', 144, 32, 5, 1920, 55, undefined, 4),
+  ...anneeLignes('5', 145, 33, 1, 1953), ...anneeLignes('5', 145, 33, 1, undefined, 55, 'avant 1948', 1),
+];
 // Cas SeLoger : conso 172, GES 26, surface 50 m², tout Marseille. Les DPE indiquent l'étage 0
 // (Chave, Tyrans) ou pas d'étage du tout (Bonnefoy) : aucun n'est au 5e étage saisi par l'utilisateur.
 const ADEME_SELOGER = [
@@ -251,7 +271,7 @@ http
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI, ...ADEME_DUCLAUX].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_ANNEE].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.
