@@ -127,7 +127,7 @@ export function parsePeriode(periode: string | null): [number, number] | null {
   return null;
 }
 
-function fmt(n: number): string {
+export function fmt(n: number): string {
   return String(Math.round(n * 100) / 100).replace('.', ',');
 }
 

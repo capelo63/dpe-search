@@ -621,6 +621,15 @@ for (const sc of SCENARIOS_DUCLAUX) {
   });
 }
 
+// Bandeau gris « surface » : si une adresse a une surface « proche », il nomme la plus proche.
+test('bandeau surface : « Aucun logement ne correspond exactement… Le plus proche : 51,2 m² dans le DPE. » quand une surface est « proche »', async ({ page }) => {
+  const { body } = await createQuery(page, { ...BIENICI_REEL, surfaceApprox: 50, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.locator('[data-testid="no-match-notice"]')).toContainText(
+    'Aucun logement ne correspond exactement à cette surface (±2 %). Le plus proche : 51,2 m² dans le DPE.'
+  );
+});
+
 // --- Année en bandes : effet sur le plafond « Possible », la règle d'unicité (> 3) et le sous-titre « aucune ne correspond » ---
 const ANNEE_1950 = { chercherToutMarseille: true, codesPostaux: ['13004'], surfaceApprox: 55, surfaceTolerancePct: 15, anneeConstruction: 1950 };
 
