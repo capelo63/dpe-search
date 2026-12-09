@@ -85,6 +85,18 @@ const ADEME_BIENICI = [
   ademe({ numero_dpe: '2513E2344791Y', identifiant_ban: '13204_8167', adresse_ban: 'Boulevard de roux prolonge 13004 Marseille', surface_habitable_logement: 52.3, date_etablissement_dpe: '2025-07-16', date_visite_diagnostiqueur: '2025-07-15', date_reception_dpe: '2025-07-16', annee_construction: 1957, periode_construction: '1948-1974', _geopoint: '43.308535,5.408798' }),
   ademe({ numero_dpe: '2613E2488625B', identifiant_ban: '13204_3015_00014', adresse_ban: '14 Rue edouard deiss 13004 Marseille', surface_habitable_logement: 60.9, date_etablissement_dpe: '2026-09-29', date_reception_dpe: '2026-09-29', periode_construction: '1948-1974', _geopoint: '43.311661,5.402175' }),
 ];
+// Cas « marge de lecture » (annonce Bien'ici 148 / 32, 54,98 m², visite le 19/05/2026, 1950, RDC, gaz individuel) :
+// le vrai DPE 2613E1359986W (39 rue Émile Duclaux, 13004) est à 148,9 / 32,1 — l'annonce TRONQUE — surface 51,2
+// (6,9 % d'écart : « proche »), établi le 20/05, visite le 19/05, année 1920. Il était hors de l'ancienne fenêtre ±0,5.
+// Trois voisines : 148,99 (dans la fenêtre), 149,0 (borne haute EXCLUE : jamais remontée), 147,5 / 31,5 (borne basse
+// incluse) mais surface 60,1 m² (9,3 % : contredite).
+// Toutes dans le 4e (13204) : remontées par une recherche « 13004 seul » comme par « Tout Marseille ».
+const ADEME_DUCLAUX = [
+  ademe({ numero_dpe: '2613E1359986W', identifiant_ban: '13204_2400_00039', adresse_ban: '39 Rue emile duclaux 13004 Marseille', conso_5_usages_par_m2_ep: 148.9, emission_ges_5_usages_par_m2: 32.1, surface_habitable_logement: 51.2, date_etablissement_dpe: '2026-05-20', date_visite_diagnostiqueur: '2026-05-19', date_reception_dpe: '2026-05-20', annee_construction: 1920, periode_construction: 'avant 1948', numero_etage_appartement: 0, _geopoint: '43.3003,5.4009' }),
+  ademe({ numero_dpe: '2613E1359987X', identifiant_ban: '13204_2401_00012', adresse_ban: '12 Rue voisine haute 13004 Marseille', conso_5_usages_par_m2_ep: 148.99, emission_ges_5_usages_par_m2: 32, surface_habitable_logement: 54.9, date_etablissement_dpe: '2025-11-03', date_visite_diagnostiqueur: '2025-11-03', date_reception_dpe: '2025-11-03', periode_construction: '1948-1974', numero_etage_appartement: 0, _geopoint: '43.3010,5.4020' }),
+  ademe({ numero_dpe: '2613E1359988Y', identifiant_ban: '13204_2402_00007', adresse_ban: '7 Rue voisine exclue 13004 Marseille', conso_5_usages_par_m2_ep: 149, emission_ges_5_usages_par_m2: 32, surface_habitable_logement: 55, date_etablissement_dpe: '2026-05-19', date_visite_diagnostiqueur: '2026-05-19', date_reception_dpe: '2026-05-19', periode_construction: '1948-1974', numero_etage_appartement: 0, _geopoint: '43.3020,5.4030' }),
+  ademe({ numero_dpe: '2613E1359989Z', identifiant_ban: '13204_2403_00021', adresse_ban: '21 Rue voisine basse 13004 Marseille', conso_5_usages_par_m2_ep: 147.5, emission_ges_5_usages_par_m2: 31.5, surface_habitable_logement: 60.1, date_etablissement_dpe: '2026-05-19', date_visite_diagnostiqueur: '2026-05-19', date_reception_dpe: '2026-05-19', periode_construction: '1948-1974', numero_etage_appartement: 0, _geopoint: '43.3030,5.4040' }),
+];
 // Cas SeLoger : conso 172, GES 26, surface 50 m², tout Marseille. Les DPE indiquent l'étage 0
 // (Chave, Tyrans) ou pas d'étage du tout (Bonnefoy) : aucun n'est au 5e étage saisi par l'utilisateur.
 const ADEME_SELOGER = [
@@ -92,12 +104,14 @@ const ADEME_SELOGER = [
   ademe({ numero_dpe: '2613E1000002B', identifiant_ban: '13204_9100_00019', adresse_ban: '19 Rue des tyrans 13007 Marseille', code_postal_ban: '13007', conso_5_usages_par_m2_ep: 172, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 51.9, numero_etage_appartement: 0, _geopoint: '43.2870,5.3660' }),
   ademe({ numero_dpe: '2613E1000003C', identifiant_ban: '13204_700_00007', adresse_ban: '7 Rue bonnefoy 13006 Marseille', code_postal_ban: '13006', conso_5_usages_par_m2_ep: 172, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 49.5, numero_etage_appartement: undefined, _geopoint: '43.2900,5.3800' }),
 ];
-// Tolérance ±0,5 : conso stockée en décimales. 171,6 (arrondi 172) et 171,5 (limite) doivent apparaître,
-// 172,6 (arrondi 173) jamais (le faux ADEME filtre comme le vrai).
+// Fenêtre de lecture [n − 0,5 ; n + 1,0[ : conso stockée en décimales, annonce arrondie OU tronquée. 171,6 (arrondi 172),
+// 171,5 (limite basse incluse) et 172,6 (tronqué 172) doivent apparaître, 173,0 (borne haute EXCLUE) jamais
+// (le faux ADEME filtre comme le vrai).
 ADEME_SELOGER.push(
   ademe({ numero_dpe: '2613E1000004D', identifiant_ban: '13204_5200_00012', adresse_ban: '12 Rue arrondie 13005 Marseille', code_postal_ban: '13005', conso_5_usages_par_m2_ep: 171.6, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 50.3, numero_etage_appartement: 5, _geopoint: '43.2920,5.3900' }),
   ademe({ numero_dpe: '2613E1000005E', identifiant_ban: '13204_5300_00003', adresse_ban: '3 Rue limite 13005 Marseille', code_postal_ban: '13005', conso_5_usages_par_m2_ep: 171.5, emission_ges_5_usages_par_m2: 25.5, surface_habitable_logement: 49.9, numero_etage_appartement: 2, _geopoint: '43.2930,5.3910' }),
-  ademe({ numero_dpe: '2613E1000006F', identifiant_ban: '13204_5400_00009', adresse_ban: '9 Rue trop loin 13005 Marseille', code_postal_ban: '13005', conso_5_usages_par_m2_ep: 172.6, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 50, numero_etage_appartement: 2, _geopoint: '43.2940,5.3920' })
+  ademe({ numero_dpe: '2613E1000007G', identifiant_ban: '13204_5500_00005', adresse_ban: '5 Rue tronquee 13005 Marseille', code_postal_ban: '13005', conso_5_usages_par_m2_ep: 172.6, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 50, numero_etage_appartement: 2, _geopoint: '43.2945,5.3925' }),
+  ademe({ numero_dpe: '2613E1000006F', identifiant_ban: '13204_5400_00009', adresse_ban: '9 Rue trop loin 13005 Marseille', code_postal_ban: '13005', conso_5_usages_par_m2_ep: 173, emission_ges_5_usages_par_m2: 26, surface_habitable_logement: 50, numero_etage_appartement: 2, _geopoint: '43.2940,5.3920' })
 );
 // Cas Figaro 177/29 (tout Marseille) : une ligne exacte, une arrondie (176,6).
 const ADEME_FIGARO = [
@@ -112,7 +126,7 @@ const ADEME_BEAUCOUP = Array.from({ length: 130 }, (_, i) => {
     numero_dpe: `2613E3${String(i).padStart(6, '0')}Z`, identifiant_ban: `13204_8${String(i).padStart(3, '0')}_00001`,
     adresse_ban: `${i + 1} Rue de la masse ${i + 1} 13003 Marseille`, code_postal_ban: '13003',
     conso_5_usages_par_m2_ep: 199, emission_ges_5_usages_par_m2: 20,
-    surface_habitable_logement: best ? 60 + (i - 127) * 0.2 : 52 + (i % 13) * 0.5, // 52 à 58 m² : hors ±2 % de 60 (58,8-61,2)
+    surface_habitable_logement: best ? 60 + (i - 127) * 0.2 : 51.5 + (i % 7) * 0.5, // 51,5 à 54,5 m² : à plus de 8 % de 60 (« contredite » : > 55,2), dans la fenêtre ±15 %
     _geopoint: `43.${30000 + i * 7},5.${40000 + i * 11}`,
   });
 });
@@ -122,7 +136,7 @@ const ADEME_38 = Array.from({ length: 38 }, (_, i) =>
   ademe({
     numero_dpe: `2613E4${String(i).padStart(6, '0')}Y`, identifiant_ban: `13204_9${String(i).padStart(3, '0')}_00001`,
     adresse_ban: `${i + 1} Rue du test ${i + 1} 13004 Marseille`, conso_5_usages_par_m2_ep: 150, emission_ges_5_usages_par_m2: 30,
-    surface_habitable_logement: i < 6 ? 54.9 + i * 0.2 : i % 2 ? 47 + (i % 7) * 0.5 : 58.5 + (i % 5) * 0.8,
+    surface_habitable_logement: i < 6 ? 54.9 + i * 0.2 : i % 2 ? 47 + (i % 7) * 0.5 : 60.5 + (i % 5) * 0.5, // 47-50 / 60,5-62,5 : à plus de 8 % de 55 (« contredite »)
     _geopoint: `43.${30000 + i * 5},5.${39000 + i * 9}`,
   })
 );
@@ -155,9 +169,9 @@ const repartition = (conso, ges, surface, cpOf, tag) => Array.from({ length: 100
 });
 const cp702010 = (i) => (i < 70 ? '13004' : i < 90 ? '13005' : '13001');
 // 181/33 : 2 adresses à la bonne surface (55 m²), le reste en dessous de la tolérance basse pour 21 d'entre elles -> 79 résultats.
-const ADEME_79 = repartition(181, 33, (i) => (i < 2 ? 55 : 45 + (i % 9) * 0.9), cp702010, '8A');
+const ADEME_79 = repartition(181, 33, (i) => (i < 2 ? 55 : (i % 9) < 2 ? 45 + (i % 9) * 0.5 : 46.8 + ((i % 9) - 2) * 0.5), cp702010, '8A'); // hors ±2 % ET à plus de 8 % de 55 (≤ 50,6)
 // 182/33 : 100 résultats, 24 à la bonne surface une fois la tolérance appliquée (« Possible »).
-const ADEME_REPARTI = repartition(182, 33, (i) => (i < 2 ? 55 : 48 + (i % 9) * 0.9), cp702010, '8B');
+const ADEME_REPARTI = repartition(182, 33, (i) => (i < 2 ? 55 : (i % 9) <= 6 ? 48 + (i % 9) * 0.4 : 54.3 + ((i % 9) - 7) * 0.9), cp702010, '8B'); // 48-50,4 : à plus de 8 % de 55 ; 54,3 et 55,2 : confirmées
 // 183/34 : 100 adresses à la bonne surface, 91 dans le 4e et 9 dans le 5e (seuil des 90 %).
 const ADEME_91 = repartition(183, 34, () => 55, (i) => (i < 91 ? '13004' : '13005'), '8C');
 // Adresse sans numéro de voie (« Avenue rampal ») : titre « (numéro non précisé) », position approximative.
@@ -231,12 +245,13 @@ http
       const qs = u.searchParams.get('qs') || '';
       // Fidèle à l'ADEME : filtre sur conso / GES en plage [a TO b] (ou égalité) quand la requête en porte une.
       const inRange = (field, v) => {
-        const r = new RegExp(field + ':\\[(-?[\\d.]+) TO (-?[\\d.]+)\\]').exec(qs);
-        if (r) return v != null && v >= Number(r[1]) && v <= Number(r[2]);
+        // Bornes `[a TO b]` (b inclus) ou `[a TO b}` (b EXCLU) : syntaxe Lucene acceptée par l'ADEME réelle.
+        const r = new RegExp(field + ':\\[(-?[\\d.]+) TO (-?[\\d.]+)([\\]}])').exec(qs);
+        if (r) return v != null && v >= Number(r[1]) && (r[3] === '}' ? v < Number(r[2]) : v <= Number(r[2]));
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI, ...ADEME_DUCLAUX].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.

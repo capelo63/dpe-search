@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { newSearchQuerySchema, type NewCandidate, type NewSearchQuery } from '@/types/dpe';
 import { searchDpe } from '@/lib/ademe';
 import { enrichBuildings, BDNB_ENRICHMENT_LIMIT, type BdnbEnrichment } from '@/lib/bdnb';
-import { compareRelevance, scoreCandidate, type ScoringQuery } from '@/lib/scoring';
+import { comparePreRank, scoreCandidate, type ScoringQuery } from '@/lib/scoring';
 import { keepBestAddresses } from '@/lib/group';
 import type { AdemeMatch } from '@/lib/ademe';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
 
   // Quota BDNB (offre Open, plafond mensuel) : on n'enrichit que les
   // candidats les plus pertinents d'après ce qu'ADEME fournit déjà (surface,
-  // date, année du DPE), jamais les ~100+ résultats bruts ; les clés
+  // date, année du DPE ; pré-classement `comparePreRank` : date et surface d'abord, conso/GES en dernier), jamais les ~100+ résultats bruts ; les clés
   // sans numéro de voie, les doublons et les clés déjà vues sont en plus
   // évités dans lib/bdnb.ts::enrichBuildings. Les candidats non enrichis
   // restent dans la shortlist, avec des critères BDNB « non vérifiés ».
@@ -103,7 +103,7 @@ export async function POST(request: Request) {
   };
   const preScored = ademeMatches
     .map((m, index) => ({ index, score: scoreCandidate(scoringQuery, buildCandidate('', m, null)) }))
-    .sort((a, b) => compareRelevance(a.score, b.score) || a.index - b.index);
+    .sort((a, b) => comparePreRank(a.score, b.score) || a.index - b.index);
   const toEnrich = new Set(preScored.slice(0, BDNB_ENRICHMENT_LIMIT).map((p) => p.index));
 
   // BDNB indisponible (timeout, 504, quota) : enrichBuildings ne lève pas, il

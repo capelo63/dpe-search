@@ -1,4 +1,5 @@
 import type { Candidate, SearchQuery } from '@/types/dpe';
+import { inReadingWindow } from './reading-window';
 
 /**
  * Confiance par critères vérifiés (fiabilité du moteur). Un critère n'est
@@ -18,6 +19,11 @@ export type Criterion = {
   status: CriterionStatus;
   /** Critère « discriminant » : peut à lui seul porter un candidat à « Très probable ». */
   discriminating: boolean;
+  /**
+   * « Proche » : la donnée existe et s'écarte un peu de la valeur saisie (surface à 2-8 %). Le critère reste
+   * `unverified` : il ne confirme ni ne contredit, donc ne peut jamais porter un candidat à « Très probable ».
+   */
+  near?: boolean;
 };
 
 export type ConfidenceLevel = 'tres_probable' | 'possible' | 'peu_probable';
@@ -82,6 +88,11 @@ export type ScorableCandidate = Pick<
 
 /** Surface confirmée si l'écart relatif ne dépasse pas ±2 %. */
 export const SURFACE_CONFIRM_TOLERANCE = 0.02;
+/**
+ * Surface « proche » de 2 % (exclu) à 8 % (inclus) : ni confirmée ni contredite. Au-delà de 8 %, contredite.
+ * (Cas réel : annonce 54,98 m², DPE 51,2 m² = 6,9 % d'écart pour le bon logement.)
+ */
+export const SURFACE_NEAR_TOLERANCE = 0.08;
 /** Année de construction confirmée à ±1 an. */
 export const ANNEE_TOLERANCE = 1;
 
@@ -125,8 +136,10 @@ function fmt(n: number): string {
  *    confirmé (conso et GES sont déjà des pré-filtres de la recherche : ils
  *    ne départagent pas les candidats).
  * Conso EP et émission GES apparaissent comme critères (confirmés dès que la
- * valeur du DPE arrondie est celle saisie, soit ±0,5 ; « non vérifiés » sinon) mais
- * ne sont jamais discriminants. L'étage n'est pas un critère : simple indicateur (etageIndicator).
+ * valeur du DPE est dans la fenêtre de lecture [n − 0,5 ; n + 1,0[ ; « non vérifiés » sinon) mais
+ * ne sont jamais discriminants. La surface a trois bandes : ≤ 2 % confirmée, 2 à 8 % « proche »
+ * (non vérifiée : elle ne contredit pas et ne peut pas, seule, porter un candidat à « Très probable »),
+ * > 8 % contredite. L'étage n'est pas un critère : simple indicateur (etageIndicator).
  */
 export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate): CandidateScore {
   const criteria: Criterion[] = [];
@@ -175,9 +188,48 @@ export function compareRelevance(a: CandidateScore, b: CandidateScore): number {
   return a.surfaceGap - b.surfaceGap;
 }
 
-/** Écart d'arrondi toléré sur conso et GES (la valeur d'une annonce est arrondie). */
-export const ROUNDING_TOLERANCE = 0.5;
-const within = (value: number, target: number) => Math.abs(value - target) <= ROUNDING_TOLERANCE + 1e-6;
+/**
+ * Poids de preuve d'un candidat avant BDNB : date confirmée 3 (un jour précis : très sélectif), surface ±2 %
+ * confirmée 2, surface « proche » 1, année confirmée 1. Conso et GES : 0 (la fenêtre de lecture élargie les
+ * confirme pour presque toutes les lignes, ils ne départagent plus).
+ */
+export function evidenceWeight(score: Pick<CandidateScore, 'criteria'>): number {
+  let w = 0;
+  for (const c of score.criteria) {
+    if (c.key === 'date' && c.status === 'confirmed') w += 3;
+    else if (c.key === 'surface' && c.status === 'confirmed') w += 2;
+    else if (c.key === 'surface' && c.near) w += 1;
+    else if (c.key === 'annee' && c.status === 'confirmed') w += 1;
+  }
+  return w;
+}
+
+/**
+ * Pré-classement AVANT le plafond d'enrichissement BDNB (BDNB_ENRICHMENT_LIMIT = 25 clés). La fenêtre de
+ * lecture élargie ajoute ~25 % de lignes (Marseille, 148/32 : 203 → 252) alors que seules 25 clés sont
+ * enrichies : le vrai bien ne doit pas être éliminé avant. L'ordre favorise donc date et surface :
+ *   1. moins de critères contredits (date, surface, année : seuls connus avant BDNB) ;
+ *   2. plus de preuve (`evidenceWeight` : date 3 > surface ±2 % 2 > surface « proche » 1 = année 1) ;
+ *   3. écart de surface le plus faible (les surfaces inconnues en dernier) ;
+ *   4. plus de critères confirmés au total (en dernier : conso/GES).
+ * Retourne un nombre négatif si `a` passe avant `b`. L'ordre d'arrivée ADEME reste le dernier départage
+ * (tri stable, cf. app/api/queries/route.ts).
+ */
+export function comparePreRank(a: CandidateScore, b: CandidateScore): number {
+  if (a.contradicted.length !== b.contradicted.length) return a.contradicted.length - b.contradicted.length;
+  const wa = evidenceWeight(a);
+  const wb = evidenceWeight(b);
+  if (wa !== wb) return wb - wa;
+  if (a.surfaceGap != null || b.surfaceGap != null) {
+    if (a.surfaceGap == null) return 1;
+    if (b.surfaceGap == null) return -1;
+    if (a.surfaceGap !== b.surfaceGap) return a.surfaceGap - b.surfaceGap;
+  }
+  return b.confirmed.length - a.confirmed.length;
+}
+
+/** Fenêtre de lecture conso / GES [n − 0,5 ; n + 1,0[ : définie dans lib/reading-window.ts (partagée avec la requête ADEME). */
+const within = inReadingWindow;
 
 function consoCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
   if (query.consoEpMin == null) return null;
@@ -224,12 +276,12 @@ function surfaceCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion 
   const label = `Surface ${fmt(target)} m² (±${SURFACE_CONFIRM_TOLERANCE * 100} %)`;
   if (c.surfaceHabitable == null) return { key: 'surface', label, status: 'unverified', discriminating: true };
   const gap = Math.abs(c.surfaceHabitable - target) / target;
-  return {
-    key: 'surface',
-    label: gap <= SURFACE_CONFIRM_TOLERANCE ? label : `${label} — ce logement : ${fmt(c.surfaceHabitable)} m²`,
-    status: gap <= SURFACE_CONFIRM_TOLERANCE ? 'confirmed' : 'contradicted',
-    discriminating: true,
-  };
+  // Trois bandes : ≤ 2 % confirmée ; 2 à 8 % « proche » (ni confirmée ni contredite) ; > 8 % contredite.
+  if (gap <= SURFACE_CONFIRM_TOLERANCE + 1e-9) return { key: 'surface', label, status: 'confirmed', discriminating: true };
+  if (gap <= SURFACE_NEAR_TOLERANCE + 1e-9) {
+    return { key: 'surface', label: `surface proche : ${fmt(c.surfaceHabitable)} m² dans le DPE`, status: 'unverified', discriminating: true, near: true };
+  }
+  return { key: 'surface', label: `${label} — ce logement : ${fmt(c.surfaceHabitable)} m²`, status: 'contradicted', discriminating: true };
 }
 
 /**

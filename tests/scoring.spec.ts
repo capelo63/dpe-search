@@ -1,9 +1,10 @@
 import { sanitizeAdemeEtage } from '../lib/ademe';
+import { inReadingWindow, readingRangeClause, readingWindow } from '../lib/reading-window';
 import { searchQueryFromRow, type SearchQueryRow } from '../lib/db';
 import { noMatchSubtitle } from '../lib/copy';
 import { streetOnly } from '../lib/format-address';
 import { test, expect } from '@playwright/test';
-import { scoreCandidate, compareRelevance, parsePeriode, type ScoringQuery, type ScorableCandidate } from '../lib/scoring';
+import { scoreCandidate, compareRelevance, comparePreRank, evidenceWeight, parsePeriode, type ScoringQuery, type ScorableCandidate } from '../lib/scoring';
 import { groupCandidates, rankGroups, keepBestAddresses, applyUniquenessRule } from '../lib/group';
 import { dpeDateWarning, dominantDistrict } from '../lib/copy';
 import { hasStreetNumber } from '../lib/format-address';
@@ -68,10 +69,17 @@ test('surface à ±2 % confirmée : « Très probable »', () => {
   expect(s.confirmed.map((c) => c.key)).toContain('surface');
 });
 
-test('surface hors ±2 % : critère contredit, « Peu probable »', () => {
-  const s = scoreCandidate(BIENICI, candidate({ surfaceHabitable: 52.3 }));
+test('surface à plus de 8 % : critère contredit, « Peu probable » (60 m² pour 55 = 9,1 %)', () => {
+  const s = scoreCandidate(BIENICI, candidate({ surfaceHabitable: 60 }));
   expect(s.level).toBe('peu_probable');
   expect(s.contradicted.map((c) => c.key)).toEqual(['surface']);
+});
+
+test('surface entre 2 et 8 % : « proche », ni confirmée ni contredite (52,3 m² pour 55 = 4,9 %)', () => {
+  const s = scoreCandidate(BIENICI, candidate({ surfaceHabitable: 52.3 }));
+  expect(s.contradicted).toHaveLength(0);
+  expect(s.unverified.map((c) => c.key)).toContain('surface');
+  expect(s.level).toBe('possible');
 });
 
 test('surface inconnue : non vérifiée, ne contredit pas', () => {
@@ -187,7 +195,8 @@ test('cas Bien’ici (54,98 m², RDC, DPE du 19/05/2026) : les 4 candidats ADEME
   for (const r of rows) {
     const s = scoreCandidate(q, candidate(r));
     expect(s.level, r.name).toBe('peu_probable');
-    expect(s.contradicted.map((c) => c.key).sort(), r.name).toEqual(['date', 'surface']);
+    // Roux Prolongé (52,3 m², 4,9 %) : surface « proche », seule la date est contredite ; les deux autres : surface (> 8 %) et date.
+    expect(s.contradicted.map((c) => c.key).sort(), r.name).toEqual(r.surfaceHabitable === 52.3 ? ['date'] : ['date', 'surface']);
   }
 });
 
@@ -226,7 +235,7 @@ test('tri par pertinence : contredits d’abord moins, puis plus de confirmés, 
   const q = BIENICI;
   const near = scoreCandidate(q, candidate({ surfaceHabitable: 55.0 }));
   const farButOk = scoreCandidate({ ...q, surfaceMin: 40, surfaceMax: 70 }, candidate({ surfaceHabitable: 55.0 }));
-  const contradicted = scoreCandidate(q, candidate({ surfaceHabitable: 52.3 }));
+  const contradicted = scoreCandidate(q, candidate({ surfaceHabitable: 60 }));
   const unknown = scoreCandidate(q, candidate({ surfaceHabitable: null }));
   expect(compareRelevance(near, contradicted)).toBeLessThan(0);
   expect(compareRelevance(contradicted, near)).toBeGreaterThan(0);
@@ -307,7 +316,7 @@ test('streetOnly : retire code postal et ville', () => {
   expect(streetOnly('Rue sans code postal')).toBe('Rue sans code postal');
 });
 
-test('conso / GES : confirmés dans ±0,5 de la valeur saisie (171,5 inclus), sans effet sur le niveau ni le classement', () => {
+test('conso / GES : confirmés dans [n − 0,5 ; n + 1,0[ (171,5 inclus, 172,99 oui, 173 non), sans effet sur le niveau ni le classement', () => {
   const q = { ...BASE_QUERY, consoEpMin: 172, emissionGesMin: 26 };
   const exact = scoreCandidate(q, candidate({ consoEp: 172, emissionGes: 26 }));
   const arrondi = scoreCandidate(q, candidate({ consoEp: 171.6, emissionGes: 26 }));
@@ -385,4 +394,70 @@ test('garde-fou de volume : GES ou surface requis (pas l\'étage)', () => {
   expect(newSearchQuerySchema.safeParse({ ...base, surfaceApprox: 55 }).success).toBe(true);
   const err = newSearchQuerySchema.safeParse(base);
   expect(!err.success && err.error.issues.some((i) => i.path[0] === 'surfaceApprox')).toBe(true);
+});
+
+test('fenêtre de lecture : [n − 0,5 ; n + 1,0[, bornes et même règle côté requête ADEME et côté scoring', () => {
+  expect(readingWindow(148)).toEqual({ min: 147.5, max: 149 });
+  expect(readingRangeClause('conso_5_usages_par_m2_ep', 148)).toBe('conso_5_usages_par_m2_ep:[147.499 TO 149}');
+  expect(readingRangeClause('emission_ges_5_usages_par_m2', 32)).toBe('emission_ges_5_usages_par_m2:[31.499 TO 33}');
+  // Cas réel : 148,9 / 32,1 pour une annonce 148 / 32 (troncature), autrefois hors fenêtre.
+  expect(inReadingWindow(148.9, 148)).toBe(true);
+  expect(inReadingWindow(32.1, 32)).toBe(true);
+  expect(inReadingWindow(147.5, 148)).toBe(true); // borne basse incluse
+  expect(inReadingWindow(148.99, 148)).toBe(true);
+  expect(inReadingWindow(149, 148)).toBe(false); // borne haute exclue
+  expect(inReadingWindow(147.4, 148)).toBe(false);
+  // Cohérence : toute valeur que la clause ADEME laisserait passer est « confirmée » par le scoring, et inversement.
+  const q = { ...BASE_QUERY, consoEpMin: 148, emissionGesMin: 32 };
+  const m = /\[(-?[\d.]+) TO (-?[\d.]+)\}/.exec(readingRangeClause('x', 148))!;
+  for (let v = 146; v <= 150.5; v = Math.round((v + 0.1) * 10) / 10) {
+    const viaClause = v >= Number(m[1]) && v < Number(m[2]);
+    const viaScoring = scoreCandidate(q, candidate({ consoEp: v, emissionGes: 32 })).confirmed.some((c) => c.key === 'conso');
+    expect(viaScoring, `conso ${v}`).toBe(viaClause);
+  }
+});
+
+test('surface en trois bandes : ≤ 2 % confirmée, 2 à 8 % « proche » (ni confirmée ni contredite), > 8 % contredite', () => {
+  const q = { ...BASE_QUERY, surfaceMin: 100 * 0.85, surfaceMax: 100 * 1.15 }; // cible 100
+  const statut = (surface: number) => {
+    const s = scoreCandidate(q, candidate({ surfaceHabitable: surface }));
+    return { crit: s.criteria.find((c) => c.key === 'surface')!, level: s.level };
+  };
+  expect(statut(102).crit.status).toBe('confirmed'); // 2 % pile
+  expect(statut(102.1).crit).toMatchObject({ status: 'unverified', near: true });
+  expect(statut(108).crit).toMatchObject({ status: 'unverified', near: true }); // 8 % pile
+  expect(statut(108.1).crit.status).toBe('contradicted');
+  expect(statut(92).crit).toMatchObject({ status: 'unverified', near: true }); // sens inverse
+  expect(statut(91.9).crit.status).toBe('contradicted');
+  expect(statut(105).crit.label).toBe('surface proche : 105 m² dans le DPE');
+  // Surface réelle du cas Bien\'ici : 54,98 annoncés, 51,2 dans le DPE (6,9 %).
+  const bien = scoreCandidate({ ...BASE_QUERY, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15 }, candidate({ surfaceHabitable: 51.2 }));
+  expect(bien.criteria.find((c) => c.key === 'surface')!.label).toBe('surface proche : 51,2 m² dans le DPE');
+  // Niveaux : « proche » ne contredit pas (jamais « Peu probable » seul) et ne porte JAMAIS « Très probable » à lui seul.
+  expect(statut(105).level).toBe('possible');
+  expect(statut(102).level).toBe('tres_probable');
+  expect(statut(110).level).toBe('peu_probable');
+  // Avec une date confirmée, « Très probable » vient de la date, pas de la surface proche.
+  const avecDate = scoreCandidate({ ...q, dateDpe: '2026-05-19' }, candidate({ surfaceHabitable: 105, dateVisiteDiagnostiqueur: '2026-05-19' }));
+  expect(avecDate.level).toBe('tres_probable');
+  expect(avecDate.confirmed.map((c) => c.key)).toEqual(['conso', 'ges', 'date']);
+});
+
+test('pré-classement avant le plafond BDNB de 25 clés : le vrai bien (date + surface proche) passe devant 60 lignes à surface exacte sans date', () => {
+  const q: ScoringQuery = { ...BASE_QUERY, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15, dateDpe: '2026-05-19' };
+  // 60 lignes (ordre d'arrivée ADEME : d'abord) : surface à ±2 %, aucune date connue ; le vrai bien arrive EN DERNIER.
+  const lignes = Array.from({ length: 60 }, (_, i) => ({ i, c: candidate({ surfaceHabitable: 54.98 + (i % 5) * 0.1 }) }));
+  lignes.push({ i: 60, c: candidate({ surfaceHabitable: 51.2, dateEtablissementDpe: '2026-05-20', dateVisiteDiagnostiqueur: '2026-05-19' }) });
+  const scored = lignes.map((l) => ({ i: l.i, s: scoreCandidate(q, l.c) }));
+  const nouveau = [...scored].sort((a, b) => comparePreRank(a.s, b.s) || a.i - b.i).map((x) => x.i);
+  expect(nouveau.indexOf(60)).toBe(0); // premier : conservé par le plafond de 25
+  // Ancien tri (compareRelevance : surface la plus proche d'abord) : le vrai bien serait éliminé (rang ≥ 25).
+  const ancien = [...scored].sort((a, b) => compareRelevance(a.s, b.s) || a.i - b.i).map((x) => x.i);
+  expect(ancien.indexOf(60)).toBeGreaterThanOrEqual(25);
+  // Poids : date 3 > surface ±2 % 2 > surface proche 1 ; conso et GES ne comptent pas.
+  expect(evidenceWeight(scored[60].s)).toBe(4);
+  expect(evidenceWeight(scored[0].s)).toBe(2);
+  // Un candidat contredit passe toujours après un candidat non contredit, même mieux noté par ailleurs.
+  const contredit = scoreCandidate(q, candidate({ surfaceHabitable: 54.98, dateEtablissementDpe: '2026-01-01' }));
+  expect(comparePreRank(scored[0].s, contredit)).toBeLessThan(0);
 });

@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
 
-test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics », aucun logement ne correspond', async ({ page }) => {
+test('cas Bien\'ici (parcours réel, BDNB en 504) : 6 cartes, « 2 diagnostics », aucun logement ne correspond', async ({ page }) => {
   const { status, body } = await createQuery(page, {
     consoEp: 148,
     emissionGes: 32,
@@ -61,14 +61,17 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
   // La recherche aboutit malgré BDNB en 504 : pas de 500, échec compté.
   expect(status).toBe(201);
   expect(body.bdnbFailures).toBeGreaterThanOrEqual(1);
-  // 6 lignes ADEME, 2 écartées par la fenêtre de surface (Clemenceau 76,9 m²).
-  expect(body.candidateCount).toBe(4);
+  // 10 lignes ADEME dans la fenêtre de lecture (dont Duclaux et ses voisines du 4e), 2 écartées par la fenêtre de surface
+  // (Clemenceau 76,9 m²) : 7 candidats, 6 adresses (Fissiaux : 2 diagnostics, une seule carte).
+  expect(body.candidateCount).toBe(7);
 
   await page.goto(`/shortlist/${body.queryId}`);
   // Tous « Peu probable » : titre et sous-titre dédiés, plus de « probables » dans le sous-titre.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText("On n'a pas trouvé le bien.");
   const subtitle = page.locator('[data-testid="results-subtitle"]');
-  await expect(subtitle).toHaveText('3 adresses ont le même DPE, mais aucune ne correspond à la surface.');
+  // Surface « proche » (Roux, Duclaux) ou confirmée (voisine à 148,99) : la surface n'écarte pas tout le monde ; l'année
+  // et la date ne sont pas contredites pour toutes : le sous-titre reste général.
+  await expect(subtitle).toHaveText('6 adresses ont le même DPE, mais aucune ne correspond à ton annonce.');
   await expect(subtitle).not.toContainText('probables');
 
   // Pastilles : toutes les valeurs saisies ; « Rez-de-chaussée » pour l'étage 0.
@@ -85,44 +88,52 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
   await expect(page.locator('[data-testid="no-match-notice"]')).toHaveCount(0);
 
   const cards = page.locator('[data-testid="result-card"]');
-  await expect(cards).toHaveCount(3);
-  await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText(['Peu probable', 'Peu probable', 'Peu probable']);
+  await expect(cards).toHaveCount(6);
+  await expect(page.locator('[data-testid="confidence-badge"]')).toHaveCount(6);
+  await expect(page.locator('[data-testid="confidence-badge"]').filter({ hasText: 'Peu probable' })).toHaveCount(6);
 
-  // Tri : moins de critères contredits d'abord. Deiss (surface, date) et Fissiaux
-  // (surface, date) passent avant Roux Prolongé, dont l'année ADEME (1957) contredit
-  // aussi l'année saisie (1950) ; Deiss avant Fissiaux à écart de surface plus faible.
-  await expect(cards.nth(0)).toContainText('14 Rue Edouard Deiss');
+  // Les trois adresses d'origine, retrouvées par leur nom (Duclaux et ses voisines du 4e s'y ajoutent, cf. le test « marge de lecture »).
+  const roux = cards.filter({ hasText: 'Boulevard de Roux Prolonge' });
+  const deiss = cards.filter({ hasText: '14 Rue Edouard Deiss' });
+  const fissiaux = cards.filter({ hasText: 'Impasse Fissiaux' });
+  // Roux Prolongé : l'année ADEME (1957) contredit l'année saisie (1950).
+  await expect(roux).toContainText('ce bâtiment : 1957');
+  // Surface en trois bandes : Roux Prolongé (4,9 %) « proche » — ni confirmée ni contredite, libellé dédié ;
+  // Deiss (10,8 %) et Fissiaux (14,8 %) au-delà de 8 % : contredites.
+  await expect(roux).toContainText('surface proche : 52,3 m² dans le DPE');
+  await expect(deiss).toContainText('ce logement : 60,9 m²');
+  await expect(fissiaux).toContainText('ce logement : 63,1 m²');
+  // Tri : à contredits égaux, plus de critères confirmés puis surface la plus proche : Deiss (10,8 %) avant Fissiaux (14,8 %).
+  const titres = await cards.locator('p.font-extrabold').allInnerTexts();
+  expect(titres.findIndex((t) => t.includes('Deiss'))).toBeLessThan(titres.findIndex((t) => t.includes('Fissiaux')));
   // Titre de carte : ni code postal ni ville (déjà en sous-titre).
-  await expect(cards.nth(0).locator('p').first()).toHaveText('1. 14 Rue Edouard Deiss');
-  await expect(cards.nth(0)).toContainText('13004 Marseille');
+  await expect(deiss.locator('p').first()).toHaveText(/^\d\. 14 Rue Edouard Deiss$/);
+  await expect(deiss).toContainText('13004 Marseille');
   // Bloc bâtiment : uniquement les valeurs présentes (ici la seule période), alignées à gauche.
-  const facts = cards.nth(0).locator('[data-testid="building-facts"]');
+  const facts = deiss.locator('[data-testid="building-facts"]');
   await expect(facts.locator('> div')).toHaveCount(1);
   await expect(facts).toContainText('1948-1974');
   await expect(facts).toHaveClass(/text-left/);
-  await expect(cards.nth(1)).toContainText('Impasse Fissiaux');
-  await expect(cards.nth(2)).toContainText('Boulevard de Roux Prolonge');
-  await expect(cards.nth(2)).toContainText('ce bâtiment : 1957');
 
   // Les deux DPE de l'Impasse Fissiaux : une seule carte « 2 diagnostics ».
-  await expect(cards.nth(1)).toContainText('2 diagnostics');
-  await expect(cards.nth(1)).toContainText('2613E0458551H');
-  await expect(cards.nth(1)).toContainText('2613E0458515X');
-  await expect(cards.nth(1)).toContainText('établi le 17/02/2026');
-  await expect(cards.nth(1)).toContainText('63,1 m²');
-  await expect(cards.nth(0)).not.toContainText('diagnostics');
-  await expect(cards.nth(2)).not.toContainText('diagnostics');
+  await expect(fissiaux).toContainText('2 diagnostics');
+  await expect(fissiaux).toContainText('2613E0458551H');
+  await expect(fissiaux).toContainText('2613E0458515X');
+  await expect(fissiaux).toContainText('établi le 17/02/2026');
+  await expect(fissiaux).toContainText('63,1 m²');
+  await expect(roux).not.toContainText('diagnostics');
+  await expect(deiss).not.toContainText('diagnostics');
 
   // Critères contredits affichés ; étage confirmé ; BDNB indisponible -> non vérifié + message.
-  await expect(cards.nth(1)).toContainText('Contredit');
-  await expect(cards.nth(1)).toContainText('Rez-de-chaussée');
+  await expect(fissiaux).toContainText('Contredit');
+  await expect(fissiaux).toContainText('Rez-de-chaussée');
   await expect(page.locator('[data-testid="bdnb-notice"]')).toContainText('n\'ont pas pu être récupérées');
-  await expect(cards.nth(0)).toContainText('Non vérifié');
+  await expect(deiss).toContainText('Non vérifié');
 
   // La date est corrigeable dans « Affiner les filtres » : quand elle correspond (Impasse Fissiaux), le sous-titre ne la nomme plus.
   await page.locator('summary:has-text("Affiner les filtres")').click();
   await page.locator('input[type="date"]').fill('2026-02-17');
-  await expect(subtitle).toHaveText('3 adresses ont le même DPE, mais aucune ne correspond à la surface.');
+  await expect(subtitle).toHaveText('6 adresses ont le même DPE, mais aucune ne correspond à ton annonce.');
 });
 
 test('cas Boisson (non-régression, données BDNB présentes) : « Très probable », rien de contredit', async ({ page }) => {
@@ -239,10 +250,13 @@ test('« Modifier la recherche » : écran d\'édition complet et prérempli, re
   expect(page.url()).not.toContain(body.queryId); // une nouvelle recherche ; l'ancienne reste dans l'historique
   await expect(page.locator('main span.rounded-full').filter({ hasText: /^63 m²$/ })).toHaveCount(1);
   await expect(page.locator('main span.rounded-full').filter({ hasText: /^55 m²$/ })).toHaveCount(0);
-  // Fenêtre 63 ±15 % : Roux Prolongé (52,3 m²) sort, Impasse Fissiaux (63,1 m²) a maintenant la bonne surface.
+  // Fenêtre 63 ±15 % : Roux Prolongé (52,3 m²) et Duclaux (51,2 m²) sortent, Impasse Fissiaux (63,1 m²) a maintenant la
+  // bonne surface ; Deiss (60,9) et les voisines du 4e (54,9 et 60,1 m²) restent.
   const cards = page.locator('[data-testid="result-card"]');
-  await expect(cards).toHaveCount(2);
-  await expect(page.locator('[data-testid="results-subtitle"]')).toHaveText('2 adresses ont le même DPE, mais aucune ne correspond à la date.');
+  await expect(cards).toHaveCount(4);
+  // La voisine à 60,1 m² (4,6 % : surface « proche ») a la date du 19/05 confirmée : « Très probable » par la date seule.
+  await expect(page.locator('[data-testid="results-subtitle"]')).toHaveText('Marseille 4e · 1 adresse très probable');
+  await expect(cards.filter({ hasText: 'Rue Voisine Basse' }).locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
   await expect(cards.filter({ hasText: 'Impasse Fissiaux' })).toContainText('Surface 63 m² (±2 %)');
 
   // L'ancienne recherche est toujours consultable.
@@ -264,31 +278,32 @@ const SELOGER = {
 test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat que sans étage), indicateur « différent » / « non renseigné »', async ({ page }) => {
   const sans = await createQuery(page, SELOGER);
   expect(sans.status).toBe(201);
-  expect(sans.body.candidateCount).toBe(5); // 3 exacts + 171,6 et 171,5 (arrondis à 172) ; 172,6 exclu
+  expect(sans.body.candidateCount).toBe(6); // 3 exacts + 171,6 et 171,5 (arrondis à 172) + 172,6 (tronqué à 172) ; 173,0 exclu (borne haute exclue)
   await page.goto(`/shortlist/${sans.body.queryId}`);
   const cardsSans = page.locator('[data-testid="result-card"]');
-  await expect(cardsSans).toHaveCount(5);
+  await expect(cardsSans).toHaveCount(6);
   await expect(page.locator('[data-testid="etage-indicator"]')).toHaveCount(0);
   const badgesSans = await page.locator('[data-testid="confidence-badge"]').allInnerTexts();
   const titresSans = await cardsSans.locator('p.font-extrabold').allInnerTexts();
 
   const avec = await createQuery(page, { ...SELOGER, etage: 5 });
   expect(avec.status).toBe(201);
-  expect(avec.body.candidateCount).toBe(5); // l'étage n'élimine personne
+  expect(avec.body.candidateCount).toBe(6); // l'étage n'élimine personne
   await page.goto(`/shortlist/${avec.body.queryId}`);
   await expect(page.getByText('Le bien reste introuvable')).toHaveCount(0);
   const cards = page.locator('[data-testid="result-card"]');
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
 
   // Mêmes niveaux, même classement que sans étage.
   expect(await page.locator('[data-testid="confidence-badge"]').allInnerTexts()).toEqual(badgesSans);
   expect(await cards.locator('p.font-extrabold').allInnerTexts()).toEqual(titresSans);
 
-  // 4 adresses atteignent « Très probable » (surface à ±2 %) : règle d'unicité (> 3), toutes « Possible » + bandeau.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('4 adresses possibles');
+  // 5 adresses atteignent « Très probable » (surface à ±2 %) : règle d'unicité (> 3), toutes « Possible » + bandeau ;
+  // Tyrans (51,9 m², 3,8 % : surface « proche », ni confirmée ni contredite) est « Possible » aussi : 6 au total.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('6 adresses possibles');
   await expect(page.locator('[data-testid="too-many-banner"]')).toHaveText(
     // L'étage est renseigné : il n'est plus cité (seuls les critères manquants le sont).
-    "4 adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE ou l'année pour les départager."
+    "6 adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE ou l'année pour les départager."
   );
   // Chave : étage du DPE (0) différent de 5, sans effet sur le niveau.
   const chave = cards.filter({ hasText: '301 Boulevard Chave' });
@@ -306,7 +321,7 @@ test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat q
   await expect(chaveRdc.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
 });
 
-test('tolérance ±0,5 : un DPE à 171,6 pour 172 saisi apparaît, avec l\'exact ; 172,6 jamais ; valeurs du DPE affichées', async ({ page }) => {
+test('fenêtre de lecture [n − 0,5 ; n + 1[ : 171,6 et 172,6 pour 172 saisi apparaissent avec l\'exact ; 173,0 jamais ; valeurs du DPE affichées', async ({ page }) => {
   const { status, body } = await createQuery(page, SELOGER);
   expect(status).toBe(201);
   await page.goto(`/shortlist/${body.queryId}`);
@@ -317,7 +332,10 @@ test('tolérance ±0,5 : un DPE à 171,6 pour 172 saisi apparaît, avec l\'exact
   const arrondie = cards.filter({ hasText: '12 Rue Arrondie' });
   await expect(arrondie).toHaveCount(1);
   await expect(cards.filter({ hasText: '3 Rue Limite' })).toHaveCount(1);
-  await expect(cards.filter({ hasText: 'Rue Trop Loin' })).toHaveCount(0);
+  const tronquee = cards.filter({ hasText: '5 Rue Tronquee' }); // 172,6 : l'annonce tronque (172)
+  await expect(tronquee).toHaveCount(1);
+  await expect(tronquee.locator('[data-testid="dpe-values"]')).toHaveText(' · 172,6 kWh/m²/an dans le DPE');
+  await expect(cards.filter({ hasText: 'Rue Trop Loin' })).toHaveCount(0); // 173,0 : borne haute exclue
 
   // « Conso 172 confirmée » comme pour l'exact ; valeur réelle du DPE en détail.
   await expect(arrondie).toContainText('Conso 172 kWh/m²/an');
@@ -327,8 +345,8 @@ test('tolérance ±0,5 : un DPE à 171,6 pour 172 saisi apparaît, avec l\'exact
   await expect(cards.filter({ hasText: '3 Rue Limite' }).locator('[data-testid="dpe-values"]')).toHaveText(
     ' · 171,5 kWh/m²/an · 25,5 kg CO₂/m²/an dans le DPE'
   );
-  // Aucun « Conso proche » : l'écart d'arrondi n'est pas un état distinct.
-  await expect(page.getByText('proche')).toHaveCount(0);
+  // Aucun « Conso proche » : l'écart d'arrondi n'est pas un état distinct (seule la surface a une bande « proche »).
+  await expect(page.getByText(/conso proche/i)).toHaveCount(0);
 
   // Sans effet sur le niveau : même niveau que l'exact.
   const niveauArrondie = await arrondie.locator('[data-testid="confidence-badge"]').innerText();
@@ -518,3 +536,89 @@ test('prix retiré : ancienne recherche avec un prix s’affiche sans erreur, le
   const row = await (await page.request.get(`http://127.0.0.1:4010/rest/v1/dpe_search_query?id=eq.${body.queryId}`)).json();
   expect(row.listing_prix ?? null).toBeNull();
 });
+
+// Cas réel Bien'ici (marge de lecture) : annonce 148 / 32, 54,98 m², visite le 19/05/2026, 1950, RDC, Tout Marseille.
+// Le DPE 2613E1359986W (39 rue Émile Duclaux, 13004) est à 148,9 / 32,1 (l'annonce tronque), surface 51,2 m² (6,9 % :
+// « proche »), visite le 19/05, établi le 20/05, année 1920. Hors de l'ancienne fenêtre ±0,5 il n'était jamais remonté.
+const BIENICI_REEL = {
+  consoEp: 148, emissionGes: 32, etage: 0, chercherToutMarseille: true, codesPostaux: [],
+  surfaceApprox: 54.98, surfaceTolerancePct: 15, dateDpe: '2026-05-19', anneeConstruction: 1950,
+};
+
+test('marge de lecture : Duclaux (148,9 / 32,1 pour 148 / 32) apparaît, date confirmée, surface « proche », conso/GES confirmées', async ({ page }) => {
+  const { status, body } = await createQuery(page, BIENICI_REEL);
+  expect(status).toBe(201);
+  // Avant : 4 candidats (Fissiaux ×2, Roux, Deiss). Après : + Duclaux, + voisine à 148,99, + voisine à 147,5 (surface 60,1) ;
+  // la voisine à 149,0 (borne haute exclue) n'est jamais remontée.
+  expect(body.candidateCount).toBe(7);
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(6); // Fissiaux compte pour une seule carte (« 2 diagnostics »)
+  await expect(cards.filter({ hasText: 'Rue voisine exclue' })).toHaveCount(0);
+  await expect(cards.filter({ hasText: 'Rue voisine haute' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'Rue voisine basse' })).toHaveCount(1);
+
+  const duclaux = cards.filter({ hasText: '39 Rue Emile Duclaux' });
+  await expect(duclaux).toHaveCount(1);
+  // Conso / GES confirmés (148,9 est dans [147,5 ; 149[) ; valeurs réelles du DPE en détail.
+  await expect(duclaux).toContainText('Conso 148 kWh/m²/an');
+  await expect(duclaux).toContainText('Émission GES 32 kg CO₂/m²/an');
+  await expect(duclaux.locator('[data-testid="dpe-values"]')).toHaveText(' · 148,9 kWh/m²/an · 32,1 kg CO₂/m²/an dans le DPE');
+  // Date du 19/05 confirmée (date de VISITE) ; surface « proche » (ni confirmée ni contredite) ; rez-de-chaussée confirmé.
+  await expect(duclaux).toContainText('DPE du 19/05/2026');
+  await expect(duclaux).toContainText('surface proche : 51,2 m² dans le DPE');
+  await expect(duclaux).not.toContainText('ce logement : 51,2 m²');
+  await expect(duclaux.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
+  // L'année saisie (1950) contredit l'année du DPE (1920) : c'est ce qui le classe « Peu probable » ici.
+  await expect(duclaux).toContainText('Construit en 1950 (±1 an) — ce bâtiment : 1920');
+  await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Peu probable');
+});
+
+test('marge de lecture : sans l\'année saisie, Duclaux est « Très probable » grâce à la date seule (la surface « proche » n\'y contribue pas)', async ({ page }) => {
+  const { anneeConstruction: _a, ...sansAnnee } = BIENICI_REEL;
+  const { body } = await createQuery(page, sansAnnee);
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards.nth(0)).toContainText('39 Rue Emile Duclaux');
+  await expect(cards.nth(0).locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  // La voisine « Rue voisine exclue » (149,0 pile) reste absente ; celle à 149,0 aurait pourtant la date et la surface exactes.
+  await expect(cards.filter({ hasText: 'Rue voisine exclue' })).toHaveCount(0);
+});
+
+test('surface « proche » : ne rend jamais « Très probable » à elle seule ; « Possible », sans « Contredit »', async ({ page }) => {
+  // Sans date ni année : seule la surface (2 à 8 %) pourrait départager — elle est « proche », donc rien de confirmé de discriminant.
+  const { body } = await createQuery(page, { ...BIENICI_REEL, dateDpe: undefined, anneeConstruction: undefined });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const duclaux = page.locator('[data-testid="result-card"]').filter({ hasText: '39 Rue Emile Duclaux' });
+  await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
+  await expect(duclaux).not.toContainText('Contredit');
+  await expect(duclaux).toContainText('surface proche : 51,2 m² dans le DPE');
+});
+
+// Niveau de Duclaux dans 4 scénarios (année vide / année 1950, 4e seul / Tout Marseille) : mêmes voisines du 4e dans les deux
+// portées, la voisine à 149,0 (borne haute exclue) n'apparaît jamais.
+const { chercherToutMarseille: _tm, ...BIENICI_4E_BASE } = BIENICI_REEL;
+const SCENARIOS_DUCLAUX = [
+  { nom: 'année vide, 4e seul', payload: { ...BIENICI_4E_BASE, codesPostaux: ['13004'], anneeConstruction: undefined }, niveau: 'Très probable' },
+  { nom: 'année 1950, 4e seul', payload: { ...BIENICI_4E_BASE, codesPostaux: ['13004'] }, niveau: 'Peu probable' },
+  { nom: 'année vide, Tout Marseille', payload: { ...BIENICI_REEL, anneeConstruction: undefined }, niveau: 'Très probable' },
+  { nom: 'année 1950, Tout Marseille', payload: BIENICI_REEL, niveau: 'Peu probable' },
+];
+for (const sc of SCENARIOS_DUCLAUX) {
+  test(`marge de lecture, Duclaux « ${sc.nom} » : ${sc.niveau}, voisines du 4e présentes, voisine à 149,0 absente`, async ({ page }) => {
+    const { status, body } = await createQuery(page, sc.payload);
+    expect(status).toBe(201);
+    expect(body.candidateCount).toBe(7);
+    await page.goto(`/shortlist/${body.queryId}`);
+    const cards = page.locator('[data-testid="result-card"]');
+    await expect(cards).toHaveCount(6);
+    const duclaux = cards.filter({ hasText: '39 Rue Emile Duclaux' });
+    await expect(duclaux).toHaveCount(1);
+    await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText(sc.niveau);
+    await expect(duclaux).toContainText('surface proche : 51,2 m² dans le DPE');
+    await expect(duclaux).toContainText('DPE du 19/05/2026');
+    await expect(cards.filter({ hasText: 'Rue Voisine Haute' })).toHaveCount(1);
+    await expect(cards.filter({ hasText: 'Rue Voisine Basse' })).toHaveCount(1);
+    await expect(cards.filter({ hasText: 'Rue Voisine Exclue' })).toHaveCount(0);
+  });
+}
