@@ -6,6 +6,7 @@ import { scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scori
 import { applyUniquenessRule, groupCandidates, groupKey, rankGroups, type CandidateGroup } from '@/lib/group';
 import { FiltresDynamiques, type Filters, type FilterBounds } from './FiltresDynamiques';
 import { CarteCandidats } from './CarteCandidats';
+import { CarteLegende } from './CarteLegende';
 import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
@@ -300,6 +301,7 @@ export function ShortlistView({
 
           <div className={mobileView === 'list' ? 'hidden lg:block' : 'lg:sticky lg:top-6'}>
             <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} />
+            <CarteLegende />
             <button
               type="button"
               onClick={() => setMobileView('list')}

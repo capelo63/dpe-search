@@ -105,6 +105,15 @@ export const COPY = {
   },
 
   results: {
+    // Légende de la carte (components/CarteLegende.tsx) : décrit les styles réels des
+    // marqueurs (components/CarteCandidats.tsx), pas des niveaux de probabilité.
+    mapLegend: {
+      toggle: 'Légende de la carte',
+      rank: 'Le numéro est le rang dans la liste',
+      top: 'Plus gros et en couleur : adresse la mieux classée',
+      exact: 'Trait plein : adresse avec numéro, position précise',
+      approx: 'Pointillés et halo : adresse sans numéro, position approximative (milieu de la rue)',
+    },
     // Un seul titre dans tous les cas (en anglais : lang="en" côté page).
     title: 'Le bien is in the quartier !',
     // Tous les candidats sont « Peu probable » : titre en français, sans « probables ».

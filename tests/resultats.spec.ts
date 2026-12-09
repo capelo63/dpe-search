@@ -443,3 +443,29 @@ test('adresse sans numéro : titre « (numéro non précisé) », aide, marqueur
   await expect(page.locator('.dpe-pin[data-approx="true"]')).toHaveCount(1);
   await expect(page.locator('.dpe-pin')).toHaveCount(2);
 });
+
+test('légende de la carte : décrit les styles réels, ouverte sur grand écran, repliable sur mobile', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55 });
+
+  // Grand écran : ouverte d'office.
+  await page.goto(`/shortlist/${body.queryId}`);
+  const legend = page.locator('[data-testid="map-legend"]');
+  await expect(legend).toBeVisible();
+  await expect(legend).toContainText('Trait plein : adresse avec numéro, position précise');
+  await expect(legend).toContainText('Pointillés et halo : adresse sans numéro, position approximative (milieu de la rue)');
+  // Elle ne parle pas de probabilité : le trait ne code pas un niveau.
+  await expect(legend).not.toContainText(/probable/i);
+
+  // Mobile : repliée ; la carte s'affiche via « Voir la carte », le bouton ouvre/ferme la légende.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.reload();
+  await page.getByRole('button', { name: 'Voir la carte' }).click();
+  const toggle = legend.getByRole('button', { name: 'Légende de la carte' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(legend.getByText('Trait plein')).toBeHidden();
+  const box = await toggle.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(legend.getByText('Trait plein')).toBeVisible();
+});

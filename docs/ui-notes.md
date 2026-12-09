@@ -221,3 +221,9 @@ Une recherche lancée sans session est mise en attente (brouillon `resume` en se
 - **Inchangé** : utilisateur déjà connecté qui lance une recherche (pas de `connecte=1`, donc ni transition ni bandeau).
 - Textes dans `lib/copy.ts` (`COPY.reprise`). Tests : `tests/reprise.spec.ts`. Captures : `docs/img/reprise-avant-*.png` et `docs/img/reprise-apres-*.png`.
 - **Autre navigateur / autre onglet** : le lien de l'e-mail pointe vers `/auth/confirm` (page « Confirme ta connexion », bouton « Me connecter », vérification `verifyOtp({ token_hash, type })` au clic seulement) et marche dans n'importe quel navigateur. Le brouillon (sessionStorage) n'y existe pas ; les critères (liste blanche, bornes, taille limitée — `lib/resume-criteria.ts`) voyagent donc dans `next` : reprise puis bienvenue unique. Lien expiré/déjà utilisé : message + « Recevoir un nouveau lien » (critères conservés). Le code à 6 chiffres sert à l'onglet d'origine. Détails, modèles d'e-mail et ordre de déploiement : `docs/auth-setup.md`.
+
+## Finitions avant ouverture
+
+### Légende de la carte (résultats)
+
+`components/CarteLegende.tsx` (textes : `COPY.results.mapLegend`), sous la carte. Elle décrit les **styles réels** des marqueurs (`createMarkerElement`, `components/CarteCandidats.tsx`) : le trait **ne code pas la probabilité**. Marqueur n°1 : plus gros, en couleur d'accent (meilleur rang) ; bord plein : adresse avec numéro, position précise ; **pointillés + halo** : adresse sans numéro de voie, position approximative (milieu de la rue). Ouverte d'office à partir de 1024 px, repliée sur mobile (bouton 44 px, `aria-expanded`).
