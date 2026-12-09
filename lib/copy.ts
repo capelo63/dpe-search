@@ -182,6 +182,20 @@ export const COPY = {
     resend: 'Recevoir un nouveau lien',
   },
 
+  // Pied de page (components/SiteFooter.tsx) et pages légales provisoires (components/LegalPlaceholder.tsx).
+  footer: {
+    legal: 'Mentions légales',
+    privacy: 'Politique de confidentialité',
+    terms: "Conditions d'utilisation",
+    contact: 'Contact',
+  },
+  legalPlaceholder: {
+    status: 'Page en cours de rédaction.',
+    detail: 'Le texte définitif sera publié ici prochainement.',
+    contactIntro: 'Pour nous écrire :',
+    back: "← Retour à l'accueil",
+  },
+
   // Titres (gabarit « %s — Where is le bien ? », app/layout.tsx) et descriptions par page. Jamais de donnée
   // personnelle (ni critères de recherche, ni e-mail) : ces textes sont publics.
   meta: {

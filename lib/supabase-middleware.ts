@@ -9,7 +9,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 // `/` (landing publique) + pages légales/info : un visiteur déconnecté doit
 // pouvoir les consulter sans être redirigé vers /login (seul l'envoi de la
 // recherche, géré côté client par HomeHero, exige une session).
-const PUBLIC_PATHS = ['/', '/login', '/auth/callback', '/auth/confirm', '/logout', '/mentions-legales', '/confidentialite', '/contact', '/comment-ca-marche', '/robots.txt', '/sitemap.xml', '/manifest.webmanifest'];
+const PUBLIC_PATHS = ['/', '/login', '/auth/callback', '/auth/confirm', '/logout', '/mentions-legales', '/confidentialite', '/conditions-utilisation', '/contact', '/comment-ca-marche', '/robots.txt', '/sitemap.xml', '/manifest.webmanifest'];
 
 function isPublicPath(pathname: string, search = ''): boolean {
   // Le parcours /recherche (récap, questions, détails) est public : on peut y arriver depuis une

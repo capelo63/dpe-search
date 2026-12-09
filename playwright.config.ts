@@ -49,6 +49,7 @@ export default defineConfig({
         NEXT_PUBLIC_AUTH_CODE_ENABLED: 'true',
         // Indexation OUVERTE sur ce serveur (tests/indexation-ouverte.spec.ts) ; fermée partout ailleurs.
         NEXT_PUBLIC_INDEXING_ENABLED: 'true',
+        NEXT_PUBLIC_CONTACT_EMAIL: 'contact@example.test',
         NODE_OPTIONS: '--require ./tests/fixtures/redirect-external-fetch.cjs',
         NEXT_DIST_DIR: '.next-authcode',
       },
@@ -97,12 +98,12 @@ export default defineConfig({
     },
     {
       name: 'auth-code-on',
-      testMatch: ['login-code.spec.ts', 'lien-confirm.spec.ts', 'indexation-ouverte.spec.ts'],
+      testMatch: ['login-code.spec.ts', 'lien-confirm.spec.ts', 'indexation-ouverte.spec.ts', 'pied-de-page-mailto.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3922' },
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'pied-de-page.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

@@ -236,3 +236,7 @@ Une recherche lancée sans session est mise en attente (brouillon `resume` en se
   - `false` : `noindex, nofollow` sur toutes les pages, `robots.txt` = `Disallow: /`, `sitemap.xml` vide.
   - `true` : pages publiques indexables, `robots.txt` autorise `/` et interdit `/recherche /shortlist /historique /login /auth /logout /api`, `sitemap.xml` = accueil, comment ça marche, pages légales.
   - `/recherche`, `/shortlist/*`, `/historique`, `/login`, `/auth/*` portent **toujours** `noindex` (balise propre à la page), quelle que soit la variable.
+
+### Pied de page et pages légales
+
+`components/SiteFooter.tsx` (dans `app/(app)/layout.tsx` : accueil, connexion, comment ça marche, légales, résultats, historique ; pas sur `/recherche`, parcours immersif) : Mentions légales, Politique de confidentialité, Conditions d'utilisation (`/conditions-utilisation`, nouvelle), Contact. Cibles tactiles ≥ 44 px. **Contact** : `mailto:` si `NEXT_PUBLIC_CONTACT_EMAIL` est défini (variable Vercel, lue à la compilation, format validé dans `lib/site-config.ts`), sinon lien vers `/contact`. Les quatre pages (`LegalPlaceholder`) affichent « Page en cours de rédaction. » en attendant les textes ; elles suivent l'interrupteur d'indexation (noindex par défaut) ; les trois pages légales sont dans le sitemap quand l'indexation est ouverte.

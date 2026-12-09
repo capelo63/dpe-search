@@ -1,0 +1,28 @@
+import Link from 'next/link';
+import { BRAND_NAME, BRAND_SUBTITLE } from '@/lib/brand';
+import { COPY } from '@/lib/copy';
+import { CONTACT_HREF } from '@/lib/site-config';
+
+const LINK = 'inline-flex min-h-[44px] items-center hover:text-foreground hover:underline';
+
+/** Pied de page commun (groupe (app)) : pages légales + contact (mailto si NEXT_PUBLIC_CONTACT_EMAIL est défini). */
+export function SiteFooter() {
+  const F = COPY.footer;
+  return (
+    <footer className="mx-auto mt-16 max-w-6xl border-t border-border px-6 pb-10 pt-8 sm:mt-20">
+      <p className="text-center text-sm font-bold text-ink">
+        {BRAND_NAME} <span className="font-normal text-muted-foreground">— {BRAND_SUBTITLE}</span>
+      </p>
+      <nav aria-label="Informations légales" className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
+        <Link href="/mentions-legales" className={LINK}>{F.legal}</Link>
+        <Link href="/confidentialite" className={LINK}>{F.privacy}</Link>
+        <Link href="/conditions-utilisation" className={LINK}>{F.terms}</Link>
+        {CONTACT_HREF.startsWith('mailto:') ? (
+          <a href={CONTACT_HREF} className={LINK}>{F.contact}</a>
+        ) : (
+          <Link href={CONTACT_HREF} className={LINK}>{F.contact}</Link>
+        )}
+      </nav>
+    </footer>
+  );
+}
