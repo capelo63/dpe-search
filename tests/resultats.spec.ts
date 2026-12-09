@@ -95,7 +95,7 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 6 cartes, « 2 diagnostics �
   const deiss = cards.filter({ hasText: '14 Rue Edouard Deiss' });
   const fissiaux = cards.filter({ hasText: 'Impasse Fissiaux' });
   // Roux Prolongé : l'année ADEME (1957, 7 ans d'écart) contredit l'année saisie (1950) ; avec la date, 2 contradictions : « Peu probable ».
-  await expect(roux).toContainText('année différente : 1957 dans le DPE');
+  await expect(roux).toContainText('année différente : 1957 (DPE)');
   // Surface en trois bandes : Roux Prolongé (4,9 %) « proche » — ni confirmée ni contredite, libellé dédié ;
   // Deiss (10,8 %) et Fissiaux (14,8 %) au-delà de 8 % : contredites.
   await expect(roux).toContainText('surface proche : 52,3 m² dans le DPE');
@@ -568,7 +568,7 @@ test('marge de lecture : Duclaux (148,9 / 32,1 pour 148 / 32) apparaît, date co
   await expect(duclaux).not.toContainText('ce logement : 51,2 m²');
   await expect(duclaux.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
   // L'année saisie (1950) contredit l'année du DPE (1920) : seule contradiction, donc plafond « Possible » (et non « Très probable »).
-  await expect(duclaux).toContainText('année différente : 1920 dans le DPE');
+  await expect(duclaux).toContainText('année différente : 1920 (DPE)');
   await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Possible'); // année contredite seule : plafond « Possible »
 });
 
@@ -631,7 +631,7 @@ test('année contredite SEULE : « Possible » (jamais « Peu probable »), libe
   await expect(badges).toHaveCount(5);
   await expect(badges.filter({ hasText: /^Possible$/ })).toHaveCount(5);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('5 adresses possibles');
-  await expect(page.locator('[data-testid="result-card"]').first()).toContainText('année différente : 1920 dans le DPE');
+  await expect(page.locator('[data-testid="result-card"]').first()).toContainText('année différente : 1920 (DPE)');
   await expect(page.locator('[data-testid="result-card"]').first()).toContainText('Contredit');
 });
 
@@ -675,7 +675,7 @@ test('année « proche » (précise 1953, ou période « avant 1948 ») : « Pos
   const cards = page.locator('[data-testid="result-card"]');
   await expect(cards).toHaveCount(2);
   await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText(['Possible', 'Possible']);
-  await expect(cards.filter({ hasText: 'année proche : 1953 dans le DPE' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'année proche : 1953 (DPE)' })).toHaveCount(1);
   await expect(cards.filter({ hasText: 'année proche : période du DPE avant 1948' })).toHaveCount(1);
   await expect(cards.first()).not.toContainText('Contredit');
 });

@@ -171,13 +171,13 @@ test('année précise : ≤ 1 an confirmée, 2 à 5 ans « proche », > 5 ans co
     expect(annee(y).crit, String(y)).toMatchObject({ status: 'unverified', near: true });
     expect(annee(y).level, String(y)).toBe('possible');
   }
-  expect(annee(1953).crit.label).toBe('année proche : 1953 dans le DPE');
+  expect(annee(1953).crit.label).toBe('année proche : 1953 (BDNB)');
   // > 5 ans : contredite, mais SEULE elle plafonne à « Possible » (jamais « Peu probable »).
   for (const y of [1956, 1944, 1900, 1920]) {
     expect(annee(y).crit, String(y)).toMatchObject({ status: 'contradicted' });
     expect(annee(y).level, String(y)).toBe('possible');
   }
-  expect(annee(1920).crit.label).toBe('année différente : 1920 dans le DPE');
+  expect(annee(1920).crit.label).toBe('année différente : 1920 (BDNB)');
 });
 
 test('année : secours sur l’année puis la période ADEME quand BDNB n’a rien', () => {
@@ -503,4 +503,38 @@ test('pré-classement avant le plafond BDNB de 25 clés : le vrai bien (date + s
   // Un candidat contredit passe toujours après un candidat non contredit, même mieux noté par ailleurs.
   const contredit = scoreCandidate(q, candidate({ surfaceHabitable: 54.98, dateEtablissementDpe: '2026-01-01' }));
   expect(comparePreRank(scored[0].s, contredit)).toBeLessThan(0);
+});
+
+// --- Année à deux sources (BDNB + DPE) : contredite seulement si TOUTES les sources disponibles la contredisent ---
+test('année, deux sources : une seule source ; d\'accord ; en désaccord dont une proche ou confirmée ; période seule', () => {
+  const q: ScoringQuery = { ...BASE_QUERY, anneeConstruction: 1950 };
+  const a = (o: Partial<ScorableCandidate>) => {
+    const s = scoreCandidate(q, candidate(o));
+    return { crit: s.criteria.find((c) => c.key === 'annee')!, level: s.level };
+  };
+  // Une seule source : elle est nommée.
+  expect(a({ bdnbAnneeConstruction: 1904 }).crit).toMatchObject({ status: 'contradicted', label: 'année différente : 1904 (BDNB)' });
+  expect(a({ anneeConstructionAdeme: 1920 }).crit).toMatchObject({ status: 'contradicted', label: 'année différente : 1920 (DPE)' });
+  // Deux sources d'accord (toutes deux contredisent) : les deux sont nommées ; « Possible » (année seule), jamais « Peu probable ».
+  const deux = a({ bdnbAnneeConstruction: 1904, anneeConstructionAdeme: 1920 });
+  expect(deux.crit).toMatchObject({ status: 'contradicted', label: 'année différente : 1904 (BDNB) et 1920 (DPE)' });
+  expect(deux.level).toBe('possible');
+  // Deux sources d'accord qui confirment.
+  expect(a({ bdnbAnneeConstruction: 1950, anneeConstructionAdeme: 1951 }).crit).toMatchObject({ status: 'confirmed' });
+  // Désaccord : l'une confirme (DPE 1950), l'autre contredit (BDNB 1904) → confirmée, pas contredite (« Très probable »).
+  const conf = a({ bdnbAnneeConstruction: 1904, anneeConstructionAdeme: 1950 });
+  expect(conf.crit.status).toBe('confirmed');
+  expect(conf.level).toBe('tres_probable');
+  // Désaccord dont une proche : non contredite, « proche », jamais « Très probable » à elle seule.
+  const proche = a({ bdnbAnneeConstruction: 1904, anneeConstructionAdeme: 1953 });
+  expect(proche.crit).toMatchObject({ status: 'unverified', near: true, label: 'année proche : 1953 (DPE)' });
+  expect(proche.level).toBe('possible');
+  expect(a({ bdnbAnneeConstruction: 1948, anneeConstructionAdeme: 1904 }).crit).toMatchObject({ status: 'unverified', near: true, label: 'année proche : 1948 (BDNB)' });
+  // Période seule (inchangée) ; période DPE dans la bande + BDNB contredite : non contredite.
+  expect(a({ periodeConstruction: 'avant 1948' }).crit).toMatchObject({ status: 'unverified', near: true, label: 'année proche : période du DPE avant 1948' });
+  expect(a({ periodeConstruction: '1948-1974' }).crit).toMatchObject({ status: 'unverified' });
+  expect(a({ periodeConstruction: '1948-1974', bdnbAnneeConstruction: 1904 }).crit.status).toBe('unverified');
+  // Période contredite + BDNB contredite : les deux sont nommées.
+  expect(a({ periodeConstruction: 'avant 1948', bdnbAnneeConstruction: 1900, anneeConstructionAdeme: null, }).crit.status).toBe('unverified'); // avant 1948 = 3 ans : « proche »
+  expect(a({ periodeConstruction: '1975-1980', bdnbAnneeConstruction: 1904 }).crit).toMatchObject({ status: 'contradicted', label: 'année différente : 1904 (BDNB) et période du DPE 1975-1980' });
 });

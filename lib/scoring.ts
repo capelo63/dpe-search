@@ -322,38 +322,50 @@ function dateCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | n
 }
 
 /**
- * Année saisie = année du bâtiment. Source : BDNB, sinon l'année déclarée dans le DPE ADEME, sinon seulement
- * la période ADEME. Trois bandes (comme la surface) :
+ * Année saisie = année du bâtiment. Sources : BDNB (bâtiment) et DPE ADEME (son année déclarée, sinon seulement sa
+ * période). Trois bandes par source (comme la surface) :
  *  - année précise : écart ≤ 1 an « confirmé » ; 2 à 5 ans « proche » (non vérifié, `near`) ; > 5 ans « contredit »
- *    (« année différente : 1920 dans le DPE ») ;
+ *    (« année différente : 1920 (DPE) ») ;
  *  - période seule : année dans la période, à 1 an près, « non vérifié » (trop large pour confirmer) ; hors période
  *    de 2 à 3 ans « proche » ; au-delà de 3 ans « contredit » (« année différente : période du DPE avant 1948 »).
+ * Deux sources (BDNB et DPE) : confirmée / « proche » si UNE source l'est ; contredite seulement si TOUTES les sources
+ * disponibles la contredisent (libellé « année différente : 1904 (BDNB) et 1920 (DPE) », source nommée si une seule).
  * Une année « proche » ne confirme ni ne contredit : elle ne peut jamais rendre « Très probable » à elle seule.
  */
 function anneeCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
   if (query.anneeConstruction == null) return null;
   const target = query.anneeConstruction;
   const label = `Construit en ${target} (±${ANNEE_TOLERANCE} an)`;
-  const year = c.bdnbAnneeConstruction ?? c.anneeConstructionAdeme;
-  if (year != null) {
+  // Deux sources indépendantes : la BDNB (année « Construit en » du BÂTIMENT) et le DPE lui-même (son année précise,
+  // sinon sa PÉRIODE). L'année n'est « contredite » que si TOUTES les sources disponibles la contredisent : une seule
+  // source confirmée ou « proche » suffit à ne pas la contredire (BDNB 1904 et DPE 1950 pour 1950 : confirmée).
+  type Part = { text: string; verdict: 'confirmed' | 'inside' | 'near' | 'contradicted' };
+  const parts: Part[] = [];
+  const precise = (year: number, src: string): Part => {
     const gap = Math.abs(year - target);
-    if (gap <= ANNEE_TOLERANCE) return { key: 'annee', label, status: 'confirmed', discriminating: true };
-    if (gap <= ANNEE_NEAR_YEARS) {
-      return { key: 'annee', label: `année proche : ${year} dans le DPE`, status: 'unverified', discriminating: true, near: true };
+    const verdict = gap <= ANNEE_TOLERANCE ? 'confirmed' : gap <= ANNEE_NEAR_YEARS ? 'near' : 'contradicted';
+    return { text: `${year} (${src})`, verdict };
+  };
+  if (c.bdnbAnneeConstruction != null) parts.push(precise(c.bdnbAnneeConstruction, 'BDNB'));
+  if (c.anneeConstructionAdeme != null) parts.push(precise(c.anneeConstructionAdeme, 'DPE'));
+  else {
+    const periode = parsePeriode(c.periodeConstruction);
+    if (periode) {
+      // Distance à la période : 0 dans la période, sinon nombre d'années jusqu'à la borne la plus proche.
+      const gap = target < periode[0] ? periode[0] - target : target > periode[1] ? target - periode[1] : 0;
+      // Une période est trop large pour CONFIRMER : dans la période (à 1 an près) elle reste « non vérifiée ».
+      const verdict = gap <= ANNEE_TOLERANCE ? 'inside' : gap <= ANNEE_PERIODE_NEAR_YEARS ? 'near' : 'contradicted';
+      parts.push({ text: `période du DPE ${c.periodeConstruction}`, verdict });
     }
-    return { key: 'annee', label: `année différente : ${year} dans le DPE`, status: 'contradicted', discriminating: true };
   }
-  const periode = parsePeriode(c.periodeConstruction);
-  if (periode) {
-    // Distance à la période : 0 dans la période, sinon nombre d'années jusqu'à la borne la plus proche.
-    const gap = target < periode[0] ? periode[0] - target : target > periode[1] ? target - periode[1] : 0;
-    if (gap <= ANNEE_TOLERANCE) return { key: 'annee', label, status: 'unverified', discriminating: true };
-    if (gap <= ANNEE_PERIODE_NEAR_YEARS) {
-      return { key: 'annee', label: `année proche : période du DPE ${c.periodeConstruction}`, status: 'unverified', discriminating: true, near: true };
-    }
-    return { key: 'annee', label: `année différente : période du DPE ${c.periodeConstruction}`, status: 'contradicted', discriminating: true };
+  if (parts.length === 0) return { key: 'annee', label, status: 'unverified', discriminating: true };
+  if (parts.some((p) => p.verdict === 'confirmed')) return { key: 'annee', label, status: 'confirmed', discriminating: true };
+  if (parts.some((p) => p.verdict === 'inside')) return { key: 'annee', label, status: 'unverified', discriminating: true };
+  const near = parts.filter((p) => p.verdict === 'near');
+  if (near.length > 0) {
+    return { key: 'annee', label: `année proche : ${near.map((p) => p.text).join(' et ')}`, status: 'unverified', discriminating: true, near: true };
   }
-  return { key: 'annee', label, status: 'unverified', discriminating: true };
+  return { key: 'annee', label: `année différente : ${parts.map((p) => p.text).join(' et ')}`, status: 'contradicted', discriminating: true };
 }
 
 function niveauxCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
