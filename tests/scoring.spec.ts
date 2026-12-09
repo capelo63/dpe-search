@@ -564,3 +564,15 @@ test('énergie finale : jamais au-dessus d\'une surface contredite (pénalité d
     evidenceWeight(scoreCandidate(q, candidate({ surfaceHabitable: 55, consoEfAdeme: null }))),
   );
 });
+
+// API /api/queries : l'énergie finale (kWh/an) est un entier entre 200 et 100 000 (aucune contrainte SQL derrière).
+test('schéma API : énergie finale entière 200–100 000, sinon refusée', () => {
+  const base = { consoEp: 148, emissionGes: 32, codesPostaux: ['13004'] };
+  const ef = (v: unknown) => newSearchQuerySchema.safeParse({ ...base, energieFinaleKwh: v });
+  expect(ef(7415).success).toBe(true);
+  expect(ef('7415').success).toBe(true);
+  expect(ef(200).success).toBe(true);
+  expect(ef(100000).success).toBe(true);
+  for (const bad of [199, 100001, 7415.4, 0, -300]) expect(ef(bad).success, String(bad)).toBe(false);
+  expect(newSearchQuerySchema.safeParse(base).success).toBe(true); // facultative
+});

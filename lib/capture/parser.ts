@@ -7,6 +7,7 @@
 // doute on ne devine rien (null) : la valeur sera signalée sur le récap.
 import type { CaptureField, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadingCandidate, Reliability } from './types';
 import { ExtractedDpeSchema, FIELDS } from './types';
+import { isEnergieFinaleValide } from '@/lib/energie-finale';
 
 // ---------- Plages de plausibilité (hors plage → null, sans erreur) ----------
 export function plausible(field: CaptureField, v: number, today = new Date()): boolean {
@@ -24,7 +25,7 @@ export function plausible(field: CaptureField, v: number, today = new Date()): b
     case 'arrondissement':
       return Number.isInteger(v) && v >= 1 && v <= 16;
     case 'energieFinaleKwh':
-      return v >= 200 && v <= 100000;
+      return isEnergieFinaleValide(v);
     default:
       return false;
   }

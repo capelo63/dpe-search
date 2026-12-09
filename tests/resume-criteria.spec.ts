@@ -73,3 +73,57 @@ test('sanitizeNextPath : adresse externe refusée, critères nettoyés, retour d
   expect(sanitizeNextPath('/recherche?rc=177&rg=29&x=<b>')).toBe('/recherche?rc=177&rg=29');
   expect(withConnected(sanitizeNextPath('/recherche?rc=177&rg=29'))).toBe('/recherche?rc=177&rg=29&connecte=1');
 });
+
+// --- Énergie finale (rf) : entier 200–100 000, mêmes bornes partout (lien de reprise, brouillon, API, OCR) ---
+import { readAndClearRechercheDraft } from '../lib/recherche-draft';
+import { isEnergieFinaleValide } from '../lib/energie-finale';
+
+test('rf : aller-retour d\'un entier valide, clé ajoutée à la liste blanche', () => {
+  const q = criteriaQuery({ ...A, energieFinaleKwh: '7415' }, TODAY);
+  expect(P(q).get('rf')).toBe('7415');
+  expect(parseCriteria(P(q), TODAY)?.energieFinale).toBe(7415);
+  expect(criteriaToAnswers(parseCriteria(P(q), TODAY)!).energieFinaleKwh).toBe('7415');
+  expect(criteriaQuery({ ...A, energieFinaleKwh: '7 415' }, TODAY)).toContain('rf=7415'); // espaces tolérés
+  expect(P(criteriaQuery(A, TODAY)).has('rf')).toBe(false); // absent : pas de clé
+});
+
+test('rf : hors bornes, non entier ou non numérique → omis à l\'encodage', () => {
+  for (const v of ['199', '100001', '7415.4', '7415,4', 'abc', '7e3', '-300', '0', '']) {
+    expect(P(criteriaQuery({ ...A, energieFinaleKwh: v }, TODAY)).has('rf'), v).toBe(false);
+  }
+  for (const v of ['200', '100000']) expect(P(criteriaQuery({ ...A, energieFinaleKwh: v }, TODAY)).get('rf'), v).toBe(v);
+});
+
+test('rf falsifié dans l\'URL : rejet de l\'ensemble (null)', () => {
+  for (const v of ['199', '100001', '7415.4', 'abc', '7e3', '-300', '0', '', '07415x', '1000000']) {
+    expect(parseCriteria(P(`rc=177&rg=29&rf=${v}`), TODAY), v).toBeNull();
+  }
+  expect(parseCriteria(P('rc=177&rg=29&rf=200'), TODAY)?.energieFinale).toBe(200);
+  expect(parseCriteria(P('rc=177&rg=29&rf=7415&rf=7416'), TODAY)).toBeNull(); // doublon
+});
+
+test('même définition partout : isEnergieFinaleValide', () => {
+  expect([199, 200, 7415, 100000, 100001, 7415.4, NaN, '7415', null].map(isEnergieFinaleValide)).toEqual([false, true, true, true, false, false, false, false, false]);
+});
+
+test('brouillon sessionStorage : énergie finale hors bornes écartée à la lecture (JSON non contrôlé)', () => {
+  const store = new Map<string, string>();
+  (globalThis as { window?: unknown }).window = { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } };
+  const put = (parsed: Record<string, unknown>, answers?: Record<string, unknown>) =>
+    store.set('ouestcebien:recherche-draft', JSON.stringify({ raw: '', parsed, ...(answers ? { resume: { answers } } : {}) }));
+  try {
+    for (const bad of [199, 100001, 7415.4, '7415', -5]) {
+      put({ conso: 148, energieFinaleKwh: bad }, { energieFinaleKwh: String(bad) });
+      const d = readAndClearRechercheDraft()!;
+      expect(d.parsed.energieFinaleKwh, String(bad)).toBeUndefined();
+      expect(d.parsed.conso).toBe(148);
+      expect(d.resume!.answers.energieFinaleKwh, String(bad)).toBe(bad === '7415' ? '7415' : '');
+    }
+    put({ conso: 148, energieFinaleKwh: 7415 }, { energieFinaleKwh: '7415' });
+    const ok = readAndClearRechercheDraft()!;
+    expect(ok.parsed.energieFinaleKwh).toBe(7415);
+    expect(ok.resume!.answers.energieFinaleKwh).toBe('7415');
+  } finally {
+    delete (globalThis as { window?: unknown }).window;
+  }
+});

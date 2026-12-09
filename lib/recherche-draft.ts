@@ -1,5 +1,6 @@
 import type { ParsedAnnonce } from '@/lib/parse-annonce';
 import type { CaptureField, Reliability } from '@/lib/capture/types';
+import { isEnergieFinaleValide, parseEnergieFinaleSaisie } from '@/lib/energie-finale';
 
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
 
@@ -38,7 +39,12 @@ export function readAndClearRechercheDraft(): RechercheDraft | null {
     const raw = window.sessionStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
     window.sessionStorage.removeItem(DRAFT_KEY);
-    return JSON.parse(raw) as RechercheDraft;
+    const draft = JSON.parse(raw) as RechercheDraft;
+    // Le brouillon est du JSON non contrôlé : l'énergie finale hors bornes / non entière est écartée (même règle que partout).
+    if (draft.parsed && !isEnergieFinaleValide(draft.parsed.energieFinaleKwh)) delete draft.parsed.energieFinaleKwh;
+    const a = draft.resume?.answers;
+    if (a && 'energieFinaleKwh' in a) a.energieFinaleKwh = parseEnergieFinaleSaisie(a.energieFinaleKwh)?.toString() ?? '';
+    return draft;
   } catch {
     return null;
   }

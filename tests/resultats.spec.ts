@@ -628,6 +628,7 @@ test('bandeau surface : « Aucun logement ne correspond exactement… Le plus pr
   await expect(page.locator('[data-testid="no-match-notice"]')).toContainText(
     'Aucun logement ne correspond exactement à cette surface (±2 %). Le plus proche : 51,2 m² dans le DPE.'
   );
+});
 
 // --- Énergie finale (kWh/an) : critère « confirmé » facultatif, jamais « contredit » ---
 // Duclaux : EF ADEME 7415,4 contre 7415 saisi (annonce tronquée), date confirmée, conso/GES confirmées, année 1920 contre 1950

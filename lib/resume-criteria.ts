@@ -6,6 +6,7 @@
 // inconnu est ignoré, et un champ présent mais invalide (ou en double) invalide l'ensemble — on retombe
 // alors sur le comportement sans critères (accueil).
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { parseEnergieFinaleSaisie } from '@/lib/energie-finale';
 
 /** Taille maximale de la chaîne de critères (octets) : bien en deçà des limites d'URL. */
 export const MAX_CRITERIA_LENGTH = 240;
@@ -39,7 +40,6 @@ type AnswersLike = {
 };
 
 const DEC = /^\d{1,4}(\.\d{1,2})?$/;
-const EF = /^\d{3,6}(\.\d{1,2})?$/;
 const num = (s: string) => Number(s.replace(',', '.'));
 const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
 
@@ -67,8 +67,8 @@ export function criteriaQuery(a: AnswersLike, today = new Date()): string {
   const an = a.anneeConstruction.trim();
   if (/^\d{4}$/.test(an) && inRange(Number(an), 1500, today.getFullYear())) p.set('ra', an);
   if (a.dateDpe && validIsoDate(a.dateDpe, today)) p.set('rd', a.dateDpe);
-  const ef = (a.energieFinaleKwh ?? '').trim().replace(',', '.');
-  if (EF.test(ef) && inRange(Number(ef), 200, 100000)) p.set('rf', ef);
+  const ef = parseEnergieFinaleSaisie(a.energieFinaleKwh);
+  if (ef !== undefined) p.set('rf', String(ef));
   if (a.chercherToutMarseille) p.set('rt', '1');
   else {
     const cps = [...new Set(a.codesPostaux)].filter((cp) => (MARSEILLE_CODES_POSTAUX as readonly string[]).includes(cp));
@@ -122,8 +122,9 @@ export function parseCriteria(params: URLSearchParams, today = new Date()): Resu
   }
   const rf = params.get('rf');
   if (rf != null) {
-    if (!EF.test(rf) || !inRange(Number(rf), 200, 100000)) return null;
-    out.energieFinale = Number(rf);
+    const ef = parseEnergieFinaleSaisie(rf);
+    if (ef === undefined) return null;
+    out.energieFinale = ef;
   }
   const rt = params.get('rt');
   if (rt != null) {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { ENERGIE_FINALE_MAX, ENERGIE_FINALE_MIN } from '@/lib/energie-finale';
 
 export const etiquetteSchema = z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
 export type Etiquette = z.infer<typeof etiquetteSchema>;
@@ -172,7 +173,7 @@ export const newSearchQuerySchema = z
       .optional()
       .transform((v) => (v ? v : undefined)),
     // Énergie finale annuelle en kWh/an (facultative) : total, pas par m² (plausible : 200 à 100 000).
-    energieFinaleKwh: noisy(z.number().min(200).max(100000).optional()),
+    energieFinaleKwh: noisy(z.number().int('Un nombre entier de kWh/an, sans décimale').min(ENERGIE_FINALE_MIN).max(ENERGIE_FINALE_MAX).optional()),
 
     // (d) Référence annonce — optionnelle
     listingUrl: z
