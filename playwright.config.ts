@@ -43,9 +43,11 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
       env: {
-        NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1/not-a-real-supabase-project',
+        // Faux backend (cf. mock-backend.cjs) : connexion par code, recherche et résultats de bout en bout.
+        NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:4010',
         NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
         NEXT_PUBLIC_AUTH_CODE_ENABLED: 'true',
+        NODE_OPTIONS: '--require ./tests/fixtures/redirect-external-fetch.cjs',
         NEXT_DIST_DIR: '.next-authcode',
       },
     },
@@ -93,12 +95,12 @@ export default defineConfig({
     },
     {
       name: 'auth-code-on',
-      testMatch: 'login-code.spec.ts',
+      testMatch: ['login-code.spec.ts', 'reprise-inter-navigateurs.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3922' },
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

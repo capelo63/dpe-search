@@ -26,5 +26,6 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.redirect(`${origin}/login?error=callback`);
+  // `next` (critères de la recherche en attente compris) est conservé pour la saisie du code.
+  return NextResponse.redirect(`${origin}/login?error=callback&next=${encodeURIComponent(safeNext)}`);
 }

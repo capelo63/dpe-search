@@ -1,3 +1,5 @@
+import { cleanRechercheNext } from '@/lib/resume-criteria';
+
 // Cible par défaut quand `next` est absent ou invalide : /recherche a du
 // sens dans tous les cas d'usage actuels de ce paramètre (middleware
 // redirigeant vers /login, ou HomeHero avant de lancer une recherche).
@@ -20,7 +22,8 @@ export function sanitizeNextPath(next: string | null | undefined): string {
   if (!next) return SAFE_NEXT_FALLBACK;
   if (next.includes('\\')) return SAFE_NEXT_FALLBACK;
   if (!next.startsWith('/') || next.startsWith('//')) return SAFE_NEXT_FALLBACK;
-  return next;
+  // /recherche porte les critères d'une recherche en attente : liste blanche + valeurs validées.
+  return cleanRechercheNext(next);
 }
 
 /**

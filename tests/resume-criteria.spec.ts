@@ -1,0 +1,75 @@
+import { test, expect } from '@playwright/test';
+import { cleanRechercheNext, criteriaQuery, criteriaToAnswers, MAX_CRITERIA_LENGTH, parseCriteria } from '../lib/resume-criteria';
+import { sanitizeNextPath, withConnected } from '../lib/safe-redirect';
+
+const TODAY = new Date('2026-12-09');
+const A = { conso: '177', ges: '29', etage: '5', codesPostaux: ['13004'], chercherToutMarseille: false, surfaceApprox: '50,1', anneeConstruction: '1950', dateDpe: '2024-11-03' };
+const P = (q: string) => new URLSearchParams(q);
+
+test('aller-retour : les critères valides survivent à l’encodage', () => {
+  const q = criteriaQuery(A, TODAY);
+  expect(q).toBe('rc=177&rg=29&rs=50.1&re=5&ra=1950&rd=2024-11-03&rz=13004');
+  const c = parseCriteria(P(q), TODAY)!;
+  expect(c).toEqual({ conso: 177, ges: 29, surface: 50.1, etage: 5, annee: 1950, dateDpe: '2024-11-03', codesPostaux: ['13004'] });
+  expect(criteriaToAnswers(c)).toMatchObject({ conso: '177', ges: '29', surfaceApprox: '50.1', etage: '5', codesPostaux: ['13004'] });
+});
+
+test('aucune donnée personnelle : seules les clés de la liste blanche sortent', () => {
+  const q = criteriaQuery({ ...A, email: 'a@b.fr', notes: 'secret' } as never, TODAY);
+  expect([...P(q).keys()].sort()).toEqual(['ra', 'rc', 'rd', 're', 'rg', 'rs', 'rz']);
+  expect(q).not.toMatch(/@|secret/);
+});
+
+test('valeurs hors bornes ou mal formées : critère omis à l’encodage', () => {
+  const q = criteriaQuery({ ...A, conso: '5000', surfaceApprox: '2', anneeConstruction: '3000', dateDpe: '2031-01-01', codesPostaux: ['75001'] }, TODAY);
+  expect(q).toBe('rg=29&re=5');
+});
+
+test('Tout Marseille : rt=1, pas de codes postaux', () => {
+  const q = criteriaQuery({ ...A, chercherToutMarseille: true }, TODAY);
+  expect(P(q).get('rt')).toBe('1');
+  expect(P(q).has('rz')).toBe(false);
+  expect(parseCriteria(P(q), TODAY)?.toutMarseille).toBe(true);
+});
+
+test('paramètres falsifiés : rejet de l’ensemble (null)', () => {
+  const bad = [
+    'rc=9999&rg=29', // hors bornes
+    'rc=-5&rg=29',
+    'rc=abc&rg=29',
+    'rc=177&rg=29&rz=13099', // code postal inconnu
+    'rc=177&rg=29&rz=13004,13004', // doublon
+    'rc=177&rg=29&rz=' + Array.from({ length: 20 }, () => '13004').join(','),
+    'rc=177&rc=178&rg=29', // paramètre en double
+    'rc=177&rg=29&rd=2031-01-01',
+    'rc=177&rg=29&rd=2024-13-40',
+    'rc=177&rg=29&re=99',
+    'rc=177&rg=29&ra=1200',
+    'rc=177&rg=29&rt=oui',
+    'rc=177&rg=29&rs=' + '9'.repeat(300), // taille excessive
+    'rs=50&re=2', // aucune valeur de diagnostic
+    'rc=177<script>',
+  ];
+  for (const q of bad) expect(parseCriteria(P(q), TODAY), q).toBeNull();
+  expect(MAX_CRITERIA_LENGTH).toBeLessThan(300);
+});
+
+test('champs inconnus : ignorés (valides) puis supprimés du next nettoyé', () => {
+  expect(parseCriteria(P('rc=177&rg=29&evil=1'), TODAY)).toMatchObject({ conso: 177, ges: 29 });
+  expect(cleanRechercheNext('/recherche?rc=177&rg=29&evil=1&email=a@b.fr&connecte=1')).toBe('/recherche?rc=177&rg=29');
+});
+
+test('next nettoyé : critères invalides supprimés, queryId et step conservés', () => {
+  expect(cleanRechercheNext('/recherche?rc=9999&rg=29&rz=13004')).toBe('/recherche');
+  expect(cleanRechercheNext('/recherche?queryId=abc')).toBe('/recherche?queryId=abc');
+  expect(cleanRechercheNext('/recherche?queryId=../../x&step=details')).toBe('/recherche?step=details');
+  expect(cleanRechercheNext('/historique?x=1')).toBe('/historique?x=1');
+});
+
+test('sanitizeNextPath : adresse externe refusée, critères nettoyés, retour de connexion ajouté après', () => {
+  expect(sanitizeNextPath('//evil.com/recherche?rc=177')).toBe('/recherche');
+  expect(sanitizeNextPath('https://evil.com')).toBe('/recherche');
+  expect(sanitizeNextPath('/\\evil.com')).toBe('/recherche');
+  expect(sanitizeNextPath('/recherche?rc=177&rg=29&x=<b>')).toBe('/recherche?rc=177&rg=29');
+  expect(withConnected(sanitizeNextPath('/recherche?rc=177&rg=29'))).toBe('/recherche?rc=177&rg=29&connecte=1');
+});
