@@ -51,23 +51,31 @@ test('code invalide ou expiré : message clair, pas le texte technique', async (
   expect(new URL(page.url()).pathname).toBe('/login');
 });
 
-test('/login?error=callback : message lisible et champ de code visible (lien ouvert dans un autre navigateur)', async ({ page }) => {
+const LINK_FAILED = 'Ce lien n’a pas pu être utilisé (déjà ouvert ou expiré). Redemande un lien : il fonctionne dans n’importe quel navigateur.';
+
+test('/login?error=callback (ancien lien en échec) : message clair, pas de champ de code, nouvelle demande possible', async ({ page }) => {
   await page.goto('/login?error=callback');
-  await expect(page.getByTestId('login-callback-error')).toHaveText(
-    "Retourne dans l'onglet où tu as lancé ta recherche, ou saisis le code ici pour la retrouver."
-  );
-  await expect(page.locator('#code')).toBeVisible();
-  await expect(page.locator('#code-email')).toBeVisible();
-  // Redemander un lien reste possible.
-  await page.getByRole('button', { name: 'Recevoir un nouveau lien' }).click();
+  await expect(page.getByTestId('login-callback-error')).toHaveText(LINK_FAILED);
+  // Le code ne se saisit que dans l'onglet de la demande, après l'envoi.
+  await expect(page.locator('#code')).toHaveCount(0);
   await expect(page.locator('#email')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recevoir mon lien' })).toBeVisible();
 });
 
-test('/auth/callback sans cookie PKCE (autre navigateur) : renvoie vers /login avec le message et le champ de code', async ({ page }) => {
-  await page.goto('/auth/callback?code=un-code-pkce&next=%2Frecherche');
+test('/auth/callback sans cookie PKCE (ancien lien) : renvoie vers /login avec le message, next conservé', async ({ page }) => {
+  await page.goto('/auth/callback?code=un-code-pkce&next=%2Frecherche%3Frc%3D177%26rg%3D29');
   await page.waitForURL(/\/login\?error=callback/);
-  await expect(page.getByTestId('login-callback-error')).toBeVisible();
-  await expect(page.locator('#code')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/recherche?rc=177&rg=29');
+  await expect(page.getByTestId('login-callback-error')).toHaveText(LINK_FAILED);
+});
+
+test('après l’envoi : bouton OU code, une fois l’un utilisé l’autre ne marche plus', async ({ page }) => {
+  await page.route('**/auth/v1/otp**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.goto('/login');
+  await page.locator('#email').fill('visiteur@example.com');
+  await page.getByRole('button', { name: 'Recevoir mon lien' }).click();
+  await expect(page.getByTestId('login-sent')).toContainText('dans n’importe quel navigateur');
+  await expect(page.getByTestId('login-sent')).toContainText('Utilise le bouton OU le code : une fois l’un utilisé, l’autre ne marche plus.');
 });
 
 test('/login?error=autre : aucun message affiché (seule la clé « callback » est reconnue)', async ({ page }) => {

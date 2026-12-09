@@ -95,7 +95,7 @@ export default defineConfig({
     },
     {
       name: 'auth-code-on',
-      testMatch: ['login-code.spec.ts', 'reprise-inter-navigateurs.spec.ts'],
+      testMatch: ['login-code.spec.ts', 'lien-confirm.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3922' },
     },
     {

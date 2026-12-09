@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 test('désactivé : /login?error=callback dit de redemander un lien, sans champ de code', async ({ page }) => {
   await page.goto('/login?error=callback');
   await expect(page.getByTestId('login-callback-error')).toHaveText(
-    'Ce lien doit être ouvert dans le même navigateur que ta demande. Redemande un lien depuis ce navigateur.'
+    'Ce lien n’a pas pu être utilisé (déjà ouvert ou expiré). Redemande un lien : il fonctionne dans n’importe quel navigateur.'
   );
   await expect(page.locator('body')).not.toContainText('code');
   await expect(page.locator('#code')).toHaveCount(0);
@@ -21,7 +21,7 @@ test('désactivé : après « Recevoir mon lien », message sans code et aucun c
   await page.goto('/login');
   await page.locator('#email').fill('visiteur@example.com');
   await page.getByRole('button', { name: 'Recevoir mon lien' }).click();
-  await expect(page.getByTestId('login-sent')).toContainText('même navigateur que ta demande');
+  await expect(page.getByTestId('login-sent')).toContainText('dans n’importe quel navigateur');
   await expect(page.getByTestId('login-sent')).not.toContainText('code');
   await expect(page.locator('#code')).toHaveCount(0);
 });
@@ -29,6 +29,6 @@ test('désactivé : après « Recevoir mon lien », message sans code et aucun c
 test('/auth/callback sans cookie PKCE (désactivé) : message « redemande un lien », pas de champ de code', async ({ page }) => {
   await page.goto('/auth/callback?code=un-code-pkce&next=%2Frecherche');
   await page.waitForURL(/\/login\?error=callback/);
-  await expect(page.getByTestId('login-callback-error')).toContainText('Redemande un lien depuis ce navigateur.');
+  await expect(page.getByTestId('login-callback-error')).toContainText('Redemande un lien');
   await expect(page.locator('#code')).toHaveCount(0);
 });

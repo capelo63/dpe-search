@@ -75,6 +75,17 @@ export const COPY = {
     previewAlt: 'Aperçu local de ta capture (reste sur cet appareil)',
   },
 
+  // Page de confirmation du lien de connexion (/auth/confirm) : rien n'est validé avant le clic.
+  confirm: {
+    title: 'Confirme ta connexion',
+    intro: 'Un clic suffit pour te connecter. Ce lien fonctionne dans n’importe quel navigateur.',
+    button: 'Me connecter',
+    expiredTitle: 'Ce lien ne fonctionne plus',
+    expired: 'Il a expiré ou a déjà été utilisé. Tes critères de recherche sont conservés : redemande un lien.',
+    invalid: 'Ce lien n’est pas valide. Redemande un lien.',
+    retry: 'Recevoir un nouveau lien',
+  },
+
   // Reprise après connexion (cf. docs/ui-notes.md).
   reprise: {
     titleBefore: 'Te voilà ',
@@ -146,14 +157,16 @@ export const COPY = {
     rateLimited: 'Patiente une minute avant de redemander un lien.',
     sendFailed: 'Impossible d’envoyer le lien pour le moment. Réessaie dans un instant.',
     // Lien ouvert dans un autre navigateur que celui de la demande (cookie PKCE absent).
-    otherBrowser: "Retourne dans l'onglet où tu as lancé ta recherche, ou saisis le code ici pour la retrouver.",
+    otherBrowser: 'Ce lien n’a pas pu être utilisé (déjà ouvert ou expiré). Redemande un lien : il fonctionne dans n’importe quel navigateur.',
     // Texte à placer dans le modèle d'e-mail Supabase, à côté du code (cf. docs/auth-setup.md).
     emailCodeHint: "Saisis-le dans l'onglet où tu as lancé ta recherche.",
+    // Phrase à placer dans le modèle d'e-mail, à côté du bouton et du code.
+    emailChoiceHint: 'Utilise le bouton OU le code : une fois l’un utilisé, l’autre ne marche plus.',
     // Interrupteur désactivé : pas de code, on renvoie vers une nouvelle demande dans ce navigateur.
-    otherBrowserNoCode: 'Ce lien doit être ouvert dans le même navigateur que ta demande. Redemande un lien depuis ce navigateur.',
-    sentNoCode: 'On t’a envoyé un e-mail. Clique sur le lien qu’il contient, dans le même navigateur que ta demande. Pense aux spams.',
+    otherBrowserNoCode: 'Ce lien n’a pas pu être utilisé (déjà ouvert ou expiré). Redemande un lien : il fonctionne dans n’importe quel navigateur.',
+    sentNoCode: 'On t’a envoyé un e-mail. Clique sur le bouton qu’il contient (dans n’importe quel navigateur). Pense aux spams.',
     codeInvalid: 'Ce code n’est pas valide ou a expiré. Redemande un lien.',
-    sent: 'On t’a envoyé un e-mail. Clique sur le lien (dans le même navigateur que ta demande) ou saisis ci-dessous le code à 6 chiffres qu’il contient. Pense aux spams.',
+    sent: 'On t’a envoyé un e-mail. Clique sur le bouton qu’il contient (dans n’importe quel navigateur) ou saisis ci-dessous, dans cet onglet, le code à 6 chiffres. Utilise le bouton OU le code : une fois l’un utilisé, l’autre ne marche plus. Pense aux spams.',
     codeLabel: 'Code reçu par e-mail',
     codeButton: 'Me connecter avec le code',
     codeVerifying: 'Vérification…',

@@ -37,7 +37,9 @@ function LoginForm() {
   const [verifying, setVerifying] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
-  const showCode = AUTH_CODE_ENABLED && (status === 'sent' || callbackError != null);
+  // Le code se saisit dans l'onglet de la demande, après l'envoi (jamais après un lien en échec : le lien
+  // fonctionne désormais dans tout navigateur, cf. /auth/confirm).
+  const showCode = AUTH_CODE_ENABLED && status === 'sent';
 
   async function handleVerify(e: FormEvent) {
     e.preventDefault();
@@ -67,7 +69,9 @@ function LoginForm() {
       const { error } = await supabase.auth.signInWithOtp({
         email,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+          // Le lien de l'e-mail pointe vers /auth/confirm (modèle Supabase : token_hash, cf. docs/auth-setup.md) :
+          // il marche dans n'importe quel navigateur ; `next` porte les critères de la recherche en attente.
+          emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
         },
       });
       if (error) throw error;
