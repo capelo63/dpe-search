@@ -1,3 +1,7 @@
+import type { Metadata } from 'next';
+import { COPY } from '@/lib/copy';
+import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
+
 // Rendu dynamique forcé (sinon prerendu statiquement au build, puisque
 // app/recherche/page.tsx est un Client Component sans dépendance serveur) :
 // la CSP par nonce (lib/supabase-middleware.ts) a besoin d'un rendu par
@@ -10,6 +14,13 @@
 // Repéré en testant la CSP sur chaque route (seule page d'UI, hors API,
 // statiquement prerendue).
 export const dynamic = 'force-dynamic';
+
+// Parcours de saisie : jamais indexé (lib/seo.ts), titre et description sans donnée personnelle.
+export const metadata: Metadata = {
+  title: COPY.meta.recherche.title,
+  description: COPY.meta.recherche.description,
+  robots: PRIVATE_PAGE_ROBOTS,
+};
 
 export default function RechercheLayout({ children }: { children: React.ReactNode }) {
   return children;

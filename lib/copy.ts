@@ -182,10 +182,49 @@ export const COPY = {
     resend: 'Recevoir un nouveau lien',
   },
 
+  // Titres (gabarit « %s — Where is le bien ? », app/layout.tsx) et descriptions par page. Jamais de donnée
+  // personnelle (ni critères de recherche, ni e-mail) : ces textes sont publics.
   meta: {
     title: 'Where is le bien ? — retrouve les adresses probables d’une annonce',
     description:
       "Retrouve les adresses probables d'une annonce immobilière à partir de son diagnostic énergétique.",
+    howItWorks: {
+      title: 'Comment ça marche',
+      description:
+        "En 3 étapes : dépose la capture du diagnostic énergétique d'une annonce, vérifie les valeurs lues, découvre les adresses probables sur une carte.",
+    },
+    recherche: {
+      title: 'Ta recherche',
+      description: 'Vérifie les valeurs lues sur le diagnostic énergétique et complète les critères de ta recherche.',
+    },
+    results: {
+      title: 'Résultats',
+      description: 'Les adresses probables, classées par fiabilité, avec leur position sur la carte.',
+    },
+    login: {
+      title: 'Connexion',
+      description: 'Connecte-toi avec ton adresse e-mail : un lien (ou un code) te sera envoyé, sans mot de passe.',
+    },
+    history: {
+      title: 'Mes recherches',
+      description: 'Retrouve tes recherches précédentes.',
+    },
+    legal: {
+      title: 'Mentions légales',
+      description: 'Mentions légales du site Where is le bien ?',
+    },
+    privacy: {
+      title: 'Politique de confidentialité',
+      description: 'Politique de confidentialité du site Where is le bien ?',
+    },
+    terms: {
+      title: "Conditions d'utilisation",
+      description: "Conditions d'utilisation du site Where is le bien ?",
+    },
+    contact: {
+      title: 'Contact',
+      description: 'Contacter l’équipe de Where is le bien ?',
+    },
   },
 };
 

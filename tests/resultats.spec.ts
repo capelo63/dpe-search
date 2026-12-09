@@ -469,3 +469,12 @@ test('légende de la carte : décrit les styles réels, ouverte sur grand écran
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(legend.getByText('Trait plein')).toBeVisible();
 });
+
+test('page résultats : titre générique sans donnée de la recherche, noindex', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page).toHaveTitle('Résultats — Where is le bien ?');
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  const description = (await page.locator('meta[name="description"]').getAttribute('content')) ?? '';
+  expect(description).not.toMatch(/170|24|Rampal|13\d{3}/);
+});

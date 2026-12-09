@@ -1,9 +1,13 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { COPY } from '@/lib/copy';
 import { sanitizeNextPath } from '@/lib/safe-redirect';
 import { parseConfirmParams } from '@/lib/auth-confirm';
+import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
 import { confirmLogin } from './actions';
+
+export const metadata: Metadata = { title: COPY.meta.login.title, robots: PRIVATE_PAGE_ROBOTS };
 
 // Page de confirmation : le simple chargement ne valide RIEN (le jeton est à usage unique et les
 // messageries préchargent les liens). La validation n'a lieu qu'au clic (Server Action confirmLogin).

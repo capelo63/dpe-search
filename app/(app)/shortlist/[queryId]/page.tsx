@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
@@ -5,9 +6,17 @@ import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type Candida
 import { ShortlistView } from '@/components/ShortlistView';
 import { WelcomeBanner } from '@/components/WelcomeBanner';
 import { Chip } from '@/components/ui/Chip';
-import { etageLabel, resultsDistrict, resultsSubtitle } from '@/lib/copy';
+import { COPY, etageLabel, resultsDistrict, resultsSubtitle } from '@/lib/copy';
 import { formatDate, surfaceTarget } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
+import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
+
+// Titre générique, volontairement sans critère ni adresse : jamais indexé.
+export const metadata: Metadata = {
+  title: COPY.meta.results.title,
+  description: COPY.meta.results.description,
+  robots: PRIVATE_PAGE_ROBOTS,
+};
 
 // SSR : fetch direct Supabase (pas de polling/SSE, cf. POST /api/queries qui
 // a déjà tout persisté avant de renvoyer queryId). Le rendu interactif

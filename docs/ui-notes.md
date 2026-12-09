@@ -227,3 +227,12 @@ Une recherche lancée sans session est mise en attente (brouillon `resume` en se
 ### Légende de la carte (résultats)
 
 `components/CarteLegende.tsx` (textes : `COPY.results.mapLegend`), sous la carte. Elle décrit les **styles réels** des marqueurs (`createMarkerElement`, `components/CarteCandidats.tsx`) : le trait **ne code pas la probabilité**. Marqueur n°1 : plus gros, en couleur d'accent (meilleur rang) ; bord plein : adresse avec numéro, position précise ; **pointillés + halo** : adresse sans numéro de voie, position approximative (milieu de la rue). Ouverte d'office à partir de 1024 px, repliée sur mobile (bouton 44 px, `aria-expanded`).
+
+### Métadonnées, partage et indexation
+
+- Titres : gabarit `<page> — Where is le bien ?` (`app/layout.tsx`), l'accueil garde le titre complet. Titres et descriptions par page dans `COPY.meta` (`lib/copy.ts`) : accueil, `/comment-ca-marche` (nouvelle page, mêmes 3 étapes que la section de l'accueil), parcours `/recherche` (« Ta recherche »), résultats (« Résultats »), connexion, historique. **Jamais de donnée personnelle** (ni critères, ni adresse, ni e-mail) dans ces textes.
+- Icônes : `app/icon.svg`, `public/icons/icon-32.png`, `apple-touch-icon.png` (180), `icon-512.png`, manifeste minimal (`app/manifest.ts`). Image de partage `public/og-image.png` (1200×630 : nom en deux couleurs, surlignage jaune, slogan). Tous générés par `node scripts/generate-brand-assets.mjs` (Playwright + police du site) : relancer le script après un changement d'identité.
+- **Indexation** : variable `NEXT_PUBLIC_INDEXING_ENABLED` (défaut `false`, lue à la compilation : redéployer après changement ; `lib/seo.ts`).
+  - `false` : `noindex, nofollow` sur toutes les pages, `robots.txt` = `Disallow: /`, `sitemap.xml` vide.
+  - `true` : pages publiques indexables, `robots.txt` autorise `/` et interdit `/recherche /shortlist /historique /login /auth /logout /api`, `sitemap.xml` = accueil, comment ça marche, pages légales.
+  - `/recherche`, `/shortlist/*`, `/historique`, `/login`, `/auth/*` portent **toujours** `noindex` (balise propre à la page), quelle que soit la variable.
