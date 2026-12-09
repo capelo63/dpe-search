@@ -172,7 +172,7 @@ public non technique.
 
 ## Finitions de l'écran de résultats
 
-- Aucun candidat « Très probable » ni « Possible » (tous « Peu probable ») : titre « On n'a pas trouvé le bien. » et sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … » (critères contredits pour chaque adresse : `noMatchSubtitle`, `lib/copy.ts`). Sinon titre et sous-titre habituels. Le titre est calculé dans `ShortlistView` (la date reste corrigeable en direct).
+- Aucun candidat « Très probable » ni « Possible » (tous « Peu probable ») : titre « On n'a pas trouvé le bien. » et sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … » (critères contredits pour chaque adresse : `noMatchSubtitle`, `lib/copy.ts` ; quand la surface écarte les adresses — aucune ne la confirme, au moins une la contredit — seule la surface est nommée, jamais la date : une date comparée à des logements déjà écartés par leur surface ne dit rien). Sinon titre et sous-titre habituels. Le titre est calculé dans `ShortlistView` (la date reste corrigeable en direct).
 - Pastilles du haut : conso, GES, étage (« Rez-de-chaussée » pour 0), surface, année, date du DPE, code postal.
 - Bloc bâtiment : seules les valeurs présentes, alignées à gauche. Titre de carte : rue seule (`streetOnly`).
 - Année de construction : nouvelle colonne `dpe_search_query.annee_construction` (migration `20261207_dpe_annee_construction.sql`, à jouer avant le déploiement). L'ancienne `annee_construction_max` (« construit avant X ») n'est plus lue ni écrite : les anciennes recherches s'affichent sans année, sans effet sur le scoring ni sur « Modifier la recherche ».

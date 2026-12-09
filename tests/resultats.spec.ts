@@ -68,7 +68,7 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
   // Tous « Peu probable » : titre et sous-titre dédiés, plus de « probables » dans le sous-titre.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText("On n'a pas trouvé le bien.");
   const subtitle = page.locator('[data-testid="results-subtitle"]');
-  await expect(subtitle).toHaveText('3 adresses ont le même DPE, mais aucune ne correspond à la surface ni à la date.');
+  await expect(subtitle).toHaveText('3 adresses ont le même DPE, mais aucune ne correspond à la surface.');
   await expect(subtitle).not.toContainText('probables');
 
   // Pastilles : toutes les valeurs saisies ; « Rez-de-chaussée » pour l'étage 0.

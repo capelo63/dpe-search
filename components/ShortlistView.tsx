@@ -113,9 +113,16 @@ export function ShortlistView({
   // Aucune adresse « Très probable » ni « Possible » : le titre dit qu'on n'a pas trouvé le bien, et le
   // sous-titre nomme les critères qu'aucune adresse affichée ne satisfait (contredits pour chacune).
   const noneFound = ranked.length > 0 && ranked.every((g) => g.primary.level === 'peu_probable');
-  const unmatchedKeys = ['surface', 'date', 'annee', 'niveaux', 'lots'].filter((key) =>
-    ranked.every((g) => g.primary.contradicted.some((c) => c.key === key))
-  );
+  // La surface passe en premier : si elle écarte les adresses (aucune ne la confirme et au moins une la
+  // contredit), on ne parle pas de la date — comparer une date à des logements déjà écartés par leur surface
+  // n'a pas de sens, et le sous-titre accuserait la mauvaise cause.
+  const surfaceExcludes =
+    ranked.some((g) => g.primary.contradicted.some((c) => c.key === 'surface')) && !hasConfirmed('surface');
+  const unmatchedKeys = ['surface', 'date', 'annee', 'niveaux', 'lots'].filter((key) => {
+    if (key === 'surface') return surfaceExcludes;
+    if (key === 'date' && surfaceExcludes) return false;
+    return ranked.every((g) => g.primary.contradicted.some((c) => c.key === key));
+  });
   // Règle d'unicité : plus de 3 adresses au meilleur niveau « Possible » -> titre neutre + bandeau.
   const bestLevel = ranked.some((g) => g.primary.level === 'tres_probable')
     ? 'tres_probable'
