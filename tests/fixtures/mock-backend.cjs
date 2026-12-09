@@ -152,6 +152,9 @@ function readBody(req) {
   });
 }
 
+const stats = { tokenHashVerifications: 0, byHash: {} };
+const usedHashes = new Set();
+
 http
   .createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -165,11 +168,22 @@ http
       return res.end();
     }
     if (p === '/health') return send(res, 200, { ok: true });
+    // Nombre de validations d'un jeton donné (?hash=) : indépendant des tests qui tournent en parallèle.
+    if (p === '/__stats') return send(res, 200, { count: stats.byHash[u.searchParams.get('hash') || ''] || 0 });
     // Connexion par code : envoi du lien/code (sans effet) et vérification du code (n'importe quel code à 6 chiffres
     // valide, sauf 000000). Le jeton renvoyé n'est pas signé : /auth/v1/user ne le contrôle pas.
     if (p === '/auth/v1/otp') return send(res, 200, {});
     if (p === '/auth/v1/verify') {
       const body = (await readBody(req)) || {};
+      // Lien de connexion (token_hash) : « valide-… » à usage unique ; tout autre jeton, ou un jeton déjà utilisé, est refusé.
+      if (body.token_hash !== undefined) {
+        stats.tokenHashVerifications++;
+        stats.byHash[body.token_hash] = (stats.byHash[body.token_hash] || 0) + 1;
+        if (!/^valide-[a-z0-9]{16,}$/.test(String(body.token_hash)) || usedHashes.has(body.token_hash)) return send(res, 403, { code: 403, error_code: 'otp_expired', msg: 'Email link is invalid or has expired' });
+        usedHashes.add(body.token_hash);
+        body.token = '123456';
+        body.email = body.email || 'lien@example.com';
+      }
       if (!/^\d{6}$/.test(String(body.token || '')) || body.token === '000000') return send(res, 403, { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' });
       const exp = Math.floor(Date.now() / 1000) + 86400;
       const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');

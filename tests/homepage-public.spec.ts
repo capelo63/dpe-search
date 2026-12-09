@@ -67,7 +67,7 @@ for (const maliciousNext of ['//evil.com', 'https://evil.com']) {
 
     expect(capturedRedirectTo).not.toBeNull();
     const redirectUrl = new URL(capturedRedirectTo!);
-    expect(redirectUrl.pathname).toBe('/auth/callback');
+    expect(redirectUrl.pathname).toBe('/auth/confirm');
     expect(redirectUrl.searchParams.get('next')).toBe('/recherche');
   });
 }
