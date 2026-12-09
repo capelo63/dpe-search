@@ -105,6 +105,15 @@ export const COPY = {
   },
 
   results: {
+    // Légende de la carte (components/CarteLegende.tsx) : décrit les styles réels des
+    // marqueurs (components/CarteCandidats.tsx), pas des niveaux de probabilité.
+    mapLegend: {
+      toggle: 'Légende de la carte',
+      rank: 'Le numéro est le rang dans la liste',
+      top: 'Plus gros et en couleur : adresse la mieux classée',
+      exact: 'Trait plein : adresse avec numéro, position précise',
+      approx: 'Pointillés et halo : adresse sans numéro, position approximative (milieu de la rue)',
+    },
     // Un seul titre dans tous les cas (en anglais : lang="en" côté page).
     title: 'Le bien is in the quartier !',
     // Tous les candidats sont « Peu probable » : titre en français, sans « probables ».
@@ -142,9 +151,13 @@ export const COPY = {
     unverified: 'Non vérifié',
   },
 
-  // Décompte affiché sous le titre des résultats : « probables », jamais
-  // « exactes » (le produit propose des adresses probables).
-  resultsCount: (n: number) => `${n} adresse${n !== 1 ? 's' : ''} probable${n !== 1 ? 's' : ''}`,
+  // Décompte affiché sous le titre des résultats : l'adjectif suit le NIVEAU des adresses comptées
+  // (jamais « probables » pour des adresses d'un autre niveau). Accord singulier / pluriel.
+  levelAdjective: {
+    tres_probable: { one: 'très probable', many: 'très probables' },
+    possible: { one: 'possible', many: 'possibles' },
+    peu_probable: { one: 'peu probable', many: 'peu probables' },
+  },
 
   empty: {
     title: 'Le bien reste introuvable.',
@@ -173,10 +186,75 @@ export const COPY = {
     resend: 'Recevoir un nouveau lien',
   },
 
+  // Pages d'erreur (app/not-found.tsx, app/error.tsx, app/global-error.tsx). Jamais le détail technique de l'erreur.
+  errors: {
+    notFoundCode: '404',
+    notFoundTitle: 'Cette page est introuvable',
+    notFoundText: "Le lien est peut-être incorrect, ou la page n'existe plus.",
+    serverCode: 'Oups',
+    serverTitle: 'Un souci de notre côté',
+    serverText: "Quelque chose s'est mal passé. Réessaie dans un instant ; si ça continue, reviens un peu plus tard.",
+    retry: 'Réessayer',
+    home: "Retour à l'accueil",
+  },
+
+  // Pied de page (components/SiteFooter.tsx) et pages légales provisoires (components/LegalPlaceholder.tsx).
+  footer: {
+    legal: 'Mentions légales',
+    privacy: 'Politique de confidentialité',
+    terms: "Conditions d'utilisation",
+    contact: 'Contact',
+  },
+  legalPlaceholder: {
+    status: 'Page en cours de rédaction.',
+    detail: 'Le texte définitif sera publié ici prochainement.',
+    contactIntro: 'Pour nous écrire :',
+    back: "← Retour à l'accueil",
+  },
+
+  // Titres (gabarit « %s — Where is le bien ? », app/layout.tsx) et descriptions par page. Jamais de donnée
+  // personnelle (ni critères de recherche, ni e-mail) : ces textes sont publics.
   meta: {
     title: 'Where is le bien ? — retrouve les adresses probables d’une annonce',
     description:
       "Retrouve les adresses probables d'une annonce immobilière à partir de son diagnostic énergétique.",
+    howItWorks: {
+      title: 'Comment ça marche',
+      description:
+        "En 3 étapes : dépose la capture du diagnostic énergétique d'une annonce, vérifie les valeurs lues, découvre les adresses probables sur une carte.",
+    },
+    recherche: {
+      title: 'Ta recherche',
+      description: 'Vérifie les valeurs lues sur le diagnostic énergétique et complète les critères de ta recherche.',
+    },
+    results: {
+      title: 'Résultats',
+      description: 'Les adresses probables, classées par fiabilité, avec leur position sur la carte.',
+    },
+    login: {
+      title: 'Connexion',
+      description: 'Connecte-toi avec ton adresse e-mail : un lien (ou un code) te sera envoyé, sans mot de passe.',
+    },
+    history: {
+      title: 'Mes recherches',
+      description: 'Retrouve tes recherches précédentes.',
+    },
+    legal: {
+      title: 'Mentions légales',
+      description: 'Mentions légales du site Where is le bien ?',
+    },
+    privacy: {
+      title: 'Politique de confidentialité',
+      description: 'Politique de confidentialité du site Where is le bien ?',
+    },
+    terms: {
+      title: "Conditions d'utilisation",
+      description: "Conditions d'utilisation du site Where is le bien ?",
+    },
+    contact: {
+      title: 'Contact',
+      description: 'Contacter l’équipe de Where is le bien ?',
+    },
   },
 };
 
@@ -194,24 +272,35 @@ export function districtLabel(codePostal: string): string | null {
   return `Marseille ${n}${n === 1 ? 'er' : 'e'}`;
 }
 
-/**
- * Sous-titre de l'écran résultats : « Marseille 4e · N adresses probables »
- * si tous les candidats sont dans le même arrondissement et que la
- * recherche n'est pas « Tout Marseille » ; sinon « N adresses probables ».
- */
-export function resultsSubtitle(
-  candidatePostalCodes: string[],
-  chercherToutMarseille: boolean
-): string {
-  const count = COPY.resultsCount(candidatePostalCodes.length);
-  const label = resultsDistrict(candidatePostalCodes, chercherToutMarseille);
-  return label ? `${label} · ${count}` : count;
+/** Part minimale d'adresses dans un même arrondissement pour l'afficher dans le sous-titre. */
+export const DISTRICT_SHARE_MIN = 0.9;
+
+/** « 1 adresse très probable », « 3 adresses possibles » : décompte accordé selon le niveau. */
+export function levelCount(level: keyof typeof COPY.levelAdjective, n: number): string {
+  const adj = COPY.levelAdjective[level];
+  return `${n} adresse${n > 1 ? 's' : ''} ${n > 1 ? adj.many : adj.one}`;
 }
 
-/** « Marseille 4e » si tous les candidats sont dans le même arrondissement (hors « Tout Marseille »), sinon null. */
-export function resultsDistrict(candidatePostalCodes: string[], chercherToutMarseille: boolean): string | null {
-  const distinct = Array.from(new Set(candidatePostalCodes));
-  return !chercherToutMarseille && distinct.length === 1 ? districtLabel(distinct[0]) : null;
+/**
+ * « Marseille 4e » si au moins 90 % des adresses données (celles du meilleur niveau AFFICHÉES) sont dans
+ * le même arrondissement, sinon null. Valable aussi en mode « Tout Marseille ». Jamais dans le titre.
+ */
+export function dominantDistrict(postalCodes: string[]): string | null {
+  if (postalCodes.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const cp of postalCodes) counts.set(cp, (counts.get(cp) ?? 0) + 1);
+  const [code, n] = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0];
+  return n / postalCodes.length >= DISTRICT_SHARE_MIN ? districtLabel(code) : null;
+}
+
+/**
+ * Sous-titre par défaut : « Marseille 4e · 3 adresses très probables » (arrondissement seulement s'il
+ * est dominant, cf. dominantDistrict) ; `postalCodes` = adresses du meilleur niveau affichées.
+ */
+export function resultsSubtitle(level: keyof typeof COPY.levelAdjective, postalCodes: string[]): string {
+  const count = levelCount(level, postalCodes.length);
+  const label = dominantDistrict(postalCodes);
+  return label ? `${label} · ${count}` : count;
 }
 
 /** Les DPE actuels datent de juillet 2021 ou après (réforme du DPE). */

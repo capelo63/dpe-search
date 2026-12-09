@@ -29,7 +29,8 @@ export type SearchQueryRow = {
   chercher_tout_marseille: boolean;
   listing_url: string | null;
   listing_agence: string | null;
-  listing_prix: number | null;
+  // Ancienne colonne « prix affiché » : conservée en base (nullable), plus remplie ni lue par l'application.
+  listing_prix?: number | null;
   notes: string | null;
 };
 
@@ -58,7 +59,6 @@ export function searchQueryFromRow(row: SearchQueryRow): SearchQuery {
     chercherToutMarseille: row.chercher_tout_marseille,
     listingUrl: row.listing_url,
     listingAgence: row.listing_agence,
-    listingPrix: row.listing_prix,
     notes: row.notes,
   };
 }
@@ -86,7 +86,6 @@ export function searchQueryToInsertRow(q: NewSearchQuery): Omit<SearchQueryRow, 
     chercher_tout_marseille: q.chercherToutMarseille,
     listing_url: q.listingUrl,
     listing_agence: q.listingAgence,
-    listing_prix: q.listingPrix,
     notes: q.notes,
   };
 }

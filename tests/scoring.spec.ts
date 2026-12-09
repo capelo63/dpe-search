@@ -5,7 +5,7 @@ import { streetOnly } from '../lib/format-address';
 import { test, expect } from '@playwright/test';
 import { scoreCandidate, compareRelevance, parsePeriode, type ScoringQuery, type ScorableCandidate } from '../lib/scoring';
 import { groupCandidates, rankGroups, keepBestAddresses, applyUniquenessRule } from '../lib/group';
-import { dpeDateWarning, resultsDistrict } from '../lib/copy';
+import { dpeDateWarning, dominantDistrict } from '../lib/copy';
 import { hasStreetNumber } from '../lib/format-address';
 import { newSearchQuerySchema } from '../types/dpe';
 import type { ScoredCandidate } from '../lib/scoring';
@@ -373,9 +373,8 @@ test('adresse sans numéro de voie ; arrondissement seul', () => {
   expect(hasStreetNumber('25 BOULEVARD BOISSON 13004 MARSEILLE')).toBe(true);
   expect(hasStreetNumber('Avenue rampal 13004 Marseille')).toBe(false);
   expect(hasStreetNumber('3bis Rue de la Paix 13001 Marseille')).toBe(true);
-  expect(resultsDistrict(['13004', '13004'], false)).toBe('Marseille 4e');
-  expect(resultsDistrict(['13004', '13005'], false)).toBeNull();
-  expect(resultsDistrict(['13004'], true)).toBeNull();
+  expect(dominantDistrict(['13004', '13004'])).toBe('Marseille 4e');
+  expect(dominantDistrict(['13004', '13005'])).toBeNull();
 });
 
 test('garde-fou de volume : GES ou surface requis (pas l\'étage)', () => {

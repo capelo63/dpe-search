@@ -68,7 +68,7 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 3 cartes, « 2 diagnostics �
   // Tous « Peu probable » : titre et sous-titre dédiés, plus de « probables » dans le sous-titre.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText("On n'a pas trouvé le bien.");
   const subtitle = page.locator('[data-testid="results-subtitle"]');
-  await expect(subtitle).toHaveText('3 adresses ont le même DPE, mais aucune ne correspond à la surface ni à la date.');
+  await expect(subtitle).toHaveText('3 adresses ont le même DPE, mais aucune ne correspond à la surface.');
   await expect(subtitle).not.toContainText('probables');
 
   // Pastilles : toutes les valeurs saisies ; « Rez-de-chaussée » pour l'étage 0.
@@ -163,7 +163,7 @@ test('cas Boisson (parcours réel, BDNB en 504) : la recherche aboutit, reste «
   await expect(page.locator('[data-testid="bdnb-notice"]')).toBeVisible();
   // Un candidat « Très probable » : titre habituel, sous-titre habituel.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Le bien is in the quartier !');
-  await expect(page.locator('[data-testid="results-subtitle"]')).toContainText('1 adresse probable');
+  await expect(page.locator('[data-testid="results-subtitle"]')).toContainText('1 adresse très probable');
 });
 
 test('étage seul : indicateur « confirmé » mais le candidat reste « Possible »', async ({ page }) => {
@@ -405,7 +405,8 @@ test('38 adresses dont 6 à la bonne surface : plus aucun « Très probable », 
   await expect(page.locator('[data-testid="too-many-banner"]')).toHaveText(
     "6 adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE, l'année ou l'étage pour les départager."
   );
-  await expect(page.locator('[data-testid="results-subtitle"]')).toHaveCount(0); // Tout Marseille : pas de sous-titre redondant
+  // Même en « Tout Marseille » : les 6 adresses « Possible » sont toutes dans le 4e (≥ 90 %) -> arrondissement seul.
+  await expect(page.locator('[data-testid="results-subtitle"]')).toHaveText('Marseille 4e');
 });
 
 test('3 adresses à la bonne surface : « Très probable » conservé, titre habituel, pas de bandeau', async ({ page }) => {
@@ -442,4 +443,78 @@ test('adresse sans numéro : titre « (numéro non précisé) », aide, marqueur
   // Marqueur approximatif (contour en pointillés) uniquement pour l'adresse sans numéro.
   await expect(page.locator('.dpe-pin[data-approx="true"]')).toHaveCount(1);
   await expect(page.locator('.dpe-pin')).toHaveCount(2);
+});
+
+test('légende de la carte : décrit les styles réels, ouverte sur grand écran, repliable sur mobile', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55 });
+
+  // Grand écran : ouverte d'office.
+  await page.goto(`/shortlist/${body.queryId}`);
+  const legend = page.locator('[data-testid="map-legend"]');
+  await expect(legend).toBeVisible();
+  await expect(legend).toContainText('Trait plein : adresse avec numéro, position précise');
+  await expect(legend).toContainText('Pointillés et halo : adresse sans numéro, position approximative (milieu de la rue)');
+  // Elle ne parle pas de probabilité : le trait ne code pas un niveau.
+  await expect(legend).not.toContainText(/probable/i);
+
+  // Mobile : repliée ; la carte s'affiche via « Voir la carte », le bouton ouvre/ferme la légende.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.reload();
+  await page.getByRole('button', { name: 'Voir la carte' }).click();
+  const toggle = legend.getByRole('button', { name: 'Légende de la carte' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(legend.getByText('Trait plein')).toBeHidden();
+  const box = await toggle.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(legend.getByText('Trait plein')).toBeVisible();
+});
+
+test('page résultats : titre générique sans donnée de la recherche, noindex', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page).toHaveTitle('Résultats — Where is le bien ?');
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  const description = (await page.locator('meta[name="description"]').getAttribute('content')) ?? '';
+  expect(description).not.toMatch(/170|24|Rampal|13\d{3}/);
+});
+
+test('erreur serveur : page d’erreur aux couleurs du site, sans détail technique, Réessayer + accueil', async ({ page }) => {
+  await page.goto('/shortlist/q-erreur-serveur');
+  const screen = page.getByTestId('status-screen');
+  await expect(screen.getByRole('heading', { level: 1 })).toHaveText('Un souci de notre côté');
+  await expect(screen.getByRole('button', { name: 'Réessayer' })).toBeVisible();
+  await expect(screen.getByRole('link', { name: "Retour à l'accueil" })).toHaveAttribute('href', '/');
+  await expect(screen.getByText('Oups')).toHaveCSS('color', 'rgb(41, 73, 255)');
+  // Jamais le détail de l'erreur (message du backend) dans la page.
+  await expect(page.locator('body')).not.toContainText('detail-interne-secret');
+});
+
+test('404 d’une recherche inconnue : même page 404 que le reste du site', async ({ page }) => {
+  const res = await page.goto('/shortlist/id-inexistant');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByTestId('status-screen').getByRole('heading', { level: 1 })).toHaveText('Cette page est introuvable');
+});
+
+test('prix retiré : ancienne recherche avec un prix s’affiche sans erreur, le champ n’existe plus, plus rien n’est enregistré', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Résultats d'une ancienne recherche (listing_prix = 154000 en base) : aucune erreur, le prix n'apparaît nulle part.
+  const res = await page.goto('/shortlist/q-ancien-prix');
+  expect(res?.status()).toBe(200);
+  await expect(page.locator('[data-testid="result-card"]')).toHaveCount(1);
+  await expect(page.locator('body')).not.toContainText(/154\s?000|prix/i);
+
+  // Écran d'édition / détails : l'agence est conservée, aucun champ « Prix ».
+  await page.goto('/recherche?queryId=q-ancien-prix&step=details');
+  await page.locator('summary:has-text("Ajouter des détails")').click();
+  await expect(page.getByLabel('Agence')).toHaveValue('Agence Test');
+  await expect(page.getByLabel(/prix/i)).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/154\s?000/);
+
+  // Un onglet resté ouvert avant la mise à jour peut encore envoyer listingPrix : accepté, ignoré, jamais enregistré.
+  const { status, body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55, listingPrix: 99000 });
+  expect(status).toBe(201);
+  const row = await (await page.request.get(`http://127.0.0.1:4010/rest/v1/dpe_search_query?id=eq.${body.queryId}`)).json();
+  expect(row.listing_prix ?? null).toBeNull();
 });

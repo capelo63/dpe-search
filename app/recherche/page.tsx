@@ -42,7 +42,6 @@ type Answers = {
   dateDpe: string;
   listingUrl: string;
   listingAgence: string;
-  listingPrix: string;
   notes: string;
 };
 
@@ -61,7 +60,6 @@ const EMPTY_ANSWERS: Answers = {
   dateDpe: '',
   listingUrl: '',
   listingAgence: '',
-  listingPrix: '',
   notes: '',
 };
 
@@ -104,7 +102,6 @@ function answersFromQuery(query: SearchQuery): Answers {
     dateDpe: query.dateDpe ?? '',
     listingUrl: query.listingUrl ?? '',
     listingAgence: query.listingAgence ?? '',
-    listingPrix: query.listingPrix != null ? String(query.listingPrix) : '',
     notes: query.notes ?? '',
   };
 }
@@ -240,7 +237,6 @@ function RechercheWizard() {
         etage: draft.parsed.etage != null ? String(draft.parsed.etage) : '',
         codesPostaux: draft.parsed.arrondissement ? [draft.parsed.arrondissement] : [],
         surfaceApprox: draft.parsed.surface != null ? String(draft.parsed.surface) : '',
-        listingPrix: draft.parsed.prix != null ? String(draft.parsed.prix) : '',
         dateDpe: draft.parsed.dateDpe ?? '',
         anneeConstruction: draft.parsed.anneeConstruction != null ? String(draft.parsed.anneeConstruction) : '',
       }));
@@ -357,7 +353,6 @@ function RechercheWizard() {
       dateDpe: answers.dateDpe,
       listingUrl: answers.listingUrl,
       listingAgence: answers.listingAgence,
-      listingPrix: answers.listingPrix,
       notes: answers.notes,
       etiquetteDpe: computedLabels?.etiquetteDpe || undefined,
       etiquetteGes: computedLabels?.etiquetteGes || undefined,
@@ -406,7 +401,6 @@ function RechercheWizard() {
             etage: answers.etage !== '' ? Number(answers.etage) : undefined,
             arrondissement: answers.codesPostaux[0],
             surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
-            prix: answers.listingPrix !== '' ? Number(answers.listingPrix) : undefined,
             dateDpe: answers.dateDpe || undefined,
             anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
             confidence: 1,
@@ -571,7 +565,7 @@ function RechercheWizard() {
                     set('ges', '');
                     goNext(1);
                   }}
-                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                  className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
                   Je ne sais pas, passer
                 </button>
@@ -611,7 +605,7 @@ function RechercheWizard() {
                     set('etage', '');
                     goNext(2);
                   }}
-                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                  className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
                   Je ne sais pas, passer
                 </button>
@@ -714,7 +708,7 @@ function RechercheWizard() {
                     set('surfaceApprox', '');
                     goNext(4);
                   }}
-                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                  className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
                   Je ne sais pas, passer
                 </button>
@@ -916,11 +910,10 @@ function CaptureRecapView({
     { id: 'surface', field: 'surface', node: () => row('surface', 'surface', 'Surface', 'm²', answers.surfaceApprox, (v) => set('surfaceApprox', v)) },
     { id: 'annee', field: 'anneeConstruction', node: () => row('annee', 'anneeConstruction', 'Année de construction', '', answers.anneeConstruction, (v) => set('anneeConstruction', v), 'numeric') },
     { id: 'date', field: 'dateDpe', node: () => row('date', 'dateDpe', 'Date du DPE', '', answers.dateDpe, (v) => set('dateDpe', v), 'text') },
-    { id: 'prix', field: 'prix', node: () => row('prix', 'prix', 'Prix', '€', answers.listingPrix, (v) => set('listingPrix', v), 'numeric') },
   ];
   const readOptional = optional.filter((o) => capture.reliability[o.field] !== 'absent');
   const unreadOptional = optional.filter((o) => capture.reliability[o.field] === 'absent');
-  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', prix: 'prix', arrondissement: 'arrondissement' };
+  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement' };
   const hasCheck = (Object.keys(idOf) as CaptureField[]).some((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]));
 
   return (
@@ -1055,7 +1048,7 @@ function DetailsStep({
       </div>
 
       <details className="mt-6 rounded-card border border-border bg-card p-5" open={expanded || Boolean(fieldErrors.surfaceApprox)} onToggle={(e) => setExpanded(e.currentTarget.open)}>
-        <summary className="cursor-pointer text-sm font-bold text-ink">Ajouter des détails sur l&apos;annonce</summary>
+        <summary className="-my-3 cursor-pointer py-3 text-sm font-bold text-ink">Ajouter des détails sur l&apos;annonce</summary>
 
         <DetailsFields answers={answers} set={set} fieldErrors={fieldErrors} />
       </details>
@@ -1175,25 +1168,14 @@ function DetailsFields({
         />
       </DetailField>
 
-      <div className="grid grid-cols-2 gap-4">
-        <DetailField label="Agence" error={fieldErrors.listingAgence}>
-          <input
-            className="input"
-            type="text"
-            value={answers.listingAgence}
-            onChange={(e) => set('listingAgence', e.target.value)}
-          />
-        </DetailField>
-        <DetailField label="Prix affiché (€)" error={fieldErrors.listingPrix}>
-          <input
-            className="input"
-            type="text"
-            inputMode="numeric"
-            value={answers.listingPrix}
-            onChange={(e) => set('listingPrix', e.target.value)}
-          />
-        </DetailField>
-      </div>
+      <DetailField label="Agence" error={fieldErrors.listingAgence}>
+        <input
+          className="input"
+          type="text"
+          value={answers.listingAgence}
+          onChange={(e) => set('listingAgence', e.target.value)}
+        />
+      </DetailField>
 
       <DetailField label="Notes" error={fieldErrors.notes}>
         <textarea

@@ -39,7 +39,7 @@ export function FiltresDynamiques({
 
   return (
     <details className="group rounded-card border border-border bg-card p-5">
-      <summary className="cursor-pointer text-sm font-bold text-ink">Affiner les filtres</summary>
+      <summary className="-my-3 cursor-pointer py-3 text-sm font-bold text-ink">Affiner les filtres</summary>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <SliderField
         label={`Nb niveaux ≤ ${filters.nbNiveauMax}`}
@@ -68,7 +68,7 @@ export function FiltresDynamiques({
             max={bounds.nbLots.max}
             value={filters.nbLotsMin}
             onChange={(e) => set('nbLotsMin', Math.min(Number(e.target.value), filters.nbLotsMax))}
-            className="w-full accent-primary"
+            className="h-11 w-full accent-primary"
             aria-label="Nb de lots minimum"
           />
           <input
@@ -77,7 +77,7 @@ export function FiltresDynamiques({
             max={bounds.nbLots.max}
             value={filters.nbLotsMax}
             onChange={(e) => set('nbLotsMax', Math.max(Number(e.target.value), filters.nbLotsMin))}
-            className="w-full accent-primary"
+            className="h-11 w-full accent-primary"
             aria-label="Nb de lots maximum"
           />
         </div>
@@ -97,7 +97,7 @@ export function FiltresDynamiques({
             <button
               type="button"
               onClick={() => set('dateDpe', '')}
-              className="shrink-0 text-xs font-bold text-primary hover:underline"
+              className="inline-flex min-h-[44px] shrink-0 items-center text-xs font-bold text-primary hover:underline"
             >
               Effacer
             </button>
@@ -147,7 +147,7 @@ function SliderField({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-primary disabled:opacity-40"
+        className="h-11 w-full accent-primary disabled:opacity-40"
       />
     </label>
   );

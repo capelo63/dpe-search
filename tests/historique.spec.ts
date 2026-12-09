@@ -38,7 +38,6 @@ function mockQuery(index: number): SearchQuery {
     chercherToutMarseille: false,
     listingUrl: null,
     listingAgence: null,
-    listingPrix: null,
     notes: null,
   };
 }

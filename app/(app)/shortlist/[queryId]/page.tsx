@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
@@ -5,9 +6,17 @@ import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type Candida
 import { ShortlistView } from '@/components/ShortlistView';
 import { WelcomeBanner } from '@/components/WelcomeBanner';
 import { Chip } from '@/components/ui/Chip';
-import { etageLabel, resultsDistrict, resultsSubtitle } from '@/lib/copy';
+import { COPY, etageLabel } from '@/lib/copy';
 import { formatDate, surfaceTarget } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
+import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
+
+// Titre générique, volontairement sans critère ni adresse : jamais indexé.
+export const metadata: Metadata = {
+  title: COPY.meta.results.title,
+  description: COPY.meta.results.description,
+  robots: PRIVATE_PAGE_ROBOTS,
+};
 
 // SSR : fetch direct Supabase (pas de polling/SSE, cf. POST /api/queries qui
 // a déjà tout persisté avant de renvoyer queryId). Le rendu interactif
@@ -55,14 +64,9 @@ export default async function ShortlistPage({
   const query = searchQueryFromRow(queryRow as SearchQueryRow);
   const candidates = (candidateRows ?? []).map((r) => candidateFromRow(r as CandidateRow));
 
-  // Titre unique ; sous-titre selon les arrondissements des candidats (cf.
-  // lib/copy.ts). Seul le code postal par candidat est connu, pas de quartier fin.
   // Un logement par carte : les DPE de même clé et mêmes coordonnées comptent pour un (cf. lib/group.ts).
+  // Le titre et le sous-titre sont calculés côté client (ShortlistView) sur les adresses affichées.
   const distinctLogements = Array.from(new Map(candidates.map((c) => [groupKey(c), c])).values());
-  const subtitle = resultsSubtitle(
-    distinctLogements.map((c) => c.codePostal),
-    query.chercherToutMarseille
-  );
 
   // « 100 meilleures adresses sur N » : N transmis par la recherche qui vient d'aboutir (?total=),
   // affiché seulement s'il dépasse bien ce qui est enregistré. Purement informatif.
@@ -85,7 +89,7 @@ export default async function ShortlistPage({
       )}
       <Link
         href={`/recherche?queryId=${query.id}`}
-        className="ml-1 text-sm font-bold text-primary hover:underline"
+        className="ml-1 inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
       >
         Modifier la recherche
       </Link>
@@ -98,11 +102,6 @@ export default async function ShortlistPage({
       <ShortlistView
         query={query}
         candidates={candidates}
-        defaultSubtitle={subtitle}
-        districtSubtitle={resultsDistrict(
-          distinctLogements.map((c) => c.codePostal),
-          query.chercherToutMarseille
-        )}
         chips={chips}
         totalAddresses={totalAddresses}
       />

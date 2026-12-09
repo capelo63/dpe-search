@@ -13,7 +13,6 @@ export type ParsedAnnonce = {
   /** Code postal Marseille (13001-13016). */
   arrondissement?: string;
   surface?: number;
-  prix?: number;
   /** Date de réalisation du DPE (AAAA-MM-JJ) — lue uniquement par l'import de capture. */
   dateDpe?: string;
   /** Année de construction — lue uniquement par l'import de capture (±1 an côté recherche). */
@@ -121,31 +120,15 @@ function parseSurface(text: string): number | undefined {
   return matchInRange(/(\d{1,4}(?:[.,]\d+)?)\s*m[²2](?!\s*\/)/i, text, 1, 1000);
 }
 
-/** Informatif seulement (section détails) : best-effort, ne bloque rien. */
-function parsePrix(text: string): number | undefined {
-  const avecDevise = text.match(/(\d{1,3}(?:[\s ]\d{3})*)\s*(?:€|euros?)/i);
-  if (avecDevise) {
-    const n = Number(avecDevise[1].replace(/[\s ]/g, ''));
-    if (!Number.isNaN(n) && n > 0) return n;
-  }
-  const avecLabel = text.match(/prix\s*[:\-]?\s*(\d{1,3}(?:[\s ]\d{3})*)/i);
-  if (avecLabel) {
-    const n = Number(avecLabel[1].replace(/[\s ]/g, ''));
-    if (!Number.isNaN(n) && n > 0) return n;
-  }
-  return undefined;
-}
-
 export function parseAnnonce(text: string): ParsedAnnonce {
   const conso = parseConso(text);
   const ges = parseGes(text);
   const etage = parseEtage(text);
   const arrondissement = parseArrondissement(text);
   const surface = parseSurface(text);
-  const prix = parsePrix(text);
 
   const questionFields = [conso, ges, etage, arrondissement];
   const confidence = questionFields.filter((v) => v != null).length / questionFields.length;
 
-  return { conso, ges, etage, arrondissement, surface, prix, confidence };
+  return { conso, ges, etage, arrondissement, surface, confidence };
 }

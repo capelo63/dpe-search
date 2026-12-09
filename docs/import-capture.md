@@ -1,6 +1,6 @@
 # Import par capture d'écran (lecture OCR dans le navigateur)
 
-Un visiteur dépose (ou colle) une capture d'écran d'annonce ; on en lit **uniquement des chiffres** (consommation, GES, surface, étage, année, date du DPE, prix, arrondissement) avec de l'OCR qui tourne **dans son navigateur**. Pas de clé d'API, pas de route serveur de lecture, pas de migration.
+Un visiteur dépose (ou colle) une capture d'écran d'annonce ; on en lit **uniquement des chiffres** (consommation, GES, surface, étage, année, date du DPE, arrondissement) avec de l'OCR qui tourne **dans son navigateur**. Pas de clé d'API, pas de route serveur de lecture, pas de migration.
 
 ## Principes
 
@@ -35,8 +35,8 @@ Les deux chemins (capture, saisie manuelle) convergent sur le même parcours ; l
 - **Deux gros nombres côte à côte** (même encadré, barre facultative, astérisque ignoré) : le premier est la conso, le second le GES ; ils corrigent une lecture par unité qui les contredit.
 - **Cohérence** : conso > GES, sinon « à vérifier ». GES lu à deux endroits avec deux valeurs → « à vérifier ».
 - **Fiabilité honnête** : `ancre` seulement si le chiffre ET son unité sont fiables (unité canonique à un caractère près pour « ² », confiance unité ≥ 50, chiffre ≥ 60, pas de lecture discordante, cohérence OK) ; sinon `repli` (valeur préremplie, « à vérifier »).
-- Champs texte : surface (« NN m² », virgule → point), étage (« Étage 5/6 » → 5, « Rez-de-chaussée » → 0), année (« Construit en 1950 »), date du DPE (« Date de réalisation du DPE : 19 mai 2026 » → 2026-05-19), prix (nombre + « € »), arrondissement (« Marseille 4e » ou 130NN).
-- **Plausibilité** (hors plage → `null`, sans erreur) : conso 1–1000, GES 0–300, surface 5–500, étage −1..60, année 1500..année courante, date 2006..aujourd'hui, prix 1 000–50 000 000.
+- Champs texte : surface (« NN m² », virgule → point), étage (« Étage 5/6 » → 5, « Rez-de-chaussée » → 0), année (« Construit en 1950 »), date du DPE (« Date de réalisation du DPE : 19 mai 2026 » → 2026-05-19), arrondissement (« Marseille 4e » ou 130NN).
+- **Plausibilité** (hors plage → `null`, sans erreur) : conso 1–1000, GES 0–300, surface 5–500, étage −1..60, année 1500..année courante, date 2006..aujourd'hui.
 
 ### Relecture numérique ciblée et deuxième passe (`lib/capture/ocr-reader.ts`)
 
@@ -98,3 +98,5 @@ Une même grandeur apparaît souvent deux fois : la petite case récapitulative 
 6. **Diagnostic** (`?ocr-debug=1`) : pour chaque grandeur, tableau de toutes les lectures candidates (valeur, source, panneau, hauteur, confiance, ancre, retenue/écartée) et règle appliquée ; pour chaque relecture, le détail par prétraitement.
 
 Fixtures : `real-figaro-ges25` (cas GES 25 → 29, **reconstruite** à partir des coordonnées du JSON de debug communiquées, pas le JSON brut : à remplacer par le JSON réel dès qu'il est copié depuis `?ocr-debug=1`) et `_reference-fiabilites.json` (sortie du parseur avant ce changement, pour la non-régression SeLoger / Bien'ici / Figaro).
+
+**Prix retiré** : le prix de l'annonce n'est plus lu (aucun critère ne l'utilise) ; les montants en « € » sont ignorés, ils n'alimentent rien. La colonne `dpe_search_query.listing_prix` reste en base, nullable, **sans migration** : elle n'est plus remplie (les anciennes recherches qui contiennent un prix s'affichent normalement, la valeur n'est simplement plus lue). `POST /api/queries` accepte encore `listingPrix` d'un onglet ouvert avant la mise à jour, puis l'ignore.

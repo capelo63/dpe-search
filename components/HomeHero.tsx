@@ -300,7 +300,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
                 type="button"
                 data-testid="capture-pick"
                 onClick={() => fileInput.current?.click()}
-                className="text-sm text-muted-foreground underline underline-offset-2 hover:text-ink [@media(pointer:coarse)]:hidden"
+                className="inline-flex min-h-[44px] items-center text-sm text-muted-foreground underline underline-offset-2 hover:text-ink [@media(pointer:coarse)]:hidden"
               >
                 {COPY.capture.zoneFileLink}
               </button>
@@ -368,7 +368,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
 
         <button
           type="button"
-          className="mt-4 text-sm font-bold text-primary hover:underline"
+          className="mt-2 inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
           aria-expanded={showHelp}
           onClick={() => setShowHelp((v) => !v)}
         >
@@ -378,7 +378,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
 
         <Link
           href="/recherche"
-          className="mt-4 block text-center text-sm font-bold text-muted-foreground hover:underline"
+          className="mt-1 flex min-h-[44px] items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
         >
           {COPY.capture.manualLink}
         </Link>

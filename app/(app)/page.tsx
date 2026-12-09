@@ -1,9 +1,7 @@
-import Link from 'next/link';
 import { getCurrentUser } from '@/lib/supabase-server';
 import { HomeHero } from '@/components/HomeHero';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
-import { BRAND_NAME, BRAND_SUBTITLE } from '@/lib/brand';
 import { COPY } from '@/lib/copy';
 
 // Page publique (cf. lib/supabase-middleware.ts) : un visiteur déconnecté
@@ -45,23 +43,6 @@ export default async function Home() {
           </Button>
         </div>
       </section>
-
-      <footer className="mt-16 border-t border-border pt-8 sm:mt-20">
-        <p className="text-center text-sm font-bold text-ink">
-          {BRAND_NAME} <span className="font-normal text-muted-foreground">— {BRAND_SUBTITLE}</span>
-        </p>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
-          <Link href="/mentions-legales" className="hover:text-foreground hover:underline">
-            Mentions légales
-          </Link>
-          <Link href="/confidentialite" className="hover:text-foreground hover:underline">
-            Confidentialité
-          </Link>
-          <Link href="/contact" className="hover:text-foreground hover:underline">
-            Contact
-          </Link>
-        </div>
-      </footer>
     </main>
   );
 }

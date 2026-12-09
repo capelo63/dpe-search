@@ -1,9 +1,13 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { COPY } from '@/lib/copy';
 import { sanitizeNextPath } from '@/lib/safe-redirect';
 import { parseConfirmParams } from '@/lib/auth-confirm';
+import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
 import { confirmLogin } from './actions';
+
+export const metadata: Metadata = { title: COPY.meta.login.title, robots: PRIVATE_PAGE_ROBOTS };
 
 // Page de confirmation : le simple chargement ne valide RIEN (le jeton est à usage unique et les
 // messageries préchargent les liens). La validation n'a lieu qu'au clic (Server Action confirmLogin).
@@ -50,7 +54,7 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
           </Button>
         </form>
         <p className="mt-4 text-center text-xs text-muted-foreground">
-          <Link href="/" className="hover:underline">
+          <Link href="/" className="inline-flex min-h-[44px] items-center hover:underline">
             Retour à l’accueil
           </Link>
         </p>

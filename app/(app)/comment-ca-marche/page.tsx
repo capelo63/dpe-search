@@ -1,0 +1,37 @@
+import type { Metadata } from 'next';
+import { Button } from '@/components/ui/Button';
+import { Highlight } from '@/components/ui/Highlight';
+import { COPY } from '@/lib/copy';
+
+// Page publique et indexable (quand l'indexation est ouverte, lib/seo.ts) : mêmes trois étapes que la
+// section « Comment ça marche » de l'accueil (COPY.home.steps, texte inchangé).
+export const metadata: Metadata = {
+  title: COPY.meta.howItWorks.title,
+  description: COPY.meta.howItWorks.description,
+  alternates: { canonical: '/comment-ca-marche' },
+};
+
+export default function CommentCaMarchePage() {
+  return (
+    <main className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
+      <h1 className="text-center text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
+        Comment ça marche, <Highlight>en 3 minutes</Highlight>
+      </h1>
+      <ol className="mt-10 grid gap-6">
+        {COPY.home.steps.map((step, i) => (
+          <li key={step} className="flex items-start gap-4 rounded-card border border-border bg-card p-6">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-extrabold text-primary-foreground">
+              {i + 1}
+            </span>
+            <p className="font-extrabold text-ink">{step}</p>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-10 flex justify-center">
+        <Button variant="highlight" href="/recherche">
+          {COPY.home.cta}
+        </Button>
+      </div>
+    </main>
+  );
+}

@@ -172,7 +172,7 @@ public non technique.
 
 ## Finitions de l'écran de résultats
 
-- Aucun candidat « Très probable » ni « Possible » (tous « Peu probable ») : titre « On n'a pas trouvé le bien. » et sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … » (critères contredits pour chaque adresse : `noMatchSubtitle`, `lib/copy.ts`). Sinon titre et sous-titre habituels. Le titre est calculé dans `ShortlistView` (la date reste corrigeable en direct).
+- Aucun candidat « Très probable » ni « Possible » (tous « Peu probable ») : titre « On n'a pas trouvé le bien. » et sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … » (critères contredits pour chaque adresse : `noMatchSubtitle`, `lib/copy.ts` ; quand la surface écarte les adresses — aucune ne la confirme, au moins une la contredit — seule la surface est nommée, jamais la date : une date comparée à des logements déjà écartés par leur surface ne dit rien). Sinon titre et sous-titre habituels. Le titre est calculé dans `ShortlistView` (la date reste corrigeable en direct).
 - Pastilles du haut : conso, GES, étage (« Rez-de-chaussée » pour 0), surface, année, date du DPE, code postal.
 - Bloc bâtiment : seules les valeurs présentes, alignées à gauche. Titre de carte : rue seule (`streetOnly`).
 - Année de construction : nouvelle colonne `dpe_search_query.annee_construction` (migration `20261207_dpe_annee_construction.sql`, à jouer avant le déploiement). L'ancienne `annee_construction_max` (« construit avant X ») n'est plus lue ni écrite : les anciennes recherches s'affichent sans année, sans effet sur le scoring ni sur « Modifier la recherche ».
@@ -221,3 +221,55 @@ Une recherche lancée sans session est mise en attente (brouillon `resume` en se
 - **Inchangé** : utilisateur déjà connecté qui lance une recherche (pas de `connecte=1`, donc ni transition ni bandeau).
 - Textes dans `lib/copy.ts` (`COPY.reprise`). Tests : `tests/reprise.spec.ts`. Captures : `docs/img/reprise-avant-*.png` et `docs/img/reprise-apres-*.png`.
 - **Autre navigateur / autre onglet** : le lien de l'e-mail pointe vers `/auth/confirm` (page « Confirme ta connexion », bouton « Me connecter », vérification `verifyOtp({ token_hash, type })` au clic seulement) et marche dans n'importe quel navigateur. Le brouillon (sessionStorage) n'y existe pas ; les critères (liste blanche, bornes, taille limitée — `lib/resume-criteria.ts`) voyagent donc dans `next` : reprise puis bienvenue unique. Lien expiré/déjà utilisé : message + « Recevoir un nouveau lien » (critères conservés). Le code à 6 chiffres sert à l'onglet d'origine. Détails, modèles d'e-mail et ordre de déploiement : `docs/auth-setup.md`.
+
+## Finitions avant ouverture
+
+### Légende de la carte (résultats)
+
+`components/CarteLegende.tsx` (textes : `COPY.results.mapLegend`), sous la carte. Elle décrit les **styles réels** des marqueurs (`createMarkerElement`, `components/CarteCandidats.tsx`) : le trait **ne code pas la probabilité**. Marqueur n°1 : plus gros, en couleur d'accent (meilleur rang) ; bord plein : adresse avec numéro, position précise ; **pointillés + halo** : adresse sans numéro de voie, position approximative (milieu de la rue). Ouverte d'office à partir de 1024 px, repliée sur mobile (bouton 44 px, `aria-expanded`).
+
+### Métadonnées, partage et indexation
+
+- Titres : gabarit `<page> — Where is le bien ?` (`app/layout.tsx`), l'accueil garde le titre complet. Titres et descriptions par page dans `COPY.meta` (`lib/copy.ts`) : accueil, `/comment-ca-marche` (nouvelle page, mêmes 3 étapes que la section de l'accueil), parcours `/recherche` (« Ta recherche »), résultats (« Résultats »), connexion, historique. **Jamais de donnée personnelle** (ni critères, ni adresse, ni e-mail) dans ces textes.
+- Icônes : `app/icon.svg`, `public/icons/icon-32.png`, `apple-touch-icon.png` (180), `icon-512.png`, manifeste minimal (`app/manifest.ts`). Image de partage `public/og-image.png` (1200×630 : nom en deux couleurs, surlignage jaune, slogan). Tous générés par `node scripts/generate-brand-assets.mjs` (Playwright + police du site) : relancer le script après un changement d'identité.
+- **Indexation** : variable `NEXT_PUBLIC_INDEXING_ENABLED` (défaut `false`, lue à la compilation : redéployer après changement ; `lib/seo.ts`).
+  - `false` : `noindex, nofollow` sur toutes les pages, `robots.txt` = `Disallow: /`, `sitemap.xml` vide.
+  - `true` : pages publiques indexables, `robots.txt` autorise `/` et interdit `/recherche /shortlist /historique /login /auth /logout /api`, `sitemap.xml` = accueil, comment ça marche, pages légales.
+  - `/recherche`, `/shortlist/*`, `/historique`, `/login`, `/auth/*` portent **toujours** `noindex` (balise propre à la page), quelle que soit la variable.
+
+### Pied de page et pages légales
+
+`components/SiteFooter.tsx` (dans `app/(app)/layout.tsx` : accueil, connexion, comment ça marche, légales, résultats, historique ; pas sur `/recherche`, parcours immersif) : Mentions légales, Politique de confidentialité, Conditions d'utilisation (`/conditions-utilisation`, nouvelle), Contact. Cibles tactiles ≥ 44 px. **Contact** : `mailto:` si `NEXT_PUBLIC_CONTACT_EMAIL` est défini (variable Vercel, lue à la compilation, format validé dans `lib/site-config.ts`), sinon lien vers `/contact`. Les quatre pages (`LegalPlaceholder`) affichent « Page en cours de rédaction. » en attendant les textes ; elles suivent l'interrupteur d'indexation (noindex par défaut) ; les trois pages légales sont dans le sitemap quand l'indexation est ouverte.
+
+### Pages d'erreur
+
+`components/StatusScreen.tsx` (logo, code en accent, titre, texte, boutons) ; textes dans `COPY.errors`. `app/not-found.tsx` (404 + `notFound()` des pages, ex. résultat d'un autre utilisateur), `app/error.tsx` (erreur serveur/rendu : « Un souci de notre côté », boutons « Réessayer » et « Retour à l'accueil »), `app/global-error.tsx` (dernier filet, erreur du layout racine). Le détail de l'erreur n'est jamais affiché. Particularité : le middleware protège tout par défaut, un visiteur déconnecté qui tape une URL inconnue hors préfixes publics est donc redirigé vers `/login` plutôt que de voir la 404.
+
+### Audit mobile (360 et 390 px)
+
+`tests/audit-mobile.spec.ts` (projet `mobile-audit`, faux backend) parcourt 11 écrans (accueil, zone de collage, récap OCR, questions, détails, édition, reprise, résultats liste et carte, connexion, confirmation) à 360 et 390 px et échoue sur : débordement horizontal, élément hors écran, texte tronqué, cible tactile < 44 px (liens en ligne dans un texte exemptés). `AUDIT_SHOTS_DIR=<dossier>` enregistre une capture pleine hauteur par écran. Corrections : logo, « Connexion », « Se déconnecter », « Mes recherches », « Comment faire ? », « Je saisis les valeurs moi-même », « Modifier la recherche », résumés « Affiner les filtres » / « Ajouter des détails », curseurs de filtres, liens secondaires du parcours, boutons de zoom/boussole et « i » d'attribution de la carte : tous à 44 px minimum (`app/globals.css` pour MapLibre). Captures avant/après : `docs/audit-mobile/`. Limite connue : une capture pleine page Playwright peut réinitialiser l'émulation tactile ; l'audit passe donc avant la capture.
+
+### Accessibilité (axe)
+
+`tests/accessibilite.spec.ts` (`@axe-core/playwright`, règles WCAG 2.0/2.1 A et AA) sur les pages publiques : accueil, connexion, comment ça marche, mentions légales, confirmation de connexion. Les violations `serious` / `critical` font échouer le test ; `moderate` / `minor` sont listées en avertissement sans faire échouer la suite. Contrôle de focus clavier visible (contour ou anneau à chaque tabulation) sur accueil, connexion, comment ça marche. Résultat actuel : aucune violation. Restent « à vérifier à la main » (axe ne tranche pas) : contraste du texte encre sur le surlignage jaune (`Highlight`, dégradé), calculé à ≈ 12:1.
+
+### Titre des résultats : règle
+
+Calculé côté client dans `components/ShortlistView.tsx` sur les adresses **affichées** (`ranked` : après « Affiner les filtres » et « Écarter »), donc il suit ces changements. Niveau de chaque adresse : `scoreCandidate` puis règle d'unicité (`lib/group.ts`). Textes et fonctions : `lib/copy.ts` (`COPY.levelAdjective`, `levelCount`, `dominantDistrict`, `resultsSubtitle`).
+
+- **Meilleur niveau** = Très probable > Possible > Peu probable parmi les adresses affichées ; N = nombre d'adresses de ce niveau.
+- **Toutes « Peu probable »** → titre « On n'a pas trouvé le bien. », sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … ».
+- **Plus de 3 adresses « Possible »** (meilleur niveau) → titre « N adresses possibles » + bandeau jaune « N adresses correspondent à tes critères. Ajoute … pour les départager. » (inchangés, N = adresses affichées du meilleur niveau) ; sous-titre = arrondissement seul s'il est dominant, sinon aucun.
+- **Sinon** → titre « Le bien is in the quartier ! » ; sous-titre « [Marseille 4e · ]N adresse(s) très probable(s) | possible(s) | peu probable(s) », selon le meilleur niveau (accord singulier/pluriel). Plus aucun « probable(s) » appliqué à un autre niveau. (Le cas « peu probable » est couvert par le titre « On n'a pas trouvé le bien. ».)
+- **Arrondissement** : ajouté seulement si au moins 90 % (`DISTRICT_SHARE_MIN`) des adresses du meilleur niveau affichées sont dans le même arrondissement ; même règle en mode « Tout Marseille » ; jamais dans le titre.
+- Tout écarté : ni sous-titre ni décompte. La ligne « 100 meilleures adresses sur N » est inchangée.
+
+Exemples réels (parcours complet sur le faux backend, `tests/titre-resultats.spec.ts`), avant → après :
+
+| Cas | Avant | Après |
+|---|---|---|
+| 130 adresses trouvées, 3 « Très probable » dans le 3e | Marseille 3e · 100 adresses probables | Marseille 3e · 3 adresses très probables |
+| 100 adresses 70/20/10 sur 3 arrondissements, 2 à la bonne surface (79 résultats) | 79 adresses probables | Marseille 4e · 2 adresses très probables |
+| 100 adresses 70/20/10, 24 « Possible » | titre 24 adresses possibles, sans sous-titre | inchangé (24 répartis sur 3 arrondissements, < 90 %) |
+| 91 adresses sur 100 dans le 4e, toutes « Possible » | titre 100 adresses possibles, sans sous-titre | titre inchangé, sous-titre « Marseille 4e » |
+| 6 adresses (1er, 6e, 8e) dont on écarte 4 | titre figé « 6 adresses possibles » avec 2 cartes | 6 → 5 → 4 « adresses possibles », puis « Le bien is in the quartier ! » + « 3 adresses possibles », puis « Marseille 1er · 2 adresses possibles » |

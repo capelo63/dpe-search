@@ -6,25 +6,20 @@ import { scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scori
 import { applyUniquenessRule, groupCandidates, groupKey, rankGroups, type CandidateGroup } from '@/lib/group';
 import { FiltresDynamiques, type Filters, type FilterBounds } from './FiltresDynamiques';
 import { CarteCandidats } from './CarteCandidats';
+import { CarteLegende } from './CarteLegende';
 import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
-import { COPY, noMatchSubtitle } from '@/lib/copy';
+import { COPY, dominantDistrict, noMatchSubtitle, resultsSubtitle } from '@/lib/copy';
 
 export function ShortlistView({
   query,
   candidates: initialCandidates,
-  defaultSubtitle,
-  districtSubtitle = null,
   chips,
   totalAddresses = null,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
-  /** Sous-titre habituel (arrondissement · décompte), calculé côté serveur. */
-  defaultSubtitle: string;
-  /** Arrondissement seul (« Marseille 4e »), pour le sous-titre quand le titre porte déjà le nombre d'adresses. */
-  districtSubtitle?: string | null;
   /** Pastilles de récap de la recherche, affichées sous le titre. */
   chips: React.ReactNode;
   /** Adresses trouvées avant la limite des 100 meilleures (`null` : limite non atteinte). */
@@ -112,22 +107,41 @@ export function ShortlistView({
   const bdnbUnavailable = groups.some((g) =>
     g.members.some((m) => m.unverified.some((c) => BDNB_KEYS.includes(c.key)))
   );
-  // Aucun candidat « Très probable » ni « Possible » : le titre dit qu'on n'a
-  // pas trouvé le bien, et le sous-titre nomme les critères qu'aucune adresse
-  // ne satisfait (contredits pour chaque adresse).
-  const noneFound = groups.length > 0 && groups.every((g) => g.primary.level === 'peu_probable');
-  const unmatchedKeys = ['surface', 'date', 'annee', 'niveaux', 'lots'].filter(
-    (key) =>
-      groups.every((g) => g.primary.contradicted.some((c) => c.key === key))
-  );
+  // Titre et sous-titre : calculés sur les adresses AFFICHÉES (`ranked` : après « Affiner les filtres » et
+  // « Écarter »), donc ils suivent ces changements. Le niveau des adresses (règle d'unicité comprise) est
+  // celui de `groups`.
+  // Aucune adresse « Très probable » ni « Possible » : le titre dit qu'on n'a pas trouvé le bien, et le
+  // sous-titre nomme les critères qu'aucune adresse affichée ne satisfait (contredits pour chacune).
+  const noneFound = ranked.length > 0 && ranked.every((g) => g.primary.level === 'peu_probable');
+  // La surface passe en premier : si elle écarte les adresses (aucune ne la confirme et au moins une la
+  // contredit), on ne parle pas de la date — comparer une date à des logements déjà écartés par leur surface
+  // n'a pas de sens, et le sous-titre accuserait la mauvaise cause.
+  const surfaceExcludes =
+    ranked.some((g) => g.primary.contradicted.some((c) => c.key === 'surface')) && !hasConfirmed('surface');
+  const unmatchedKeys = ['surface', 'date', 'annee', 'niveaux', 'lots'].filter((key) => {
+    if (key === 'surface') return surfaceExcludes;
+    if (key === 'date' && surfaceExcludes) return false;
+    return ranked.every((g) => g.primary.contradicted.some((c) => c.key === key));
+  });
   // Règle d'unicité : plus de 3 adresses au meilleur niveau « Possible » -> titre neutre + bandeau.
-  const bestLevel = groups.some((g) => g.primary.level === 'tres_probable')
+  const bestLevel = ranked.some((g) => g.primary.level === 'tres_probable')
     ? 'tres_probable'
-    : groups.some((g) => g.primary.level === 'possible')
+    : ranked.some((g) => g.primary.level === 'possible')
       ? 'possible'
       : 'peu_probable';
-  const bestCount = groups.filter((g) => g.primary.level === bestLevel).length;
+  const bestGroups = ranked.filter((g) => g.primary.level === bestLevel);
+  const bestCount = bestGroups.length;
+  const bestCodes = bestGroups.map((g) => g.primary.codePostal);
   const tooMany = bestLevel === 'possible' && bestCount > 3;
+  // Sous-titre : « Marseille 4e · 3 adresses très probables » (arrondissement si ≥ 90 % des adresses du meilleur
+  // niveau y sont) ; avec le titre « N adresses possibles », l'arrondissement seul ; rien si tout est écarté.
+  const subtitle = noneFound
+    ? noMatchSubtitle(ranked.length, unmatchedKeys)
+    : tooMany
+      ? dominantDistrict(bestCodes)
+      : ranked.length > 0
+        ? resultsSubtitle(bestLevel, bestCodes)
+        : null;
   // Conseils du bandeau : seulement les critères NON renseignés, dans cet ordre.
   const missingCriteria = [
     surfaceReference == null ? 'la surface' : null,
@@ -207,9 +221,9 @@ export function ShortlistView({
           <span lang="en">{COPY.results.title}</span>
         )}
       </h1>
-      {(noneFound || !tooMany || districtSubtitle) && (
+      {subtitle && (
         <p data-testid="results-subtitle" className="mt-1 text-base text-ink-secondary">
-          {noneFound ? noMatchSubtitle(groups.length, unmatchedKeys) : tooMany ? districtSubtitle : defaultSubtitle}
+          {subtitle}
         </p>
       )}
       {totalAddresses != null && (
@@ -230,7 +244,7 @@ export function ShortlistView({
         <button
           type="button"
           onClick={() => setShowDiscarded((v) => !v)}
-          className="text-sm font-bold text-primary hover:underline"
+          className="inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
         >
           {showDiscarded
             ? 'Masquer les candidats écartés'
@@ -300,6 +314,7 @@ export function ShortlistView({
 
           <div className={mobileView === 'list' ? 'hidden lg:block' : 'lg:sticky lg:top-6'}>
             <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} />
+            <CarteLegende />
             <button
               type="button"
               onClick={() => setMobileView('list')}

@@ -9,8 +9,8 @@ const PNG_1X1 = Buffer.from(
   'base64'
 );
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
-const REL = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'absent', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', prix: 'absent', arrondissement: 'ancre' };
-const EXTRACTED = { consoKwh: 172, gesKg: 26, surface: null, etage: 5, anneeConstruction: null, dateDpe: null, prix: null, arrondissement: 4, reliability: REL };
+const REL = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'absent', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'ancre' };
+const EXTRACTED = { consoKwh: 172, gesKg: 26, surface: null, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: 4, reliability: REL };
 
 /** Suit toutes les navigations (y compris redirections serveur) pour prouver qu'aucune ne passe par /login. */
 function trackPaths(page: Page) {

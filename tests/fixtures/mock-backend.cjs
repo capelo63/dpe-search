@@ -47,6 +47,11 @@ const fixtures = {
       }),
     ],
   },
+  // Ancienne recherche enregistrée AVEC un prix affiché (colonne listing_prix, plus remplie aujourd'hui).
+  'q-ancien-prix': {
+    q: query('q-ancien-prix', { listing_prix: 154000, listing_agence: 'Agence Test', conso_ep_min: 206, conso_ep_max: 206, emission_ges_min: 8, emission_ges_max: 8 }),
+    cands: [cand('q-ancien-prix', 1, { adresse: '25 BOULEVARD BOISSON 13004 MARSEILLE', identifiant_ban: '13204_1262_00025', conso_ep: 206, emission_ges: 8 })],
+  },
   // Ancienne recherche : annee_construction_max (« construit avant 1955 ») renseignée, annee_construction absente.
   // Le bâtiment (BDNB 1900) contredirait 1955 si la valeur était lue comme une année à ±1 an.
   'q-ancienne': {
@@ -129,6 +134,32 @@ const ADEME_3 = [0, 1, 2].map((i) =>
     _geopoint: `43.31${i}00,5.40${i}00`,
   })
 );
+// Six adresses à la bonne surface (55 m²) réparties sur trois arrondissements (conso 188 / GES 27) : toutes
+// « Très probable » avant la règle d'unicité, donc « Possible » après (plus de 3), arrondissements différents.
+const ADEME_MIXTE = [['13001', 'Rue de la mixte', 1], ['13001', 'Rue de la mixte', 2], ['13006', 'Avenue de la mixte', 3], ['13006', 'Avenue de la mixte', 4], ['13008', 'Boulevard de la mixte', 5], ['13008', 'Boulevard de la mixte', 6]].map(([cp, voie, n], i) =>
+  ademe({
+    numero_dpe: `2613E7${String(i).padStart(6, '0')}M`, identifiant_ban: `132${cp.slice(3)}_9${i}00_0000${n}`, adresse_ban: `${n} ${voie} ${cp} Marseille`,
+    code_postal_ban: cp, conso_5_usages_par_m2_ep: 188, emission_ges_5_usages_par_m2: 27, surface_habitable_logement: 55 + i * 0.1,
+    _geopoint: `43.${28000 + i * 300},5.${37000 + i * 500}`,
+  })
+);
+// Titre des résultats : 100 adresses réparties sur 3 arrondissements (70 dans le 4e, 20 dans le 5e, 10 dans le 1er).
+// `repartition(conso, ges, surface(i), codePostal(i))` : surface en m², arrondissement par rang.
+const repartition = (conso, ges, surface, cpOf, tag) => Array.from({ length: 100 }, (_, i) => {
+  const cp = cpOf(i);
+  return ademe({
+    numero_dpe: `2613E${tag}${String(i).padStart(6, '0')}T`, identifiant_ban: `132${cp.slice(3)}_${tag}${String(i).padStart(3, '0')}_00001`,
+    adresse_ban: `${i + 1} Rue reparti ${tag} ${i + 1} ${cp} Marseille`, code_postal_ban: cp, conso_5_usages_par_m2_ep: conso, emission_ges_5_usages_par_m2: ges,
+    surface_habitable_logement: surface(i), _geopoint: `43.${28000 + i * 11},5.${37000 + i * 13}`,
+  });
+});
+const cp702010 = (i) => (i < 70 ? '13004' : i < 90 ? '13005' : '13001');
+// 181/33 : 2 adresses à la bonne surface (55 m²), le reste en dessous de la tolérance basse pour 21 d'entre elles -> 79 résultats.
+const ADEME_79 = repartition(181, 33, (i) => (i < 2 ? 55 : 45 + (i % 9) * 0.9), cp702010, '8A');
+// 182/33 : 100 résultats, 24 à la bonne surface une fois la tolérance appliquée (« Possible »).
+const ADEME_REPARTI = repartition(182, 33, (i) => (i < 2 ? 55 : 48 + (i % 9) * 0.9), cp702010, '8B');
+// 183/34 : 100 adresses à la bonne surface, 91 dans le 4e et 9 dans le 5e (seuil des 90 %).
+const ADEME_91 = repartition(183, 34, () => 55, (i) => (i < 91 ? '13004' : '13005'), '8C');
 // Adresse sans numéro de voie (« Avenue rampal ») : titre « (numéro non précisé) », position approximative.
 const ADEME_SANSNUM = [
   ademe({ numero_dpe: '2613E6000001W', identifiant_ban: '13204_7000', adresse_ban: 'Avenue rampal 13004 Marseille', conso_5_usages_par_m2_ep: 170, emission_ges_5_usages_par_m2: 24, surface_habitable_logement: 55, _geopoint: '43.3100,5.4000' }),
@@ -205,7 +236,7 @@ http
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.
@@ -224,6 +255,7 @@ http
         return send(res, 201, { id });
       }
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
+      if (id === 'q-erreur-serveur') return send(res, 200, query(id)); // la lecture des candidats échoue (500) : page d'erreur
       const found = fixtures[id]?.q ?? store.dpe_search_query.get(id) ?? null;
       return send(res, 200, found);
     }
@@ -234,6 +266,7 @@ http
         return send(res, 201);
       }
       const qid = (u.searchParams.get('query_id') || '').replace('eq.', '');
+      if (qid === 'q-erreur-serveur') return send(res, 500, { message: 'detail-interne-secret' });
       const rows = fixtures[qid]?.cands ?? store.dpe_candidate.filter((c) => c.query_id === qid);
       return send(res, 200, rows);
     }

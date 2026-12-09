@@ -10,7 +10,6 @@ export function extractedToDraft(e: ExtractedDpe): RechercheDraft {
     etage: e.etage ?? undefined,
     arrondissement: e.arrondissement != null ? `130${String(e.arrondissement).padStart(2, '0')}` : undefined,
     surface: e.surface ?? undefined,
-    prix: e.prix ?? undefined,
     dateDpe: e.dateDpe ?? undefined,
     anneeConstruction: e.anneeConstruction ?? undefined,
     confidence: 0,
