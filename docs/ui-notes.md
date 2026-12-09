@@ -252,3 +252,21 @@ Une recherche lancée sans session est mise en attente (brouillon `resume` en se
 ### Accessibilité (axe)
 
 `tests/accessibilite.spec.ts` (`@axe-core/playwright`, règles WCAG 2.0/2.1 A et AA) sur les pages publiques : accueil, connexion, comment ça marche, mentions légales, confirmation de connexion. Les violations `serious` / `critical` font échouer le test ; `moderate` / `minor` sont listées en avertissement sans faire échouer la suite. Contrôle de focus clavier visible (contour ou anneau à chaque tabulation) sur accueil, connexion, comment ça marche. Résultat actuel : aucune violation. Restent « à vérifier à la main » (axe ne tranche pas) : contraste du texte encre sur le surlignage jaune (`Highlight`, dégradé), calculé à ≈ 12:1.
+
+### Titre des résultats : règle actuelle (information, inchangée)
+
+Construit dans `components/ShortlistView.tsx` à partir des groupes classés (`applyUniquenessRule(rankGroups(groupCandidates(...)))`), textes dans `COPY.results` (`lib/copy.ts`) :
+
+1. **Aucun candidat « Très probable » ni « Possible »** (tous « Peu probable ») → titre « On n'a pas trouvé le bien. », sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … » (critères contredits partout).
+2. **Plus de 3 adresses au meilleur niveau « Possible »** (règle d'unicité : au-delà de 3 adresses, « Très probable » est rétrogradé en « Possible ») → titre neutre « N adresses possibles » (N = nombre d'adresses du meilleur niveau), bandeau « N adresses correspondent à tes critères. Ajoute … pour les départager. » (seulement les critères non renseignés) ; sous-titre « Marseille 4e » seulement si tous les candidats sont dans le même arrondissement et la recherche n'est pas « Tout Marseille », sinon aucun sous-titre.
+3. **Sinon** → titre « Le bien is in the quartier ! » (`lang="en"`), sous-titre « Marseille 4e · N adresse(s) probable(s) » (ou « N adresse(s) probable(s) » sans arrondissement unique).
+4. Si les résultats ont été limités aux 100 meilleures (`?total=`) : ligne « 100 meilleures adresses sur N » sous le titre.
+
+Exemples réels (parcours complet sur le faux backend, `tests/resultats.spec.ts` « titre des résultats ») :
+
+| Situation | Titre | Sous-titre | Autre |
+|---|---|---|---|
+| Adresse unique | Le bien is in the quartier ! | Marseille 4e · 1 adresse probable | — |
+| 3 adresses, même arrondissement | Le bien is in the quartier ! | Marseille 4e · 3 adresses probables | 3 × « Très probable » |
+| 6 adresses à la bonne surface, 3 arrondissements (1er, 6e, 8e) | 6 adresses possibles | aucun | bandeau « 6 adresses correspondent à tes critères. Ajoute la date du DPE, l'année ou l'étage pour les départager. » ; 6 × « Possible » |
+| 130 adresses trouvées | Le bien is in the quartier ! | Marseille 3e · 100 adresses probables | « 100 meilleures adresses sur 130 » ; 3 « Très probable » puis 97 « Peu probable » |

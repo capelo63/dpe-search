@@ -517,3 +517,44 @@ test('prix retiré : ancienne recherche avec un prix s’affiche sans erreur, le
   const row = await (await page.request.get(`http://127.0.0.1:4010/rest/v1/dpe_search_query?id=eq.${body.queryId}`)).json();
   expect(row.listing_prix ?? null).toBeNull();
 });
+
+// --- Titre des résultats : 4 situations réelles (documente la règle actuelle, cf. docs/ui-notes.md) ---
+async function resultsHead(page: Page, url: string) {
+  await page.goto(url);
+  const h1 = await page.getByRole('heading', { level: 1 }).innerText();
+  const text = async (id: string) => ((await page.locator(`[data-testid="${id}"]`).count()) ? (await page.locator(`[data-testid="${id}"]`).innerText()).replace(/\s+/g, ' ') : null);
+  const out = {
+    h1,
+    sousTitre: await text('results-subtitle'),
+    limite: await text('limit-notice'),
+    bandeau: await text('too-many-banner'),
+    badges: await page.locator('[data-testid="confidence-badge"]').allInnerTexts(),
+    cartes: await page.locator('[data-testid="result-card"]').count(),
+  };
+  return out;
+}
+
+test('titre des résultats : adresse unique', async ({ page }) => {
+  const o = await resultsHead(page, '/shortlist/q-boisson');
+  expect(o).toMatchObject({ h1: 'Le bien is in the quartier !', sousTitre: 'Marseille 4e · 1 adresse probable', limite: null, bandeau: null, cartes: 1 });
+});
+test('titre des résultats : 3 adresses dans le même arrondissement', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 160, emissionGes: 22, codesPostaux: ['13004'], surfaceApprox: 54.98, surfaceTolerancePct: 15 });
+  const o = await resultsHead(page, `/shortlist/${body.queryId}`);
+  expect(o).toMatchObject({ h1: 'Le bien is in the quartier !', sousTitre: 'Marseille 4e · 3 adresses probables', limite: null, bandeau: null, cartes: 3 });
+});
+test('titre des résultats : meilleures adresses dans des arrondissements différents', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 188, emissionGes: 27, codesPostaux: ['13001', '13006', '13008'], surfaceApprox: 54.98, surfaceTolerancePct: 15 });
+  const o = await resultsHead(page, `/shortlist/${body.queryId}`);
+  expect(o).toMatchObject({
+    h1: '6 adresses possibles',
+    sousTitre: null, // arrondissements différents : pas de sous-titre d'arrondissement
+    bandeau: "6 adresses correspondent à tes critères. Ajoute la date du DPE, l'année ou l'étage pour les départager.",
+    cartes: 6,
+  });
+});
+test('titre des résultats : plus de 100 résultats', async ({ page }) => {
+  const { body } = await createQuery(page, { consoEp: 199, emissionGes: 20, codesPostaux: ['13003'], surfaceApprox: 60, surfaceTolerancePct: 15 });
+  const o = await resultsHead(page, `/shortlist/${body.queryId}?total=${body.totalAddresses}`);
+  expect(o).toMatchObject({ h1: 'Le bien is in the quartier !', sousTitre: 'Marseille 3e · 100 adresses probables', limite: '100 meilleures adresses sur 130', bandeau: null, cartes: 100 });
+});

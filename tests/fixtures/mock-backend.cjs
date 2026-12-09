@@ -134,6 +134,15 @@ const ADEME_3 = [0, 1, 2].map((i) =>
     _geopoint: `43.31${i}00,5.40${i}00`,
   })
 );
+// Six adresses à la bonne surface (55 m²) réparties sur trois arrondissements (conso 188 / GES 27) : toutes
+// « Très probable » avant la règle d'unicité, donc « Possible » après (plus de 3), arrondissements différents.
+const ADEME_MIXTE = [['13001', 'Rue de la mixte', 1], ['13001', 'Rue de la mixte', 2], ['13006', 'Avenue de la mixte', 3], ['13006', 'Avenue de la mixte', 4], ['13008', 'Boulevard de la mixte', 5], ['13008', 'Boulevard de la mixte', 6]].map(([cp, voie, n], i) =>
+  ademe({
+    numero_dpe: `2613E7${String(i).padStart(6, '0')}M`, identifiant_ban: `132${cp.slice(3)}_9${i}00_0000${n}`, adresse_ban: `${n} ${voie} ${cp} Marseille`,
+    code_postal_ban: cp, conso_5_usages_par_m2_ep: 188, emission_ges_5_usages_par_m2: 27, surface_habitable_logement: 55 + i * 0.1,
+    _geopoint: `43.${28000 + i * 300},5.${37000 + i * 500}`,
+  })
+);
 // Adresse sans numéro de voie (« Avenue rampal ») : titre « (numéro non précisé) », position approximative.
 const ADEME_SANSNUM = [
   ademe({ numero_dpe: '2613E6000001W', identifiant_ban: '13204_7000', adresse_ban: 'Avenue rampal 13004 Marseille', conso_5_usages_par_m2_ep: 170, emission_ges_5_usages_par_m2: 24, surface_habitable_logement: 55, _geopoint: '43.3100,5.4000' }),
@@ -210,7 +219,7 @@ http
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.
