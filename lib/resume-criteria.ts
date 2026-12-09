@@ -1,0 +1,171 @@
+// Critères d'une recherche en attente, portés par l'adresse de retour (`next`) de la connexion pour
+// qu'elle soit reprise même dans un AUTRE navigateur (le brouillon sessionStorage, lui, reste dans
+// l'onglet d'origine). Uniquement des critères de recherche : jamais d'e-mail ni de donnée personnelle.
+//
+// Sécurité : liste blanche de champs, formats stricts, bornes de valeurs, taille limitée ; tout champ
+// inconnu est ignoré, et un champ présent mais invalide (ou en double) invalide l'ensemble — on retombe
+// alors sur le comportement sans critères (accueil).
+import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+
+/** Taille maximale de la chaîne de critères (octets) : bien en deçà des limites d'URL. */
+export const MAX_CRITERIA_LENGTH = 240;
+
+export type ResumeCriteria = {
+  conso?: number;
+  ges?: number;
+  codesPostaux?: string[];
+  toutMarseille?: boolean;
+  surface?: number;
+  etage?: number;
+  annee?: number;
+  dateDpe?: string;
+};
+
+/** Paramètres d'URL autorisés (tout le reste est supprimé). */
+const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd'] as const;
+
+/** Réponses du parcours (chaînes) — seulement les champs utiles ici. */
+type AnswersLike = {
+  conso: string;
+  ges: string;
+  etage: string;
+  codesPostaux: string[];
+  chercherToutMarseille: boolean;
+  surfaceApprox: string;
+  anneeConstruction: string;
+  dateDpe: string;
+};
+
+const DEC = /^\d{1,4}(\.\d{1,2})?$/;
+const num = (s: string) => Number(s.replace(',', '.'));
+const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
+
+function validIsoDate(s: string, today: Date): boolean {
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return false;
+  return y >= 2006 && dt.getTime() <= Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+}
+
+/** Chaîne de requête (sans « ? ») des critères valides des réponses ; vide si rien d'exploitable. */
+export function criteriaQuery(a: AnswersLike, today = new Date()): string {
+  const p = new URLSearchParams();
+  const put = (key: (typeof KEYS)[number], raw: string, ok: (n: number) => boolean) => {
+    const t = raw.trim().replace(',', '.');
+    if (t && DEC.test(t) && ok(Number(t))) p.set(key, t);
+  };
+  put('rc', a.conso, (n) => inRange(n, 1, 1000));
+  put('rg', a.ges, (n) => inRange(n, 0, 300));
+  put('rs', a.surfaceApprox, (n) => inRange(n, 5, 500));
+  const et = a.etage.trim();
+  if (/^-?\d{1,2}$/.test(et) && inRange(Number(et), -1, 60)) p.set('re', et);
+  const an = a.anneeConstruction.trim();
+  if (/^\d{4}$/.test(an) && inRange(Number(an), 1500, today.getFullYear())) p.set('ra', an);
+  if (a.dateDpe && validIsoDate(a.dateDpe, today)) p.set('rd', a.dateDpe);
+  if (a.chercherToutMarseille) p.set('rt', '1');
+  else {
+    const cps = [...new Set(a.codesPostaux)].filter((cp) => (MARSEILLE_CODES_POSTAUX as readonly string[]).includes(cp));
+    if (cps.length) p.set('rz', cps.join(','));
+  }
+  const q = p.toString();
+  return q.length <= MAX_CRITERIA_LENGTH ? q : '';
+}
+
+/**
+ * Critères valides lus dans des paramètres d'URL, ou null (absents, inexploitables, invalides, falsifiés).
+ * Exige au moins une valeur du diagnostic (conso ou GES).
+ */
+export function parseCriteria(params: URLSearchParams, today = new Date()): ResumeCriteria | null {
+  const present = KEYS.filter((k) => params.has(k));
+  if (!present.length) return null;
+  let size = 0;
+  for (const k of present) {
+    const all = params.getAll(k);
+    if (all.length !== 1) return null; // doublon
+    size += k.length + all[0].length + 2;
+  }
+  if (size > MAX_CRITERIA_LENGTH) return null;
+  const out: ResumeCriteria = {};
+  const dec = (k: (typeof KEYS)[number], lo: number, hi: number): number | undefined | 'bad' => {
+    const v = params.get(k);
+    if (v == null) return undefined;
+    return DEC.test(v) && inRange(Number(v), lo, hi) ? Number(v) : 'bad';
+  };
+  const rc = dec('rc', 1, 1000);
+  const rg = dec('rg', 0, 300);
+  const rs = dec('rs', 5, 500);
+  if (rc === 'bad' || rg === 'bad' || rs === 'bad') return null;
+  if (rc !== undefined) out.conso = rc;
+  if (rg !== undefined) out.ges = rg;
+  if (rs !== undefined) out.surface = rs;
+  const re = params.get('re');
+  if (re != null) {
+    if (!/^-?\d{1,2}$/.test(re) || !inRange(Number(re), -1, 60)) return null;
+    out.etage = Number(re);
+  }
+  const ra = params.get('ra');
+  if (ra != null) {
+    if (!/^\d{4}$/.test(ra) || !inRange(Number(ra), 1500, today.getFullYear())) return null;
+    out.annee = Number(ra);
+  }
+  const rd = params.get('rd');
+  if (rd != null) {
+    if (!validIsoDate(rd, today)) return null;
+    out.dateDpe = rd;
+  }
+  const rt = params.get('rt');
+  if (rt != null) {
+    if (rt !== '1') return null;
+    out.toutMarseille = true;
+  }
+  const rz = params.get('rz');
+  if (rz != null) {
+    const cps = rz.split(',');
+    if (cps.length > 16 || new Set(cps).size !== cps.length || !cps.every((cp) => (MARSEILLE_CODES_POSTAUX as readonly string[]).includes(cp))) return null;
+    out.codesPostaux = cps;
+  }
+  if (out.conso === undefined && out.ges === undefined) return null;
+  return out;
+}
+
+/** Réponses du parcours (chaînes) à partir de critères validés. */
+export function criteriaToAnswers(c: ResumeCriteria): Partial<AnswersLike> {
+  return {
+    conso: c.conso != null ? String(c.conso) : '',
+    ges: c.ges != null ? String(c.ges) : '',
+    etage: c.etage != null ? String(c.etage) : '',
+    codesPostaux: c.toutMarseille ? [] : (c.codesPostaux ?? []),
+    chercherToutMarseille: !!c.toutMarseille,
+    surfaceApprox: c.surface != null ? String(c.surface) : '',
+    anneeConstruction: c.annee != null ? String(c.annee) : '',
+    dateDpe: c.dateDpe ?? '',
+  };
+}
+
+const STEPS = ['recap', 'edition', 'conso', 'ges', 'etage', 'quartier', 'surface', 'details'];
+
+/**
+ * Nettoie un `next` pointant vers /recherche : ne garde que queryId (forme stricte), step (connu) et les
+ * critères VALIDES recodés à l'identique ; tout le reste (champ inconnu, valeur falsifiée) est supprimé.
+ */
+export function cleanRechercheNext(next: string): string {
+  const [pathname, query = ''] = next.split('?');
+  if (pathname !== '/recherche') return next;
+  const src = new URLSearchParams(query);
+  const out = new URLSearchParams();
+  const qid = src.get('queryId');
+  if (qid && /^[A-Za-z0-9_-]{1,64}$/.test(qid)) out.set('queryId', qid);
+  const step = src.get('step');
+  if (step && STEPS.includes(step)) out.set('step', step);
+  const crit = parseCriteria(src);
+  if (crit) {
+    for (const k of KEYS) {
+      const v = src.get(k);
+      if (v != null) out.set(k, v);
+    }
+  }
+  const q = out.toString();
+  return q ? `${pathname}?${q}` : pathname;
+}

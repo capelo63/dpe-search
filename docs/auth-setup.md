@@ -41,7 +41,7 @@ Authentication → URL Configuration → **Site URL** :
 | Valeur | Comportement de `/login` |
 |---|---|
 | absente / `false` (défaut) | lien seul : pas de champ de code ; `?error=callback` → « Ce lien doit être ouvert dans le même navigateur que ta demande. Redemande un lien depuis ce navigateur. » |
-| `true` | lien **et** champ de code à 6 chiffres (`verifyOtp`) après l'envoi ; `?error=callback` → « … Saisis plutôt le code reçu par e-mail. » avec le champ de code |
+| `true` | lien **et** champ de code à 6 chiffres (`verifyOtp`) après l'envoi ; `?error=callback` → « Retourne dans l'onglet où tu as lancé ta recherche, ou saisis le code ici pour la retrouver. » avec le champ de code |
 
 **Ordre d'activation** : 1) coller le modèle ci-dessous dans Supabase (Magic Link **et** Confirm signup), 2) envoyer un lien de test et vérifier que l'e-mail contient le code, 3) mettre `NEXT_PUBLIC_AUTH_CODE_ENABLED=true` dans Vercel et **redéployer** (variable `NEXT_PUBLIC_*` : lue à la compilation, un simple changement sans redéploiement n'a aucun effet). Activer l'interrupteur avant le modèle afficherait un champ de code alors que l'e-mail n'en contient pas.
 
@@ -100,3 +100,12 @@ par défaut), et expiration (Email OTP Expiration) à garder à 3600 s ou moins.
   `docs/rls-rollout.md`. Les policies grand ouvertes historiques
   (`dpe_v0_open_*`) et le traçage `warnIfNotOwner` (devenus obsolètes une
   fois le blocage réel actif) ont été retirés à cette occasion.
+
+
+### Phrase à ajouter dans l'e-mail (reprise inter-navigateurs)
+
+Juste à côté du code `{{ .Token }}`, dans les deux modèles : **« Saisis-le dans l'onglet où tu as lancé ta recherche. »** (texte de référence : `COPY.login.emailCodeHint`, `lib/copy.ts`). À mettre à jour côté Supabase à la main ; l'application n'en dépend pas.
+
+### Recherche en attente et autre navigateur
+
+La recherche lancée sans session n'existe que dans le sessionStorage de l'onglet d'origine. Pour qu'un code saisi dans **un autre navigateur** la retrouve, l'adresse de retour (`next`) porte les **critères** de la recherche (`rc` conso, `rg` GES, `rz` codes postaux, `rt` tout Marseille, `rs` surface, `re` étage, `ra` année, `rd` date DPE) : jamais d'e-mail ni de donnée personnelle. `lib/resume-criteria.ts` applique une liste blanche, des formats stricts, des bornes de valeurs et une taille maximale (240 caractères) ; `sanitizeNextPath` nettoie tout `next` vers `/recherche` (champs inconnus supprimés, critères invalides supprimés, adresse externe refusée). En cas d'échec du lien (`/login?error=callback`), `next` est conservé ; après un code valide, la recherche est reprise (écran « Te voilà connecté ! », puis résultats avec le message de bienvenue unique). Critères absents ou invalides : comportement habituel (accueil).

@@ -156,7 +156,26 @@ http
   .createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const p = u.pathname;
+    // CORS : le navigateur appelle directement /auth/v1/* (connexion par code, verifyOtp).
+    res.setHeader('access-control-allow-origin', '*');
+    res.setHeader('access-control-allow-headers', '*');
+    res.setHeader('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      return res.end();
+    }
     if (p === '/health') return send(res, 200, { ok: true });
+    // Connexion par code : envoi du lien/code (sans effet) et vérification du code (n'importe quel code à 6 chiffres
+    // valide, sauf 000000). Le jeton renvoyé n'est pas signé : /auth/v1/user ne le contrôle pas.
+    if (p === '/auth/v1/otp') return send(res, 200, {});
+    if (p === '/auth/v1/verify') {
+      const body = (await readBody(req)) || {};
+      if (!/^\d{6}$/.test(String(body.token || '')) || body.token === '000000') return send(res, 403, { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' });
+      const exp = Math.floor(Date.now() / 1000) + 86400;
+      const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+      const jwt = [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub: `u-${Date.now()}-${Math.random().toString(36).slice(2)}`, aud: 'authenticated', role: 'authenticated', exp }), 'sig'].join('.');
+      return send(res, 200, { access_token: jwt, token_type: 'bearer', expires_in: 86400, expires_at: exp, refresh_token: 'r', user: { id: 'u1', aud: 'authenticated', role: 'authenticated', email: String(body.email || 'test@example.com'), app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } });
+    }
     if (p === '/auth/v1/user') {
       // L'identifiant vient du jeton (un utilisateur par test) : la limite de débit par utilisateur du serveur ne s'accumule pas entre tests.
       let sub = 'u1';

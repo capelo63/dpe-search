@@ -17,6 +17,7 @@ import { Highlight } from '@/components/ui/Highlight';
 import { Logo } from '@/components/ui/Logo';
 import { COPY, districtLabel, dpeDateWarning } from '@/lib/copy';
 import { WELCOME_FLAG } from '@/lib/welcome';
+import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-criteria';
 
 // Ordre des questions du parcours (brief refonte UI) — "quartier" regroupe
 // code postal + "tout Marseille" (une seule question, deux façons d'y
@@ -209,6 +210,16 @@ function RechercheWizard() {
     const draft = readAndClearRechercheDraft();
     const justConnected = searchParams.get('connecte') === '1';
     if (!draft && justConnected) {
+      // Autre navigateur : pas de brouillon, mais les critères validés voyagent dans l'adresse de retour.
+      const crit = parseCriteria(new URLSearchParams(searchParams.toString()));
+      if (crit) {
+        setAnswers((prev) => ({ ...prev, ...criteriaToAnswers(crit) }));
+        setResumeDetails(true);
+        autoResumeRef.current = true;
+        setAutoResume(true);
+        setInitialized(true);
+        return;
+      }
       // Connexion sans recherche en attente : retour à l'accueil, avec un message court.
       router.replace('/?connecte=1');
       return;
@@ -404,7 +415,10 @@ function RechercheWizard() {
           resume: { answers: { ...answers } },
         });
         // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
-        router.push(`/login?next=${encodeURIComponent('/recherche')}&message=connexion-requise`);
+        // Les critères (liste blanche, bornes) voyagent dans `next` : la recherche peut être reprise même si
+        // le lien/code de connexion est utilisé dans un autre navigateur.
+        const crit = criteriaQuery(answers);
+        router.push(`/login?next=${encodeURIComponent(crit ? `/recherche?${crit}` : '/recherche')}&message=connexion-requise`);
         return;
       }
       const body = await res.json();

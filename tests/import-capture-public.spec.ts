@@ -62,7 +62,8 @@ test('sans session : capture → récap visible, aucun passage par /login ; conn
   // Lancement : c'est ici (et seulement ici) que la connexion est demandée.
   await page.getByRole('button', { name: 'Voir les résultats' }).click();
   await page.waitForURL(/\/login\?/);
-  expect(new URL(page.url()).searchParams.get('next')).toBe('/recherche');
+  // Les critères de la recherche (seulement eux) voyagent dans `next` : reprise possible dans un autre navigateur.
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/recherche?rc=172&rg=26&re=5&rz=13004');
   const draft = JSON.parse((await page.evaluate((k) => window.sessionStorage.getItem(k), DRAFT_KEY)) ?? 'null');
   expect(draft.parsed).toMatchObject({ conso: 172, ges: 26, etage: 5, arrondissement: '13004' });
   expect(JSON.stringify(draft)).not.toMatch(/data:image|blob:|iVBOR/);

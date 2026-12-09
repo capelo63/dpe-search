@@ -146,7 +146,9 @@ export const COPY = {
     rateLimited: 'Patiente une minute avant de redemander un lien.',
     sendFailed: 'Impossible d’envoyer le lien pour le moment. Réessaie dans un instant.',
     // Lien ouvert dans un autre navigateur que celui de la demande (cookie PKCE absent).
-    otherBrowser: 'Ce lien doit être ouvert dans le même navigateur que ta demande. Saisis plutôt le code reçu par e-mail.',
+    otherBrowser: "Retourne dans l'onglet où tu as lancé ta recherche, ou saisis le code ici pour la retrouver.",
+    // Texte à placer dans le modèle d'e-mail Supabase, à côté du code (cf. docs/auth-setup.md).
+    emailCodeHint: "Saisis-le dans l'onglet où tu as lancé ta recherche.",
     // Interrupteur désactivé : pas de code, on renvoie vers une nouvelle demande dans ce navigateur.
     otherBrowserNoCode: 'Ce lien doit être ouvert dans le même navigateur que ta demande. Redemande un lien depuis ce navigateur.',
     sentNoCode: 'On t’a envoyé un e-mail. Clique sur le lien qu’il contient, dans le même navigateur que ta demande. Pense aux spams.',

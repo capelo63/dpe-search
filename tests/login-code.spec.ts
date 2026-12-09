@@ -54,7 +54,7 @@ test('code invalide ou expiré : message clair, pas le texte technique', async (
 test('/login?error=callback : message lisible et champ de code visible (lien ouvert dans un autre navigateur)', async ({ page }) => {
   await page.goto('/login?error=callback');
   await expect(page.getByTestId('login-callback-error')).toHaveText(
-    'Ce lien doit être ouvert dans le même navigateur que ta demande. Saisis plutôt le code reçu par e-mail.'
+    "Retourne dans l'onglet où tu as lancé ta recherche, ou saisis le code ici pour la retrouver."
   );
   await expect(page.locator('#code')).toBeVisible();
   await expect(page.locator('#code-email')).toBeVisible();
