@@ -76,7 +76,7 @@ test('sanitizeNextPath : adresse externe refusée, critères nettoyés, retour d
 
 // --- Énergie finale (rf) : entier 200–100 000, mêmes bornes partout (lien de reprise, brouillon, API, OCR) ---
 import { readAndClearRechercheDraft } from '../lib/recherche-draft';
-import { isEnergieFinaleValide } from '../lib/energie-finale';
+import { isEnergieFinaleValide, normalizeEnergieFinale } from '../lib/energie-finale';
 
 test('rf : aller-retour d\'un entier valide, clé ajoutée à la liste blanche', () => {
   const q = criteriaQuery({ ...A, energieFinaleKwh: '7415' }, TODAY);
@@ -87,15 +87,18 @@ test('rf : aller-retour d\'un entier valide, clé ajoutée à la liste blanche',
   expect(P(criteriaQuery(A, TODAY)).has('rf')).toBe(false); // absent : pas de clé
 });
 
-test('rf : hors bornes, non entier ou non numérique → omis à l\'encodage', () => {
-  for (const v of ['199', '100001', '7415.4', '7415,4', 'abc', '7e3', '-300', '0', '']) {
+test('rf : décimales ARRONDIES à la saisie (« 7415,4 » → 7415) ; hors bornes ou non numérique → omis à l\'encodage', () => {
+  for (const [saisie, rf] of [['7415,4', '7415'], ['7415.6', '7416'], ['7 415,49', '7415'], ['199,6', '200']]) {
+    expect(P(criteriaQuery({ ...A, energieFinaleKwh: saisie }, TODAY)).get('rf'), saisie).toBe(rf);
+  }
+  for (const v of ['199', '100001', '199,4', 'abc', '7e3', '-300', '0', '', '7415,4,2']) {
     expect(P(criteriaQuery({ ...A, energieFinaleKwh: v }, TODAY)).has('rf'), v).toBe(false);
   }
   for (const v of ['200', '100000']) expect(P(criteriaQuery({ ...A, energieFinaleKwh: v }, TODAY)).get('rf'), v).toBe(v);
 });
 
 test('rf falsifié dans l\'URL : rejet de l\'ensemble (null)', () => {
-  for (const v of ['199', '100001', '7415.4', 'abc', '7e3', '-300', '0', '', '07415x', '1000000']) {
+  for (const v of ['199', '100001', '7415.4', '7415,4', 'abc', '7e3', '-300', '0', '', '07415x', '1000000']) { // le lien est STRICT : l'application n'y écrit qu'un entier
     expect(parseCriteria(P(`rc=177&rg=29&rf=${v}`), TODAY), v).toBeNull();
   }
   expect(parseCriteria(P('rc=177&rg=29&rf=200'), TODAY)?.energieFinale).toBe(200);
@@ -104,6 +107,7 @@ test('rf falsifié dans l\'URL : rejet de l\'ensemble (null)', () => {
 
 test('même définition partout : isEnergieFinaleValide', () => {
   expect([199, 200, 7415, 100000, 100001, 7415.4, NaN, '7415', null].map(isEnergieFinaleValide)).toEqual([false, true, true, true, false, false, false, false, false]);
+  expect(['7415,4', '7415.6', ' 7 415 ', 7415.4, 199.4, 199.6, 100000.4, '100001', 'abc', '7e3', '-300', '', null].map(normalizeEnergieFinale)).toEqual([7415, 7416, 7415, 7415, undefined, 200, 100000, undefined, undefined, undefined, undefined, undefined, undefined]);
 });
 
 test('brouillon sessionStorage : énergie finale hors bornes écartée à la lecture (JSON non contrôlé)', () => {
@@ -112,13 +116,18 @@ test('brouillon sessionStorage : énergie finale hors bornes écartée à la lec
   const put = (parsed: Record<string, unknown>, answers?: Record<string, unknown>) =>
     store.set('ouestcebien:recherche-draft', JSON.stringify({ raw: '', parsed, ...(answers ? { resume: { answers } } : {}) }));
   try {
-    for (const bad of [199, 100001, 7415.4, '7415', -5]) {
+    for (const bad of [199, 100001, '7415', -5]) {
       put({ conso: 148, energieFinaleKwh: bad }, { energieFinaleKwh: String(bad) });
       const d = readAndClearRechercheDraft()!;
       expect(d.parsed.energieFinaleKwh, String(bad)).toBeUndefined();
       expect(d.parsed.conso).toBe(148);
       expect(d.resume!.answers.energieFinaleKwh, String(bad)).toBe(bad === '7415' ? '7415' : '');
     }
+    // Décimale du brouillon : arrondie, pas écartée.
+    put({ conso: 148, energieFinaleKwh: 7415.4 }, { energieFinaleKwh: '7415,4' });
+    const arr = readAndClearRechercheDraft()!;
+    expect(arr.parsed.energieFinaleKwh).toBe(7415);
+    expect(arr.resume!.answers.energieFinaleKwh).toBe('7415');
     put({ conso: 148, energieFinaleKwh: 7415 }, { energieFinaleKwh: '7415' });
     const ok = readAndClearRechercheDraft()!;
     expect(ok.parsed.energieFinaleKwh).toBe(7415);

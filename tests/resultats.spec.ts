@@ -641,7 +641,7 @@ test('énergie finale : Duclaux (7415,4 contre 7415) remonte « Très probable �
   await expect(cards.nth(0)).toContainText('39 Rue Emile Duclaux');
   const duclaux = cards.filter({ hasText: '39 Rue Emile Duclaux' });
   await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
-  await expect(duclaux).toContainText('année différente : 1920 dans le DPE');
+  await expect(duclaux).toContainText('année différente : 1920 (DPE)');
   await expect(duclaux).toContainText('7415,4 kWh/an d\'énergie finale');
   // Les voisines (pas d'EF dans l'ADEME) : l'EF saisie n'est jamais « contredite », elles restent « non vérifiée ».
   await expect(cards.filter({ hasText: 'Rue Voisine Haute' })).not.toContainText('Contredit énergie');

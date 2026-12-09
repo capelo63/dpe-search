@@ -104,3 +104,5 @@ Fixtures : `real-figaro-ges25` (cas GES 25 → 29, **reconstruite** à partir de
 ## Énergie finale annuelle (kWh/an)
 
 Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers (« 7 » « 415 ») ; plausible 200–100 000. Fiabilité « ancre » si « finale » est sur la ligne ou la ligne au-dessus, « repli » (à vérifier) pour un total isolé, absente si plusieurs totaux sans « finale ». Jamais confondue avec la consommation par m².
+
+**Unité abîmée / « finale » flou** : un mot qui COMMENCE par « kWh » est accepté comme unité d'un total annuel (cas réel Bien'ici : « 7415 » + « kWh/mŸ » + « an ») seulement si le nombre à gauche vaut au moins 1000 et si le mot ne contient pas « an » (« kWh/m²/an », « kWhymŸan » sont des unités PAR m²). Sous 1000, seule l'unité exacte « kWh/an » vaut. « finale » est reconnu de façon floue (`final` ou `f` + 0 à 2 caractères + `nale` : « frnale »). Sur la capture réelle Bien'ici : 7415 lu, fiabilité « repli » (le mot « frnale » est sur une boîte dégénérée, sans ancrage) ; SeLoger et Figaro réels n'affichent aucun total annuel : rien n'est lu.

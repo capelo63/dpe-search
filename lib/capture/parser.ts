@@ -699,13 +699,23 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
 // « final(e) » est sur la même ligne ou la ligne au-dessus ; « repli » (à vérifier) sinon, car un total « kWh/an » peut
 // aussi être l'énergie primaire ; plusieurs totaux sans « finale » → rien (on ne devine pas).
 const KWH_AN = /^k[wvyu][hn]\s*[\/y|]\s*an\b/;
+// Unité abîmée par l'OCR (« kWh/mŸ » + « an » pour « kWh/an » sur une vraie capture Bien'ici) : tout mot qui COMMENCE par
+// « kWh » est accepté, mais seulement si le nombre à gauche vaut au moins 1000 (une consommation par m² n'atteint jamais
+// 1000 : ce ne peut être qu'un total annuel). Sous 1000, seule l'unité exacte « kWh/an » vaut.
+const KWH_PREFIX = /^k[wvyu][hn]/;
+const KWH_PREFIX_MIN = 1000;
+// « finale » abîmé (« frnale ») : « final » ou f + 0 à 2 caractères + « nale ».
+const FINALE = /final|f.{0,2}nale/;
 
 function parseEnergieFinale(lines: W[][]): { v: number | null; rel: Reliability; why: string } {
   type Hit = { value: number; finale: boolean };
   const hits: Hit[] = [];
   lines.forEach((ln, li) => {
     ln.forEach((w, i) => {
-      if (!KWH_AN.test(norm(w.text))) return;
+      const unit = norm(w.text);
+      const exact = KWH_AN.test(unit);
+      // Unité abîmée : sans « an » dans le même mot (« kWh/m²/an », « kWhymŸan » sont les unités PAR m², jamais un total).
+      if (!exact && (!KWH_PREFIX.test(unit) || /an/.test(unit.slice(3)))) return;
       // Groupes de chiffres immédiatement à gauche de l'unité (écart < 2,5 hauteurs de caractère).
       const groups: string[] = [];
       let x = w.x0;
@@ -720,8 +730,9 @@ function parseEnergieFinale(lines: W[][]): { v: number | null; rel: Reliability;
       if (groups.length > 1 && !groups.slice(1).every((g) => g.length === 3)) groups.splice(0, groups.length - 1);
       const value = Number(groups.join(''));
       if (!plausible('energieFinaleKwh', value)) return;
+      if (!exact && value < KWH_PREFIX_MIN) return;
       const nearby = [ln, lines[li - 1] ?? []].flat();
-      const finale = nearby.some((o) => /final/.test(norm(o.text)));
+      const finale = nearby.some((o) => FINALE.test(norm(o.text)));
       hits.push({ value, finale });
     });
   });

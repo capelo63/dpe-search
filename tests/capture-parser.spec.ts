@@ -279,3 +279,44 @@ test.describe('Recoupement conso / GES entre les deux panneaux', () => {
     }
   });
 });
+
+// ---------- Énergie finale : unité abîmée par l'OCR (« kWh/mŸ » + « an »), « finale » flou ----------
+test.describe('Énergie finale annuelle : OCR abîmé', () => {
+  test('capture réelle Bien’ici : « 7415 kWh/mŸ an (énergie frnale » → 7415 lu, à vérifier ; conso/GES inchangés', () => {
+    const e = run('real-bienici');
+    expect(e.energieFinaleKwh).toBe(7415);
+    expect(e.reliability.energieFinaleKwh).toBe('repli'); // « frnale » est sur une boîte dégénérée : pas d'ancrage
+    expect(e).toMatchObject({ consoKwh: 148, gesKg: 32 });
+  });
+
+  test('captures réelles SeLoger / Figaro (sans total annuel) : aucune énergie finale, rien ne change', () => {
+    for (const n of ['real-seloger', 'real-figaro', 'real-figaro-ges25']) {
+      const e = run(n);
+      expect(e.energieFinaleKwh, n).toBeNull();
+      expect(e.reliability.energieFinaleKwh, n).toBe('absent');
+    }
+  });
+
+  test('unité commençant par « kWh » : acceptée seulement si le nombre vaut au moins 1000', () => {
+    const lu = (...mots: ReturnType<typeof wd>[]) => parseCapture(ocr(...mots), TODAY).extracted;
+    // 7 415 + « kWh/mŸ » abîmé : total annuel.
+    expect(lu(wd('7', 100, 400, 30), wd('415', 120, 400, 30), wd('kWh/mŸ', 170, 400, 30)).energieFinaleKwh).toBe(7415);
+    // 172 + « kWh/m².an » : conso par m², PAS une énergie finale.
+    expect(lu(wd('172', 100, 400, 30), wd('kWh/m².an', 170, 400, 30)).energieFinaleKwh).toBeNull();
+    // 210 + « kWh/mŸ » (conso) : idem.
+    expect(lu(wd('210', 100, 400, 30), wd('kWh/mŸ', 160, 400, 30)).energieFinaleKwh).toBeNull();
+    // L'unité exacte « kWh/an » reste acceptée sous 1000 (800 kWh/an).
+    expect(lu(wd('800', 100, 400, 30), wd('kWh/an', 160, 400, 30)).energieFinaleKwh).toBe(800);
+  });
+
+  test('« finale » reconnu de façon floue (« frnale », « fina1e ») → fiabilité « ancre »', () => {
+    for (const mot of ['finale', 'frnale', 'fnale', 'Finale']) {
+      const e = parseCapture(ocr(wd('énergie', 100, 360, 24), wd(mot, 190, 360, 24), wd('7415', 100, 400, 30), wd('kWh/mŸ', 190, 400, 30)), TODAY).extracted;
+      expect(e.energieFinaleKwh, mot).toBe(7415);
+      expect(e.reliability.energieFinaleKwh, mot).toBe('ancre');
+    }
+    // Sans le mot : « repli » (à vérifier), pas « ancre ».
+    const sans = parseCapture(ocr(wd('7415', 100, 400, 30), wd('kWh/mŸ', 190, 400, 30)), TODAY).extracted;
+    expect(sans.reliability.energieFinaleKwh).toBe('repli');
+  });
+});

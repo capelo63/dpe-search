@@ -537,6 +537,7 @@ test('année, deux sources : une seule source ; d\'accord ; en désaccord dont u
   // Période contredite + BDNB contredite : les deux sont nommées.
   expect(a({ periodeConstruction: 'avant 1948', bdnbAnneeConstruction: 1900, anneeConstructionAdeme: null, }).crit.status).toBe('unverified'); // avant 1948 = 3 ans : « proche »
   expect(a({ periodeConstruction: '1975-1980', bdnbAnneeConstruction: 1904 }).crit).toMatchObject({ status: 'contradicted', label: 'année différente : 1904 (BDNB) et période du DPE 1975-1980' });
+});
 
 // --- Énergie finale (kWh/an) : confirmée à ±1, jamais contredite ---
 test('énergie finale : 7415,4 contre 7415 confirmée (±1) ; écart > 1 → non vérifiée, jamais contredite', () => {
@@ -566,13 +567,19 @@ test('énergie finale : jamais au-dessus d\'une surface contredite (pénalité d
 });
 
 // API /api/queries : l'énergie finale (kWh/an) est un entier entre 200 et 100 000 (aucune contrainte SQL derrière).
-test('schéma API : énergie finale entière 200–100 000, sinon refusée', () => {
+test('schéma API : énergie finale 200–100 000, décimales arrondies, sinon refusée', () => {
   const base = { consoEp: 148, emissionGes: 32, codesPostaux: ['13004'] };
   const ef = (v: unknown) => newSearchQuerySchema.safeParse({ ...base, energieFinaleKwh: v });
   expect(ef(7415).success).toBe(true);
   expect(ef('7415').success).toBe(true);
   expect(ef(200).success).toBe(true);
   expect(ef(100000).success).toBe(true);
-  for (const bad of [199, 100001, 7415.4, 0, -300]) expect(ef(bad).success, String(bad)).toBe(false);
+  for (const bad of [199, 100001, 0, -300, 'abc', '7e3']) expect(ef(bad).success, String(bad)).toBe(false);
+  // Décimales arrondies à l'entier (l'annonce affiche un entier) : « 7415,4 » → 7415, 7415.6 → 7416.
+  for (const [saisie, attendu] of [['7415,4', 7415], [7415.4, 7415], [7415.6, 7416], ['7 415', 7415]] as const) {
+    const r = ef(saisie);
+    expect(r.success, String(saisie)).toBe(true);
+    if (r.success) expect(r.data.energieFinaleKwh, String(saisie)).toBe(attendu);
+  }
   expect(newSearchQuerySchema.safeParse(base).success).toBe(true); // facultative
 });
