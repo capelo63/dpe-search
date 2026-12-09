@@ -133,8 +133,10 @@ export const COPY = {
     // Plus d'adresses trouvées que la limite : seules les meilleures sont gardées.
     bestAddresses: (shown: number, total: number) => `${shown} meilleures adresses sur ${total}`,
     // Valeurs du DPE : seulement celles qui diffèrent de la valeur saisie.
-    inDpe: (conso: string | null, ges: string | null) =>
-      [conso ? `${conso} kWh/m²/an` : null, ges ? `${ges} kg CO₂/m²/an` : null].filter(Boolean).join(' · ') + ' dans le DPE',
+    inDpe: (conso: string | null, ges: string | null, energieFinale: string | null = null) =>
+      [conso ? `${conso} kWh/m²/an` : null, ges ? `${ges} kg CO₂/m²/an` : null, energieFinale ? `${energieFinale} kWh/an d'énergie finale` : null]
+        .filter(Boolean)
+        .join(' · ') + ' dans le DPE',
     // Trop d'adresses au meilleur niveau : titre neutre + bandeau (règle d'unicité).
     possibleTitle: (n: number) => `${n} adresses possibles`,
     // `missing` : seulement les champs NON renseignés, dans l'ordre surface, arrondissement, date du DPE, année, étage.

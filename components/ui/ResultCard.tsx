@@ -21,6 +21,7 @@ export function ResultCard({
   isTop,
   consoSaisie,
   gesSaisie,
+  energieSaisie = null,
   kept,
   discarded,
   onLocate,
@@ -33,6 +34,8 @@ export function ResultCard({
   /** Valeurs saisies : la ligne « dans le DPE » n'affiche que celles qui diffèrent. */
   consoSaisie: number | null;
   gesSaisie: number | null;
+  /** Énergie finale saisie (kWh/an) : si elle est saisie, la valeur du DPE est montrée quand elle diffère. */
+  energieSaisie?: number | null;
   kept: boolean;
   discarded: boolean;
   onLocate: () => void;
@@ -137,10 +140,11 @@ export function ResultCard({
                   v != null && saisie != null && Math.abs(v - saisie) > 1e-9;
                 const conso = differs(m.consoEp, consoSaisie) ? String(m.consoEp).replace('.', ',') : null;
                 const ges = differs(m.emissionGes, gesSaisie) ? String(m.emissionGes).replace('.', ',') : null;
-                return conso || ges ? (
+                const energie = differs(m.consoEfAdeme ?? null, energieSaisie) ? String(m.consoEfAdeme).replace('.', ',') : null;
+                return conso || ges || energie ? (
                   <span data-testid="dpe-values">
                     {' · '}
-                    {COPY.results.inDpe(conso, ges)}
+                    {COPY.results.inDpe(conso, ges, energie)}
                   </span>
                 ) : null;
               })()}

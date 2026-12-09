@@ -276,3 +276,7 @@ Exemples réels (parcours complet sur le faux backend, `tests/titre-resultats.sp
 | 100 adresses 70/20/10, 24 « Possible » | titre 24 adresses possibles, sans sous-titre | inchangé (24 répartis sur 3 arrondissements, < 90 %) |
 | 91 adresses sur 100 dans le 4e, toutes « Possible » | titre 100 adresses possibles, sans sous-titre | titre inchangé, sous-titre « Marseille 4e » |
 | 6 adresses (1er, 6e, 8e) dont on écarte 4 | titre figé « 6 adresses possibles » avec 2 cartes | 6 → 5 → 4 « adresses possibles », puis « Le bien is in the quartier ! » + « 3 adresses possibles », puis « Marseille 1er · 2 adresses possibles » |
+
+## Énergie finale (kWh/an)
+
+Champ facultatif (capture d'écran, « Pour affiner », lien de reprise `rf`). Le moteur compare la valeur saisie à `conso_5_usages_ef` (total annuel ADEME) : **confirmée à ±1 kWh/an**, sinon non vérifiée — **jamais contredite** (une annonce peut afficher l'énergie primaire ou un arrondi). Poids 2 au pré-classement BDNB, toujours après la pénalité de contradiction : elle ne remonte jamais une surface contredite. Lorsque énergie finale **et** date sont confirmées, une année seule contredite ne plafonne plus à « Possible ». Détail de carte : « 7415,4 kWh/an d'énergie finale dans le DPE ». Migration : `supabase/migrations/20261209_dpe_energie_finale.sql` (à jouer à la main avant déploiement).

@@ -19,10 +19,11 @@ export type ResumeCriteria = {
   etage?: number;
   annee?: number;
   dateDpe?: string;
+  energieFinale?: number;
 };
 
 /** Paramètres d'URL autorisés (tout le reste est supprimé). */
-const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd'] as const;
+const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd', 'rf'] as const;
 
 /** Réponses du parcours (chaînes) — seulement les champs utiles ici. */
 type AnswersLike = {
@@ -34,9 +35,11 @@ type AnswersLike = {
   surfaceApprox: string;
   anneeConstruction: string;
   dateDpe: string;
+  energieFinaleKwh?: string;
 };
 
 const DEC = /^\d{1,4}(\.\d{1,2})?$/;
+const EF = /^\d{3,6}(\.\d{1,2})?$/;
 const num = (s: string) => Number(s.replace(',', '.'));
 const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
 
@@ -64,6 +67,8 @@ export function criteriaQuery(a: AnswersLike, today = new Date()): string {
   const an = a.anneeConstruction.trim();
   if (/^\d{4}$/.test(an) && inRange(Number(an), 1500, today.getFullYear())) p.set('ra', an);
   if (a.dateDpe && validIsoDate(a.dateDpe, today)) p.set('rd', a.dateDpe);
+  const ef = (a.energieFinaleKwh ?? '').trim().replace(',', '.');
+  if (EF.test(ef) && inRange(Number(ef), 200, 100000)) p.set('rf', ef);
   if (a.chercherToutMarseille) p.set('rt', '1');
   else {
     const cps = [...new Set(a.codesPostaux)].filter((cp) => (MARSEILLE_CODES_POSTAUX as readonly string[]).includes(cp));
@@ -115,6 +120,11 @@ export function parseCriteria(params: URLSearchParams, today = new Date()): Resu
     if (!validIsoDate(rd, today)) return null;
     out.dateDpe = rd;
   }
+  const rf = params.get('rf');
+  if (rf != null) {
+    if (!EF.test(rf) || !inRange(Number(rf), 200, 100000)) return null;
+    out.energieFinale = Number(rf);
+  }
   const rt = params.get('rt');
   if (rt != null) {
     if (rt !== '1') return null;
@@ -141,6 +151,7 @@ export function criteriaToAnswers(c: ResumeCriteria): Partial<AnswersLike> {
     surfaceApprox: c.surface != null ? String(c.surface) : '',
     anneeConstruction: c.annee != null ? String(c.annee) : '',
     dateDpe: c.dateDpe ?? '',
+    energieFinaleKwh: c.energieFinale != null ? String(c.energieFinale) : '',
   };
 }
 

@@ -26,6 +26,7 @@ export type SearchQueryRow = {
   // lue ni écrite — sens différent de annee_construction (année ±1 an).
   annee_construction: number | null;
   date_dpe: string | null;
+  energie_finale_kwh?: number | null;
   chercher_tout_marseille: boolean;
   listing_url: string | null;
   listing_agence: string | null;
@@ -56,6 +57,7 @@ export function searchQueryFromRow(row: SearchQueryRow): SearchQuery {
     nbNiveauMax: row.nb_niveau_max,
     anneeConstruction: row.annee_construction ?? null,
     dateDpe: row.date_dpe,
+    energieFinaleKwh: row.energie_finale_kwh ?? null,
     chercherToutMarseille: row.chercher_tout_marseille,
     listingUrl: row.listing_url,
     listingAgence: row.listing_agence,
@@ -83,6 +85,7 @@ export function searchQueryToInsertRow(q: NewSearchQuery): Omit<SearchQueryRow, 
     nb_niveau_max: q.nbNiveauMax,
     annee_construction: q.anneeConstruction,
     date_dpe: q.dateDpe,
+    energie_finale_kwh: q.energieFinaleKwh,
     chercher_tout_marseille: q.chercherToutMarseille,
     listing_url: q.listingUrl,
     listing_agence: q.listingAgence,
@@ -106,6 +109,7 @@ export type CandidateRow = {
   date_visite_diagnostiqueur: string | null;
   date_reception_dpe: string | null;
   ademe_etage: number | null;
+  ademe_conso_ef?: number | null;
   ademe_annee_construction: number | null;
   ademe_periode_construction: string | null;
   bdnb_annee_construction: number | null;
@@ -137,6 +141,7 @@ export function candidateFromRow(row: CandidateRow): Candidate {
     dateVisiteDiagnostiqueur: row.date_visite_diagnostiqueur,
     dateReceptionDpe: row.date_reception_dpe,
     etageAdeme: row.ademe_etage ?? null,
+    consoEfAdeme: row.ademe_conso_ef ?? null,
     anneeConstructionAdeme: row.ademe_annee_construction,
     periodeConstruction: row.ademe_periode_construction,
     bdnbAnneeConstruction: row.bdnb_annee_construction,
@@ -168,6 +173,7 @@ export function candidateToInsertRow(c: NewCandidate): Omit<CandidateRow, 'id' |
     date_visite_diagnostiqueur: c.dateVisiteDiagnostiqueur,
     date_reception_dpe: c.dateReceptionDpe,
     ademe_etage: c.etageAdeme,
+    ademe_conso_ef: c.consoEfAdeme,
     ademe_annee_construction: c.anneeConstructionAdeme,
     ademe_periode_construction: c.periodeConstruction,
     bdnb_annee_construction: c.bdnbAnneeConstruction,

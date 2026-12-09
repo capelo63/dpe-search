@@ -10,11 +10,28 @@ const TODAY = new Date('2026-12-06');
 const run = (n: string) => parseCapture(load(n), TODAY).extracted;
 
 test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
-  test('SeLoger : chiffre à gauche de l’unité, totaux/énergie finale ignorés', () => {
+  // Évolution : l'énergie finale (« Soit 7 415 kWh/an ») n'est plus « ignorée » mais lue dans son propre champ facultatif.
+  // Ce qui NE change PAS : elle n'est jamais prise pour la consommation (172 et pas 210 ni 7415), ni le GES.
+  test('SeLoger : chiffre à gauche de l’unité ; l’énergie finale annuelle est lue à part (7 415 kWh/an), jamais confondue avec la conso', () => {
     const e = run('seloger-fenetre');
-    expect(e).toMatchObject({ consoKwh: 172, gesKg: 26, surface: 50.1, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: 4 });
+    expect(e).toMatchObject({ consoKwh: 172, gesKg: 26, surface: 50.1, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: 4, energieFinaleKwh: 7415 });
     expect(e.reliability.consoKwh).toBe('ancre');
     expect(e.reliability.gesKg).toBe('ancre');
+    expect(e.reliability.energieFinaleKwh).toBe('ancre'); // « Énergie finale » sur la ligne au-dessus
+  });
+
+  test('Bien’ici : « 7 415 kWh/an » sans le mot « finale » → lu mais « à vérifier » (peut être l’énergie primaire)', () => {
+    const e = run('bienici-page');
+    expect(e.energieFinaleKwh).toBe(7415);
+    expect(e.reliability.energieFinaleKwh).toBe('repli');
+  });
+
+  test('énergie finale : absente quand aucun total « kWh/an » n’est lu (fixtures sans total)', () => {
+    for (const n of ['figaro-fenetre', 'colle-virgule', 'aberrantes', 'floue']) {
+      const e = run(n);
+      expect(e.energieFinaleKwh, n).toBeNull();
+      expect(e.reliability.energieFinaleKwh, n).toBe('absent');
+    }
   });
 
   test('Bien’ici : gros chiffres, unité en dessous, astérisque ignoré', () => {
@@ -64,7 +81,7 @@ test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
     expect(ExtractedDpeSchema.safeParse(e).success).toBe(true);
     expect(ExtractedDpeSchema.safeParse({ ...e, texte: 'annonce' }).success).toBe(false);
     expect(Object.keys(e).sort()).toEqual(
-      ['anneeConstruction', 'arrondissement', 'consoKwh', 'dateDpe', 'etage', 'gesKg', 'reliability', 'surface'].sort()
+      ['anneeConstruction', 'arrondissement', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'reliability', 'surface'].sort()
     );
   });
 });

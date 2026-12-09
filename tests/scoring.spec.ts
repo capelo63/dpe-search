@@ -537,4 +537,30 @@ test('année, deux sources : une seule source ; d\'accord ; en désaccord dont u
   // Période contredite + BDNB contredite : les deux sont nommées.
   expect(a({ periodeConstruction: 'avant 1948', bdnbAnneeConstruction: 1900, anneeConstructionAdeme: null, }).crit.status).toBe('unverified'); // avant 1948 = 3 ans : « proche »
   expect(a({ periodeConstruction: '1975-1980', bdnbAnneeConstruction: 1904 }).crit).toMatchObject({ status: 'contradicted', label: 'année différente : 1904 (BDNB) et période du DPE 1975-1980' });
+
+// --- Énergie finale (kWh/an) : confirmée à ±1, jamais contredite ---
+test('énergie finale : 7415,4 contre 7415 confirmée (±1) ; écart > 1 → non vérifiée, jamais contredite', () => {
+  const q: ScoringQuery = { ...BASE_QUERY, energieFinaleKwh: 7415 };
+  const ok = scoreCandidate(q, candidate({ consoEfAdeme: 7415.4 }));
+  expect(ok.confirmed.some((c) => c.key === 'energie')).toBe(true);
+  const bord = scoreCandidate(q, candidate({ consoEfAdeme: 7416 }));
+  expect(bord.confirmed.some((c) => c.key === 'energie')).toBe(true);
+  const loin = scoreCandidate(q, candidate({ consoEfAdeme: 9000 }));
+  expect(loin.confirmed.some((c) => c.key === 'energie')).toBe(false);
+  expect(loin.contradicted.some((c) => c.key === 'energie')).toBe(false);
+  const absent = scoreCandidate(q, candidate({ consoEfAdeme: null }));
+  expect(absent.contradicted).toHaveLength(0);
+  expect(absent.confirmed.some((c) => c.key === 'energie')).toBe(false);
+});
+
+test('énergie finale : jamais au-dessus d\'une surface contredite (pénalité d\'abord, poids ensuite)', () => {
+  const q: ScoringQuery = { ...BASE_QUERY, surfaceMin: 50, surfaceMax: 60, energieFinaleKwh: 7415 };
+  const surfaceKo = scoreCandidate(q, candidate({ surfaceHabitable: 30, consoEfAdeme: 7415 }));
+  const surfaceNeutre = scoreCandidate(q, candidate({ surfaceHabitable: null, consoEfAdeme: null }));
+  expect(surfaceKo.contradicted.some((c) => c.key === 'surface')).toBe(true);
+  expect(surfaceKo.level).toBe('peu_probable');
+  expect(comparePreRank(surfaceNeutre, surfaceKo)).toBeLessThan(0);
+  expect(evidenceWeight(scoreCandidate(q, candidate({ surfaceHabitable: 55, consoEfAdeme: 7415 })))).toBeGreaterThan(
+    evidenceWeight(scoreCandidate(q, candidate({ surfaceHabitable: 55, consoEfAdeme: null }))),
+  );
 });

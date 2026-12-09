@@ -311,6 +311,7 @@ export function ShortlistView({
                   rank={index + 1}
                   consoSaisie={query.consoEpMin}
                   gesSaisie={query.emissionGesMin}
+                  energieSaisie={query.energieFinaleKwh}
                   isTop={index === 0 && g.primary.level !== 'peu_probable'}
                   kept={g.primary.status === 'confirme'}
                   discarded={g.primary.status === 'ecarte'}
