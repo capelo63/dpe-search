@@ -54,3 +54,23 @@
   transform: scale(1.35);
   filter: drop-shadow(0 0 3px rgba(20, 33, 61, 0.5));
 }
+
+/* Carte (MapLibre) : cibles tactiles de 44 px pour les boutons de zoom/boussole ; le bouton « i » de
+   l'attribution (obligatoire) passe aussi à 44 px, icône centrée. Sélecteurs
+   renforcés : la feuille de style de MapLibre est chargée après la nôtre. */
+.maplibregl-ctrl.maplibregl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+}
+.maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact,
+.maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding-right: 44px;
+}
+.maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+  width: 44px;
+  height: 44px;
+  top: 50%;
+  transform: translateY(-50%);
+  background-position: center;
+  background-repeat: no-repeat;
+}

@@ -96,6 +96,12 @@ export default defineConfig({
       testMatch: ['resultats.spec.ts', 'reprise.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3921' },
     },
+    // Audit mobile (360 / 390 px) sur le faux backend : tests/audit-mobile.spec.ts.
+    {
+      name: 'mobile-audit',
+      testMatch: ['audit-mobile.spec.ts'],
+      use: { ...devices['Pixel 7'], baseURL: 'http://localhost:3921' },
+    },
     {
       name: 'auth-code-on',
       testMatch: ['login-code.spec.ts', 'lien-confirm.spec.ts', 'indexation-ouverte.spec.ts', 'pied-de-page-mailto.spec.ts'],

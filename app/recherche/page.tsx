@@ -565,7 +565,7 @@ function RechercheWizard() {
                     set('ges', '');
                     goNext(1);
                   }}
-                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                  className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
                   Je ne sais pas, passer
                 </button>
@@ -605,7 +605,7 @@ function RechercheWizard() {
                     set('etage', '');
                     goNext(2);
                   }}
-                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                  className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
                   Je ne sais pas, passer
                 </button>
@@ -708,7 +708,7 @@ function RechercheWizard() {
                     set('surfaceApprox', '');
                     goNext(4);
                   }}
-                  className="block w-full text-center text-sm font-bold text-muted-foreground hover:underline"
+                  className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
                   Je ne sais pas, passer
                 </button>
@@ -1048,7 +1048,7 @@ function DetailsStep({
       </div>
 
       <details className="mt-6 rounded-card border border-border bg-card p-5" open={expanded || Boolean(fieldErrors.surfaceApprox)} onToggle={(e) => setExpanded(e.currentTarget.open)}>
-        <summary className="cursor-pointer text-sm font-bold text-ink">Ajouter des détails sur l&apos;annonce</summary>
+        <summary className="-my-3 cursor-pointer py-3 text-sm font-bold text-ink">Ajouter des détails sur l&apos;annonce</summary>
 
         <DetailsFields answers={answers} set={set} fieldErrors={fieldErrors} />
       </details>

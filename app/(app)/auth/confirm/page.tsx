@@ -54,7 +54,7 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
           </Button>
         </form>
         <p className="mt-4 text-center text-xs text-muted-foreground">
-          <Link href="/" className="hover:underline">
+          <Link href="/" className="inline-flex min-h-[44px] items-center hover:underline">
             Retour à l’accueil
           </Link>
         </p>

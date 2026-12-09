@@ -231,7 +231,7 @@ export function ShortlistView({
         <button
           type="button"
           onClick={() => setShowDiscarded((v) => !v)}
-          className="text-sm font-bold text-primary hover:underline"
+          className="inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
         >
           {showDiscarded
             ? 'Masquer les candidats écartés'

@@ -24,25 +24,25 @@ export async function AppHeader() {
         <Logo href="/" className="text-lg" />
         <nav className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-sm font-bold">
           {user && (
-            <Link href="/historique" className="text-ink-secondary hover:text-ink">
+            <Link href="/historique" className="inline-flex min-h-[44px] items-center text-ink-secondary hover:text-ink">
               Mes recherches
             </Link>
           )}
-          <Link href="/#comment-ca-marche" className="hidden text-ink-secondary hover:text-ink sm:inline">
+          <Link href="/#comment-ca-marche" className="hidden min-h-[44px] items-center text-ink-secondary hover:text-ink sm:inline-flex">
             Comment ça marche
           </Link>
           {user ? (
             <div className="flex items-center gap-3">
               <span className="hidden text-ink-secondary sm:inline">{user.email}</span>
               <form action="/logout" method="POST">
-                <Button variant="secondary" type="submit" className="min-h-0 px-4 py-2 text-xs sm:text-sm">
+                <Button variant="secondary" type="submit" className="px-4 py-2 text-xs sm:text-sm">
                   Se déconnecter
                 </Button>
               </form>
             </div>
           ) : (
             !isLoginPage && (
-              <Button variant="secondary" href="/login" className="min-h-0 px-5 py-2">
+              <Button variant="secondary" href="/login" className="px-5 py-2">
                 Connexion
               </Button>
             )

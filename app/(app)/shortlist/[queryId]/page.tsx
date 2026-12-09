@@ -94,7 +94,7 @@ export default async function ShortlistPage({
       )}
       <Link
         href={`/recherche?queryId=${query.id}`}
-        className="ml-1 text-sm font-bold text-primary hover:underline"
+        className="ml-1 inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
       >
         Modifier la recherche
       </Link>

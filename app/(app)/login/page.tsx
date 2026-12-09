@@ -149,7 +149,7 @@ function LoginForm() {
         )}
 
         {!AUTH_CODE_ENABLED && status === 'sent' ? null : showCode && !requesting ? (
-          <button type="button" className="mt-4 text-sm font-bold text-primary hover:underline" onClick={() => setRequesting(true)}>
+          <button type="button" className="mt-2 inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline" onClick={() => setRequesting(true)}>
             {COPY.login.resend}
           </button>
         ) : (
