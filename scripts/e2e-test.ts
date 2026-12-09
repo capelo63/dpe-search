@@ -429,14 +429,13 @@ function runParseAnnonceTest(): 'ok' | 'fail' {
   const boisson = parseAnnonce(
     'À vendre, 25 Boulevard Boisson, Marseille 4e. Appartement traversant au 2e étage ' +
       "d'un bel immeuble ancien. DPE : conso 206 kWh/m²/an, émissions 8 kg CO2/m²/an. " +
-      'Surface 86 m². Prix : 185 000 €.'
+      'Surface 86 m².'
   );
   check('Boulevard Boisson : conso', boisson.conso, 206);
   check('Boulevard Boisson : ges', boisson.ges, 8);
   check('Boulevard Boisson : étage', boisson.etage, 2);
   check('Boulevard Boisson : arrondissement', boisson.arrondissement, '13004');
   check('Boulevard Boisson : surface', boisson.surface, 86);
-  check('Boulevard Boisson : prix', boisson.prix, 185000);
 
   // Piège explicitement demandé : le nombre d'étages de l'IMMEUBLE ne doit
   // jamais être confondu avec l'étage du LOGEMENT.
@@ -499,11 +498,10 @@ function runParseAnnonceTest(): 'ok' | 'fail' {
   check('"1er arrondissement"', repli.arrondissement, '13001');
   check('étage non mentionné -> absent (pas deviné)', repli.etage, undefined);
 
-  // Surface/prix informatifs, pas de DPE communiqué (donc pas de faux positif
+  // Surface seule, pas de DPE communiqué (donc pas de faux positif
   // sur le simple mot "DPE" sans nombre).
-  const infoSeule = parseAnnonce('74 m2, 320 000€, sans DPE communiqué.');
+  const infoSeule = parseAnnonce('74 m2, sans DPE communiqué.');
   check('surface seule', infoSeule.surface, 74);
-  check('prix avec espaces comme séparateurs de milliers', infoSeule.prix, 320000);
   check('"DPE" sans nombre -> pas de faux positif', infoSeule.conso, undefined);
 
   // Valeurs décimales (virgule française)
@@ -600,7 +598,6 @@ function buildSearchQueryStub(overrides: Partial<SearchQuery>): SearchQuery {
     chercherToutMarseille: false,
     listingUrl: null,
     listingAgence: null,
-    listingPrix: null,
     notes: null,
     ...overrides,
   };

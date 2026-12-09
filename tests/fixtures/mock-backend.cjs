@@ -47,6 +47,11 @@ const fixtures = {
       }),
     ],
   },
+  // Ancienne recherche enregistrée AVEC un prix affiché (colonne listing_prix, plus remplie aujourd'hui).
+  'q-ancien-prix': {
+    q: query('q-ancien-prix', { listing_prix: 154000, listing_agence: 'Agence Test', conso_ep_min: 206, conso_ep_max: 206, emission_ges_min: 8, emission_ges_max: 8 }),
+    cands: [cand('q-ancien-prix', 1, { adresse: '25 BOULEVARD BOISSON 13004 MARSEILLE', identifiant_ban: '13204_1262_00025', conso_ep: 206, emission_ges: 8 })],
+  },
   // Ancienne recherche : annee_construction_max (« construit avant 1955 ») renseignée, annee_construction absente.
   // Le bâtiment (BDNB 1900) contredirait 1955 si la valeur était lue comme une année à ±1 an.
   'q-ancienne': {

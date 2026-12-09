@@ -56,7 +56,6 @@ export type SearchQuery = {
   chercherToutMarseille: boolean;
   listingUrl: string | null;
   listingAgence: string | null;
-  listingPrix: number | null;
   notes: string | null;
 };
 
@@ -177,7 +176,8 @@ export const newSearchQuerySchema = z
       .string()
       .optional()
       .transform((v) => (v ? v : undefined)),
-    listingPrix: noisy(z.number().int().nonnegative().optional()),
+    // Ancien champ « prix » : accepté puis ignoré (onglet ouvert avant la mise à jour), jamais enregistré.
+    listingPrix: z.unknown().optional().transform(() => undefined),
     notes: z
       .string()
       .optional()

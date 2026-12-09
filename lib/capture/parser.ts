@@ -21,8 +21,6 @@ export function plausible(field: CaptureField, v: number, today = new Date()): b
       return Number.isInteger(v) && v >= -1 && v <= 60;
     case 'anneeConstruction':
       return Number.isInteger(v) && v >= 1500 && v <= today.getFullYear();
-    case 'prix':
-      return v >= 1000 && v <= 50_000_000;
     case 'arrondissement':
       return Number.isInteger(v) && v >= 1 && v <= 16;
     default:
@@ -390,23 +388,6 @@ function parseDate(lines: W[][]): { v: string | null; why: string } {
   return { v: null, why: 'aucune date de réalisation du DPE' };
 }
 
-function parsePrix(lines: W[][]): { v: number | null; why: string; many: boolean } {
-  const cands: { v: number; h: number }[] = [];
-  for (const ln of lines) {
-    const t = norm(lineText(ln));
-    if (/charges|honoraires|frais|mensualit|par mois|par an|\/\s*(?:m|mois|an)|entre|taxe|fonci|cout|abonnement/.test(t)) continue;
-    const re = /(\d{1,3}(?:[\s.]\d{3})+|\d{4,9})\s*(?:€|eur\b)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(t))) {
-      const v = Number(m[1].replace(/[\s.]/g, ''));
-      if (plausible('prix', v)) cands.push({ v, h: Math.max(...ln.map((w) => w.h)) });
-    }
-  }
-  if (!cands.length) return { v: null, why: 'aucun montant en € plausible', many: false };
-  const best = cands.reduce((a, b) => (b.h > a.h ? b : a));
-  return { v: best.v, why: cands.length > 1 ? `plus gros montant de ${cands.length}` : 'montant suivi de « € »', many: cands.length > 1 };
-}
-
 function parseArrondissement(lines: W[][]): { v: number | null; why: string } {
   const all = norm(lines.map(lineText).join('\n'));
   let m = all.match(/marseille\s*\(?\s*(\d{1,2})\s*(?:er|e|eme|°)\b/);
@@ -550,7 +531,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
 
   const rel: Record<CaptureField, Reliability> = {
     consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'absent',
-    anneeConstruction: 'absent', dateDpe: 'absent', prix: 'absent', arrondissement: 'absent',
+    anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent',
   };
   let conso: number | null = null;
   let ges: number | null = null;
@@ -670,7 +651,6 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   const etage = parseEtage(lines);
   const annee = parseAnnee(lines);
   const date = parseDate(lines);
-  const prix = parsePrix(lines);
   const arr = parseArrondissement(lines);
 
   const extracted: ExtractedDpe = {
@@ -680,7 +660,6 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     etage: etage.v,
     anneeConstruction: annee.v,
     dateDpe: date.v && plausibleDate(date.v, today) ? date.v : null,
-    prix: prix.v,
     arrondissement: arr.v,
     reliability: {
       consoKwh: rel.consoKwh,
@@ -689,12 +668,11 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
       etage: etage.v != null ? 'ancre' : 'absent',
       anneeConstruction: annee.v != null ? 'ancre' : 'absent',
       dateDpe: date.v != null ? 'ancre' : 'absent',
-      prix: prix.v != null ? (prix.many ? 'repli' : 'ancre') : 'absent',
       arrondissement: arr.v != null ? 'ancre' : 'absent',
     },
   };
   const textWhy: Partial<Record<CaptureField, string>> = {
-    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, prix: prix.why, arrondissement: arr.why,
+    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, arrondissement: arr.why,
   };
   for (const f of FIELDS) {
     const dbg = f === 'consoKwh' ? panelInfo?.debugConso : f === 'gesKg' ? panelInfo?.debugGes : undefined;

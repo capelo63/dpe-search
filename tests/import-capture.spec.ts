@@ -10,11 +10,11 @@ const PNG_1X1 = Buffer.from(
   'base64'
 );
 
-const REL_OK = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'ancre', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', prix: 'absent', arrondissement: 'absent' };
+const REL_OK = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'ancre', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent' };
 
 function extracted(over: Record<string, unknown> = {}, rel: Record<string, string> = {}) {
   return {
-    consoKwh: 172, gesKg: 26, surface: 50.1, etage: 5, anneeConstruction: null, dateDpe: null, prix: null, arrondissement: null,
+    consoKwh: 172, gesKg: 26, surface: 50.1, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: null,
     ...over,
     reliability: { ...REL_OK, ...rel },
   };
@@ -256,6 +256,9 @@ test('récap capture : à vérifier / non lu signalés, valeurs éditables, « C
   const conso = page.getByTestId('recap-conso');
   await expect(conso).toContainText('à vérifier');
   await expect(page.getByTestId('recap-etage')).toContainText('non lu');
+  // Plus de champ « Prix » dans le récap.
+  await expect(page.locator('#recap-prix')).toHaveCount(0);
+  await expect(page.getByTestId('capture-recap')).not.toContainText(/prix/i);
   await expect(page.getByTestId('recap-surface')).toContainText('lu');
   // Éditable : corriger la conso retire la mention « à vérifier ».
   await page.locator('#recap-conso').fill('150');

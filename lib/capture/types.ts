@@ -13,7 +13,6 @@ export const FIELDS = [
   'etage',
   'anneeConstruction',
   'dateDpe',
-  'prix',
   'arrondissement',
 ] as const;
 export type CaptureField = (typeof FIELDS)[number];
@@ -32,7 +31,6 @@ export const ExtractedDpeSchema = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .nullable(),
-    prix: z.number().nullable(),
     /** 1..16 */
     arrondissement: z.number().int().min(1).max(16).nullable(),
     reliability: z
@@ -43,7 +41,6 @@ export const ExtractedDpeSchema = z
         etage: rel,
         anneeConstruction: rel,
         dateDpe: rel,
-        prix: rel,
         arrondissement: rel,
       })
       .strict(),

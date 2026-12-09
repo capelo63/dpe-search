@@ -495,3 +495,25 @@ test('404 d’une recherche inconnue : même page 404 que le reste du site', asy
   expect(res?.status()).toBe(404);
   await expect(page.getByTestId('status-screen').getByRole('heading', { level: 1 })).toHaveText('Cette page est introuvable');
 });
+
+test('prix retiré : ancienne recherche avec un prix s’affiche sans erreur, le champ n’existe plus, plus rien n’est enregistré', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Résultats d'une ancienne recherche (listing_prix = 154000 en base) : aucune erreur, le prix n'apparaît nulle part.
+  const res = await page.goto('/shortlist/q-ancien-prix');
+  expect(res?.status()).toBe(200);
+  await expect(page.locator('[data-testid="result-card"]')).toHaveCount(1);
+  await expect(page.locator('body')).not.toContainText(/154\s?000|prix/i);
+
+  // Écran d'édition / détails : l'agence est conservée, aucun champ « Prix ».
+  await page.goto('/recherche?queryId=q-ancien-prix&step=details');
+  await page.locator('summary:has-text("Ajouter des détails")').click();
+  await expect(page.getByLabel('Agence')).toHaveValue('Agence Test');
+  await expect(page.getByLabel(/prix/i)).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/154\s?000/);
+
+  // Un onglet resté ouvert avant la mise à jour peut encore envoyer listingPrix : accepté, ignoré, jamais enregistré.
+  const { status, body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55, listingPrix: 99000 });
+  expect(status).toBe(201);
+  const row = await (await page.request.get(`http://127.0.0.1:4010/rest/v1/dpe_search_query?id=eq.${body.queryId}`)).json();
+  expect(row.listing_prix ?? null).toBeNull();
+});

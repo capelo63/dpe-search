@@ -14,7 +14,7 @@ async function signIn(page: Page) {
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
 const ANSWERS = {
   conso: '177', ges: '29', etage: '', codesPostaux: ['13004'], chercherToutMarseille: false, surfaceApprox: '', surfaceTolerancePct: '15',
-  nbNiveauMax: '', nbLotsMin: '', nbLotsMax: '', anneeConstruction: '', dateDpe: '', listingUrl: '', listingAgence: '', listingPrix: '', notes: '',
+  nbNiveauMax: '', nbLotsMin: '', nbLotsMax: '', anneeConstruction: '', dateDpe: '', listingUrl: '', listingAgence: '', notes: '',
 };
 const RESUME_DRAFT = { raw: '', parsed: { conso: 177, ges: 29, arrondissement: '13004', confidence: 1 }, resume: { answers: ANSWERS } };
 

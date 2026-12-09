@@ -165,7 +165,6 @@ export async function POST(request: Request) {
     chercherToutMarseille: input.chercherToutMarseille,
     listingUrl: input.listingUrl ?? null,
     listingAgence: input.listingAgence ?? null,
-    listingPrix: input.listingPrix ?? null,
     notes: input.notes ?? null,
   };
 

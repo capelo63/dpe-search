@@ -12,14 +12,14 @@ const run = (n: string) => parseCapture(load(n), TODAY).extracted;
 test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
   test('SeLoger : chiffre à gauche de l’unité, totaux/énergie finale ignorés', () => {
     const e = run('seloger-fenetre');
-    expect(e).toMatchObject({ consoKwh: 172, gesKg: 26, surface: 50.1, etage: 5, anneeConstruction: null, dateDpe: null, prix: 154000, arrondissement: 4 });
+    expect(e).toMatchObject({ consoKwh: 172, gesKg: 26, surface: 50.1, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: 4 });
     expect(e.reliability.consoKwh).toBe('ancre');
     expect(e.reliability.gesKg).toBe('ancre');
   });
 
   test('Bien’ici : gros chiffres, unité en dessous, astérisque ignoré', () => {
     const e = run('bienici-page');
-    expect(e).toMatchObject({ consoKwh: 148, gesKg: 32, surface: 54.98, etage: 0, anneeConstruction: 1950, dateDpe: '2026-05-19', prix: 179000, arrondissement: 4 });
+    expect(e).toMatchObject({ consoKwh: 148, gesKg: 32, surface: 54.98, etage: 0, anneeConstruction: 1950, dateDpe: '2026-05-19', arrondissement: 4 });
     expect(e.reliability.consoKwh).toBe('ancre');
   });
 
@@ -51,7 +51,7 @@ test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
 
   test('valeurs hors plage → null, sans erreur', () => {
     const e = run('aberrantes');
-    expect(e).toMatchObject({ consoKwh: null, gesKg: null, surface: null, etage: null, anneeConstruction: null, dateDpe: null, prix: null });
+    expect(e).toMatchObject({ consoKwh: null, gesKg: null, surface: null, etage: null, anneeConstruction: null, dateDpe: null });
   });
 
   test('nombre collé à l’unité, virgule française, rez-de-chaussée', () => {
@@ -64,7 +64,7 @@ test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
     expect(ExtractedDpeSchema.safeParse(e).success).toBe(true);
     expect(ExtractedDpeSchema.safeParse({ ...e, texte: 'annonce' }).success).toBe(false);
     expect(Object.keys(e).sort()).toEqual(
-      ['anneeConstruction', 'arrondissement', 'consoKwh', 'dateDpe', 'etage', 'gesKg', 'prix', 'reliability', 'surface'].sort()
+      ['anneeConstruction', 'arrondissement', 'consoKwh', 'dateDpe', 'etage', 'gesKg', 'reliability', 'surface'].sort()
     );
   });
 });
@@ -93,7 +93,6 @@ test.describe('Robustesse OCR (échecs observés en réel)', () => {
     expect(e.reliability.consoKwh).not.toBe('ancre');
     expect(e.reliability.gesKg).not.toBe('ancre');
     // « 7415 kWh/m²/an (énergie finale) » et les montants en € n'alimentent rien
-    expect(e.prix).toBeNull();
   });
 
   test('« 148| » et « 177] » collés au chiffre sont lus comme nombres', () => {
