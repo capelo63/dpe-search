@@ -1,0 +1,12 @@
+#!/bin/sh
+# Refuse de commiter tsconfig.json et next-env.d.ts : `next dev` (serveur de test Playwright) les réécrit.
+# Contournement volontaire d'un vrai changement : ALLOW_GENERATED=1 git commit ...
+[ "$ALLOW_GENERATED" = "1" ] && exit 0
+blocked=$(git diff --cached --name-only | grep -E '^(tsconfig\.json|next-env\.d\.ts)$')
+if [ -n "$blocked" ]; then
+  echo "pre-commit : fichiers réécrits par le serveur de test, non commités :" >&2
+  echo "$blocked" | sed 's/^/  - /' >&2
+  echo "Restaure-les : git restore --staged --worktree -- tsconfig.json next-env.d.ts" >&2
+  echo "(vrai changement voulu : ALLOW_GENERATED=1 git commit ...)" >&2
+  exit 1
+fi
