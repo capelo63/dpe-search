@@ -240,3 +240,7 @@ Une recherche lancée sans session est mise en attente (brouillon `resume` en se
 ### Pied de page et pages légales
 
 `components/SiteFooter.tsx` (dans `app/(app)/layout.tsx` : accueil, connexion, comment ça marche, légales, résultats, historique ; pas sur `/recherche`, parcours immersif) : Mentions légales, Politique de confidentialité, Conditions d'utilisation (`/conditions-utilisation`, nouvelle), Contact. Cibles tactiles ≥ 44 px. **Contact** : `mailto:` si `NEXT_PUBLIC_CONTACT_EMAIL` est défini (variable Vercel, lue à la compilation, format validé dans `lib/site-config.ts`), sinon lien vers `/contact`. Les quatre pages (`LegalPlaceholder`) affichent « Page en cours de rédaction. » en attendant les textes ; elles suivent l'interrupteur d'indexation (noindex par défaut) ; les trois pages légales sont dans le sitemap quand l'indexation est ouverte.
+
+### Pages d'erreur
+
+`components/StatusScreen.tsx` (logo, code en accent, titre, texte, boutons) ; textes dans `COPY.errors`. `app/not-found.tsx` (404 + `notFound()` des pages, ex. résultat d'un autre utilisateur), `app/error.tsx` (erreur serveur/rendu : « Un souci de notre côté », boutons « Réessayer » et « Retour à l'accueil »), `app/global-error.tsx` (dernier filet, erreur du layout racine). Le détail de l'erreur n'est jamais affiché. Particularité : le middleware protège tout par défaut, un visiteur déconnecté qui tape une URL inconnue hors préfixes publics est donc redirigé vers `/login` plutôt que de voir la 404.

@@ -478,3 +478,20 @@ test('page résultats : titre générique sans donnée de la recherche, noindex'
   const description = (await page.locator('meta[name="description"]').getAttribute('content')) ?? '';
   expect(description).not.toMatch(/170|24|Rampal|13\d{3}/);
 });
+
+test('erreur serveur : page d’erreur aux couleurs du site, sans détail technique, Réessayer + accueil', async ({ page }) => {
+  await page.goto('/shortlist/q-erreur-serveur');
+  const screen = page.getByTestId('status-screen');
+  await expect(screen.getByRole('heading', { level: 1 })).toHaveText('Un souci de notre côté');
+  await expect(screen.getByRole('button', { name: 'Réessayer' })).toBeVisible();
+  await expect(screen.getByRole('link', { name: "Retour à l'accueil" })).toHaveAttribute('href', '/');
+  await expect(screen.getByText('Oups')).toHaveCSS('color', 'rgb(41, 73, 255)');
+  // Jamais le détail de l'erreur (message du backend) dans la page.
+  await expect(page.locator('body')).not.toContainText('detail-interne-secret');
+});
+
+test('404 d’une recherche inconnue : même page 404 que le reste du site', async ({ page }) => {
+  const res = await page.goto('/shortlist/id-inexistant');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByTestId('status-screen').getByRole('heading', { level: 1 })).toHaveText('Cette page est introuvable');
+});

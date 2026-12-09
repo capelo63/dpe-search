@@ -224,6 +224,7 @@ http
         return send(res, 201, { id });
       }
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
+      if (id === 'q-erreur-serveur') return send(res, 200, query(id)); // la lecture des candidats échoue (500) : page d'erreur
       const found = fixtures[id]?.q ?? store.dpe_search_query.get(id) ?? null;
       return send(res, 200, found);
     }
@@ -234,6 +235,7 @@ http
         return send(res, 201);
       }
       const qid = (u.searchParams.get('query_id') || '').replace('eq.', '');
+      if (qid === 'q-erreur-serveur') return send(res, 500, { message: 'detail-interne-secret' });
       const rows = fixtures[qid]?.cands ?? store.dpe_candidate.filter((c) => c.query_id === qid);
       return send(res, 200, rows);
     }

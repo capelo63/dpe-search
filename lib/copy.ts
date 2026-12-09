@@ -182,6 +182,18 @@ export const COPY = {
     resend: 'Recevoir un nouveau lien',
   },
 
+  // Pages d'erreur (app/not-found.tsx, app/error.tsx, app/global-error.tsx). Jamais le détail technique de l'erreur.
+  errors: {
+    notFoundCode: '404',
+    notFoundTitle: 'Cette page est introuvable',
+    notFoundText: "Le lien est peut-être incorrect, ou la page n'existe plus.",
+    serverCode: 'Oups',
+    serverTitle: 'Un souci de notre côté',
+    serverText: "Quelque chose s'est mal passé. Réessaie dans un instant ; si ça continue, reviens un peu plus tard.",
+    retry: 'Réessayer',
+    home: "Retour à l'accueil",
+  },
+
   // Pied de page (components/SiteFooter.tsx) et pages légales provisoires (components/LegalPlaceholder.tsx).
   footer: {
     legal: 'Mentions légales',
