@@ -1,25 +1,21 @@
 import { z } from 'zod';
 import { cpToInsee, MARSEILLE_CODES_POSTAUX } from './marseille';
+import { readingRangeClause } from './reading-window';
 
 // Voir docs/api-notes.md pour le détail des pièges (WAF, champ de filtre
 // retenu, taille de page) découverts pendant la vérification API.
 const ADEME_BASE = 'https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines';
 const USER_AGENT = 'dpe-search/0.1 (+contact: cyril@hugon.link)';
 
-// Tolérance d'arrondi (V1.1) : les étiquettes ne sont plus saisies (calculées,
-// cf. lib/dpe-labels.ts), donc plus filtrées côté ADEME — seules les valeurs
-// numériques comptent désormais. ±0.5 absorbe l'écart entre la valeur
-// affichée (arrondie) sur une annonce et la valeur réellement stockée côté
-// ADEME (parfois décimale, cf. docs/api-notes.md).
-//
-// Mesuré sur données réelles (conso stockée en décimales dans ~47 % des DPE,
-// GES dans ~10 %) : l'égalité exacte écartait les bons biens (SeLoger 172/26 :
-// 3 lignes en exact, 35 en ±0,5). Une SEULE requête en ±0,5, sans repli
-// conditionnel ; le volume est maîtrisé en aval (pré-classement, enrichissement
-// BDNB plafonné, 100 meilleures adresses : cf. app/api/queries/route.ts).
-const ROUNDING_TOLERANCE = 0.5;
-/** Marge minuscule : une valeur pile à la limite (171,5) ne doit pas être exclue par une comparaison décimale. */
-const TOLERANCE_EPSILON = 0.001;
+// Fenêtre de lecture conso / GES : [n − 0,5 ; n + 1,0[ (lib/reading-window.ts, partagée avec le
+// scoring). Les étiquettes ne sont plus saisies (calculées, cf. lib/dpe-labels.ts), donc plus filtrées
+// côté ADEME — seules les valeurs numériques comptent. L'annonce affiche un entier alors que l'ADEME
+// stocke des décimales (~47 % des DPE pour la conso, ~10 % pour le GES) : l'entier est ARRONDI
+// (148,4 → 148) ou TRONQUÉ (148,9 → 148) selon le portail, d'où une borne haute à n + 1 exclu.
+// Mesuré sur données réelles Marseille (lignes ADEME, avant → après) : SeLoger 172/26 35 → 52 ;
+// Figaro 177/29 31 → 42 ; Bien'ici 148/32 203 → 252. Une SEULE requête, sans repli conditionnel ; le
+// volume est maîtrisé en aval (pré-classement, enrichissement BDNB plafonné, 100 meilleures adresses :
+// cf. app/api/queries/route.ts).
 
 export const ademeSignatureSchema = z.object({
   consoEp: z.number(),
@@ -190,15 +186,10 @@ async function runAdemeQuery(qs: string): Promise<AdemeMatch[]> {
   return body.results.map(normalizeAdemeLine);
 }
 
-function rangeClause(field: string, value: number): string {
-  const margin = ROUNDING_TOLERANCE + TOLERANCE_EPSILON;
-  return `${field}:[${Math.round((value - margin) * 1000) / 1000} TO ${Math.round((value + margin) * 1000) / 1000}]`;
-}
-
 function buildClauses(inseeClause: string, parsed: AdemeSignature): string {
-  const clauses = [`(${inseeClause})`, rangeClause('conso_5_usages_par_m2_ep', parsed.consoEp)];
+  const clauses = [`(${inseeClause})`, readingRangeClause('conso_5_usages_par_m2_ep', parsed.consoEp)];
   if (parsed.emissionGes != null) {
-    clauses.push(rangeClause('emission_ges_5_usages_par_m2', parsed.emissionGes));
+    clauses.push(readingRangeClause('emission_ges_5_usages_par_m2', parsed.emissionGes));
   }
   return clauses.join(' AND ');
 }
@@ -206,8 +197,8 @@ function buildClauses(inseeClause: string, parsed: AdemeSignature): string {
 /**
  * Recherche par signature numérique (conso EP obligatoire, émission GES
  * optionnelle ; l'étage n'est JAMAIS un filtre), sur un ensemble de codes
- * INSEE arrondissement donné. Une seule requête, tolérance constante ±0,5 sur
- * la conso et sur le GES (arrondi d'affichage des annonces), sans repli.
+ * INSEE arrondissement donné. Une seule requête, fenêtre de lecture [n − 0,5 ; n + 1,0[ sur
+ * la conso et sur le GES (arrondi ou troncature d'affichage des annonces), sans repli.
  * Ne filtre pas sur les étiquettes DPE/GES : elles sont calculées à partir
  * des mêmes valeurs numériques (lib/dpe-labels.ts).
  */

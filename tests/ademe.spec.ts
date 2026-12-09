@@ -83,7 +83,7 @@ test('requête ADEME : aucune clause sur l\'étage, quelle que soit la recherche
   }
 });
 
-test('requête ADEME : une seule requête en plage ±0,5 (+ marge), sans repli, même si elle ne renvoie rien', async () => {
+test('requête ADEME : une seule requête en fenêtre de lecture [n − 0,5 ; n + 1,0[ (borne haute exclue), sans repli, même si elle ne renvoie rien', async () => {
   const realFetch = globalThis.fetch;
   const urls: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -94,8 +94,8 @@ test('requête ADEME : une seule requête en plage ±0,5 (+ marge), sans repli, 
     await searchDpe({ codesPostaux: [], chercherToutMarseille: true, consoEp: 172, emissionGes: 26 });
     expect(urls).toHaveLength(1); // aucun repli conditionnel
     const qs = new URL(urls[0]).searchParams.get('qs') ?? '';
-    expect(qs).toContain('conso_5_usages_par_m2_ep:[171.499 TO 172.501]');
-    expect(qs).toContain('emission_ges_5_usages_par_m2:[25.499 TO 26.501]');
+    expect(qs).toContain('conso_5_usages_par_m2_ep:[171.499 TO 173}');
+    expect(qs).toContain('emission_ges_5_usages_par_m2:[25.499 TO 27}');
     expect(qs).not.toMatch(/conso_5_usages_par_m2_ep:172(\s|$)/); // plus d'égalité exacte
     urls.length = 0;
     await searchDpe({ codesPostaux: ['13004'], consoEp: 148 }); // GES absent : pas d'axe émission

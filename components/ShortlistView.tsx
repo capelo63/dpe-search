@@ -116,8 +116,11 @@ export function ShortlistView({
   // La surface passe en premier : si elle écarte les adresses (aucune ne la confirme et au moins une la
   // contredit), on ne parle pas de la date — comparer une date à des logements déjà écartés par leur surface
   // n'a pas de sens, et le sous-titre accuserait la mauvaise cause.
+  // Une surface « proche » (2 à 8 %) n'écarte pas : si une adresse l'a, on ne dit pas que la surface écarte.
   const surfaceExcludes =
-    ranked.some((g) => g.primary.contradicted.some((c) => c.key === 'surface')) && !hasConfirmed('surface');
+    ranked.some((g) => g.primary.contradicted.some((c) => c.key === 'surface')) &&
+    !hasConfirmed('surface') &&
+    !ranked.some((g) => g.primary.criteria.some((c) => c.key === 'surface' && c.near));
   const unmatchedKeys = ['surface', 'date', 'annee', 'niveaux', 'lots'].filter((key) => {
     if (key === 'surface') return surfaceExcludes;
     if (key === 'date' && surfaceExcludes) return false;
