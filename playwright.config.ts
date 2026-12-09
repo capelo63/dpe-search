@@ -93,7 +93,7 @@ export default defineConfig({
     },
     {
       name: 'resultats-mock',
-      testMatch: ['resultats.spec.ts', 'reprise.spec.ts'],
+      testMatch: ['titre-resultats.spec.ts', 'resultats.spec.ts', 'reprise.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3921' },
     },
     // Audit mobile (360 / 390 px) sur le faux backend : tests/audit-mobile.spec.ts.

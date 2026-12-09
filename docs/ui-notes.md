@@ -253,20 +253,23 @@ Une recherche lancée sans session est mise en attente (brouillon `resume` en se
 
 `tests/accessibilite.spec.ts` (`@axe-core/playwright`, règles WCAG 2.0/2.1 A et AA) sur les pages publiques : accueil, connexion, comment ça marche, mentions légales, confirmation de connexion. Les violations `serious` / `critical` font échouer le test ; `moderate` / `minor` sont listées en avertissement sans faire échouer la suite. Contrôle de focus clavier visible (contour ou anneau à chaque tabulation) sur accueil, connexion, comment ça marche. Résultat actuel : aucune violation. Restent « à vérifier à la main » (axe ne tranche pas) : contraste du texte encre sur le surlignage jaune (`Highlight`, dégradé), calculé à ≈ 12:1.
 
-### Titre des résultats : règle actuelle (information, inchangée)
+### Titre des résultats : règle
 
-Construit dans `components/ShortlistView.tsx` à partir des groupes classés (`applyUniquenessRule(rankGroups(groupCandidates(...)))`), textes dans `COPY.results` (`lib/copy.ts`) :
+Calculé côté client dans `components/ShortlistView.tsx` sur les adresses **affichées** (`ranked` : après « Affiner les filtres » et « Écarter »), donc il suit ces changements. Niveau de chaque adresse : `scoreCandidate` puis règle d'unicité (`lib/group.ts`). Textes et fonctions : `lib/copy.ts` (`COPY.levelAdjective`, `levelCount`, `dominantDistrict`, `resultsSubtitle`).
 
-1. **Aucun candidat « Très probable » ni « Possible »** (tous « Peu probable ») → titre « On n'a pas trouvé le bien. », sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … » (critères contredits partout).
-2. **Plus de 3 adresses au meilleur niveau « Possible »** (règle d'unicité : au-delà de 3 adresses, « Très probable » est rétrogradé en « Possible ») → titre neutre « N adresses possibles » (N = nombre d'adresses du meilleur niveau), bandeau « N adresses correspondent à tes critères. Ajoute … pour les départager. » (seulement les critères non renseignés) ; sous-titre « Marseille 4e » seulement si tous les candidats sont dans le même arrondissement et la recherche n'est pas « Tout Marseille », sinon aucun sous-titre.
-3. **Sinon** → titre « Le bien is in the quartier ! » (`lang="en"`), sous-titre « Marseille 4e · N adresse(s) probable(s) » (ou « N adresse(s) probable(s) » sans arrondissement unique).
-4. Si les résultats ont été limités aux 100 meilleures (`?total=`) : ligne « 100 meilleures adresses sur N » sous le titre.
+- **Meilleur niveau** = Très probable > Possible > Peu probable parmi les adresses affichées ; N = nombre d'adresses de ce niveau.
+- **Toutes « Peu probable »** → titre « On n'a pas trouvé le bien. », sous-titre « N adresses ont le même DPE, mais aucune ne correspond à … ».
+- **Plus de 3 adresses « Possible »** (meilleur niveau) → titre « N adresses possibles » + bandeau jaune « N adresses correspondent à tes critères. Ajoute … pour les départager. » (inchangés, N = adresses affichées du meilleur niveau) ; sous-titre = arrondissement seul s'il est dominant, sinon aucun.
+- **Sinon** → titre « Le bien is in the quartier ! » ; sous-titre « [Marseille 4e · ]N adresse(s) très probable(s) | possible(s) | peu probable(s) », selon le meilleur niveau (accord singulier/pluriel). Plus aucun « probable(s) » appliqué à un autre niveau. (Le cas « peu probable » est couvert par le titre « On n'a pas trouvé le bien. ».)
+- **Arrondissement** : ajouté seulement si au moins 90 % (`DISTRICT_SHARE_MIN`) des adresses du meilleur niveau affichées sont dans le même arrondissement ; même règle en mode « Tout Marseille » ; jamais dans le titre.
+- Tout écarté : ni sous-titre ni décompte. La ligne « 100 meilleures adresses sur N » est inchangée.
 
-Exemples réels (parcours complet sur le faux backend, `tests/resultats.spec.ts` « titre des résultats ») :
+Exemples réels (parcours complet sur le faux backend, `tests/titre-resultats.spec.ts`), avant → après :
 
-| Situation | Titre | Sous-titre | Autre |
-|---|---|---|---|
-| Adresse unique | Le bien is in the quartier ! | Marseille 4e · 1 adresse probable | — |
-| 3 adresses, même arrondissement | Le bien is in the quartier ! | Marseille 4e · 3 adresses probables | 3 × « Très probable » |
-| 6 adresses à la bonne surface, 3 arrondissements (1er, 6e, 8e) | 6 adresses possibles | aucun | bandeau « 6 adresses correspondent à tes critères. Ajoute la date du DPE, l'année ou l'étage pour les départager. » ; 6 × « Possible » |
-| 130 adresses trouvées | Le bien is in the quartier ! | Marseille 3e · 100 adresses probables | « 100 meilleures adresses sur 130 » ; 3 « Très probable » puis 97 « Peu probable » |
+| Cas | Avant | Après |
+|---|---|---|
+| 130 adresses trouvées, 3 « Très probable » dans le 3e | Marseille 3e · 100 adresses probables | Marseille 3e · 3 adresses très probables |
+| 100 adresses 70/20/10 sur 3 arrondissements, 2 à la bonne surface (79 résultats) | 79 adresses probables | Marseille 4e · 2 adresses très probables |
+| 100 adresses 70/20/10, 24 « Possible » | titre 24 adresses possibles, sans sous-titre | inchangé (24 répartis sur 3 arrondissements, < 90 %) |
+| 91 adresses sur 100 dans le 4e, toutes « Possible » | titre 100 adresses possibles, sans sous-titre | titre inchangé, sous-titre « Marseille 4e » |
+| 6 adresses (1er, 6e, 8e) dont on écarte 4 | titre figé « 6 adresses possibles » avec 2 cartes | 6 → 5 → 4 « adresses possibles », puis « Le bien is in the quartier ! » + « 3 adresses possibles », puis « Marseille 1er · 2 adresses possibles » |

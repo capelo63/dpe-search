@@ -6,7 +6,7 @@ import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type Candida
 import { ShortlistView } from '@/components/ShortlistView';
 import { WelcomeBanner } from '@/components/WelcomeBanner';
 import { Chip } from '@/components/ui/Chip';
-import { COPY, etageLabel, resultsDistrict, resultsSubtitle } from '@/lib/copy';
+import { COPY, etageLabel } from '@/lib/copy';
 import { formatDate, surfaceTarget } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
@@ -64,14 +64,9 @@ export default async function ShortlistPage({
   const query = searchQueryFromRow(queryRow as SearchQueryRow);
   const candidates = (candidateRows ?? []).map((r) => candidateFromRow(r as CandidateRow));
 
-  // Titre unique ; sous-titre selon les arrondissements des candidats (cf.
-  // lib/copy.ts). Seul le code postal par candidat est connu, pas de quartier fin.
   // Un logement par carte : les DPE de même clé et mêmes coordonnées comptent pour un (cf. lib/group.ts).
+  // Le titre et le sous-titre sont calculés côté client (ShortlistView) sur les adresses affichées.
   const distinctLogements = Array.from(new Map(candidates.map((c) => [groupKey(c), c])).values());
-  const subtitle = resultsSubtitle(
-    distinctLogements.map((c) => c.codePostal),
-    query.chercherToutMarseille
-  );
 
   // « 100 meilleures adresses sur N » : N transmis par la recherche qui vient d'aboutir (?total=),
   // affiché seulement s'il dépasse bien ce qui est enregistré. Purement informatif.
@@ -107,11 +102,6 @@ export default async function ShortlistPage({
       <ShortlistView
         query={query}
         candidates={candidates}
-        defaultSubtitle={subtitle}
-        districtSubtitle={resultsDistrict(
-          distinctLogements.map((c) => c.codePostal),
-          query.chercherToutMarseille
-        )}
         chips={chips}
         totalAddresses={totalAddresses}
       />
