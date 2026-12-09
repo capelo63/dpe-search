@@ -3,7 +3,7 @@
 import { Suspense, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
-import { sanitizeNextPath } from '@/lib/safe-redirect';
+import { sanitizeNextPath, withConnected } from '@/lib/safe-redirect';
 import { loginErrorMessageKey, resolveLoginMessage, sendErrorMessageKey } from '@/lib/login-messages';
 import { COPY } from '@/lib/copy';
 import { AUTH_CODE_ENABLED } from '@/lib/auth-flags';
@@ -48,7 +48,7 @@ function LoginForm() {
       const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.replace(/\s/g, ''), type: 'email' });
       if (error) throw error;
       // Navigation complète : le serveur doit voir les cookies de session posés par le client.
-      window.location.assign(next);
+      window.location.assign(withConnected(next));
     } catch {
       setCodeError(resolveLoginMessage('code-invalide'));
       setVerifying(false);

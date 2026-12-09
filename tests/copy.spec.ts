@@ -26,3 +26,12 @@ test('code postal inconnu : jamais de nom inventé', () => {
   expect(districtLabel('75001')).toBeNull();
   expect(resultsSubtitle(['75001'], false)).toBe('1 adresse probable');
 });
+
+// Retour de connexion : `connecte=1` seulement vers /recherche.
+import { withConnected } from '../lib/safe-redirect';
+test('withConnected : ajoute connecte=1 vers /recherche uniquement', () => {
+  expect(withConnected('/recherche')).toBe('/recherche?connecte=1');
+  expect(withConnected('/recherche?queryId=abc')).toBe('/recherche?queryId=abc&connecte=1');
+  expect(withConnected('/historique')).toBe('/historique');
+  expect(withConnected('/shortlist/x?total=3')).toBe('/shortlist/x?total=3');
+});

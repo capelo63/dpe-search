@@ -209,3 +209,15 @@ Aide « Comment faire ? » : « Sur l'annonce, clique sur l'étiquette du DPE po
 Captures d'écran : `docs/img/import-capture-*.png`.
 
 Captures du champ de collage : `docs/img/capture-zone-avant-*.png` (avant) et `docs/img/capture-zone-apres-*.png` (après).
+
+## Reprise après connexion
+
+Une recherche lancée sans session est mise en attente (brouillon `resume` en sessionStorage, toutes les réponses) puis `/login?next=/recherche`. À l'issue de la connexion (lien `/auth/callback` ou code `verifyOtp`), la destination `/recherche` reçoit `?connecte=1` (`withConnected`, `lib/safe-redirect.ts`).
+
+- **Recherche en attente** : le parcours ne montre plus « Dernière étape ». Écran de transition `?step=reprise` (`ResumeStep`) : titre « Te voilà <connecté> ! » (surlignage jaune), « On reprend ta recherche là où tu l'avais laissée. », une ligne « Ta recherche : 177 kWh/m²/an · 29 kg CO₂/m²/an · Marseille 4e », barre de progression discrète, bloc de hauteur stable, annonce `aria-live`. Aucun champ ni bouton « Retour ». La recherche est relancée automatiquement une seule fois (`POST /api/queries`).
+- **Résultats** : au premier affichage après une reprise, bandeau discret et fermable (`WelcomeBanner`) : « Bienvenue sur Where is le bien ? Ta recherche est enregistrée dans ton espace. » Rien sur les quotas. Drapeau sessionStorage `ouestcebien:bienvenue` posé par la reprise, lu **et effacé** au montage : jamais réaffiché au rechargement ni à une relance manuelle.
+- **Pas de recherche en attente** : `/recherche?connecte=1` redirige vers `/?connecte=1` ; l'accueil affiche « Te voilà connecté ! » au-dessus de la zone de dépôt, puis nettoie l'URL.
+- **Échec de la reprise** (erreur moteur, réseau, validation) : écran « Dernière étape », message « La recherche n'a pas pu être relancée… » et bouton « Relancer la recherche ».
+- **Inchangé** : lien ouvert dans un autre navigateur (message d'erreur existant) ; utilisateur déjà connecté qui lance une recherche (pas de `connecte=1`, donc ni transition ni bandeau).
+- Textes dans `lib/copy.ts` (`COPY.reprise`). Tests : `tests/reprise.spec.ts`. Captures : `docs/img/reprise-avant-*.png` et `docs/img/reprise-apres-*.png`.
+- Limite connue : le brouillon est en sessionStorage, donc propre à l'onglet. Un lien de connexion ouvert dans un nouvel onglet du même navigateur ne retrouve pas la recherche en attente (retour à l'accueil avec « Te voilà connecté ! ») ; le code à 6 chiffres saisi dans l'onglet d'origine la retrouve.
