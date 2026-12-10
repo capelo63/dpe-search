@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseCapture } from '../lib/capture/parser';
+import { diagnosticZoneOf, findDateRereadBox, parseCapture, plausible } from '../lib/capture/parser';
 import { workScale } from '../lib/capture/preprocess';
+import { resizeGray } from '../lib/capture/resample';
 import { ExtractedDpeSchema } from '../lib/capture/types';
 import type { OcrResult } from '../lib/capture/types';
 
@@ -366,23 +367,14 @@ test.describe('Énergie finale annuelle : unité quelconque, grandeur et context
 });
 
 // ---------- Petites captures : agrandissement adaptatif et garde-fous de cohérence ----------
-// Capture réelle Bien’ici de classe C (161 kWh/m²/an, 24* kg CO₂/m²/an, « 131 kWh/m².an (énergie finale) »), recadrage de
-// 440 px de large : chiffres des badges de ~14 px. ATTENTION : les fixtures de cette famille viennent d’une RECONSTRUCTION du
-// recadrage (refaite depuis un aperçu), pas du fichier d’origine ; elles sont lues par le vrai OCR du site (Tesseract).
+// Recadrage réel Bien’ici de classe C (161 kWh/m²/an, 24* kg CO₂/m²/an, « 131 kWh/m².an (énergie finale) »), 621×266 px :
+// FICHIER D’ORIGINE de l’utilisateur, redimensionné à ×1, ×1,5, ×2, ×3 puis lu par le vrai OCR du site (Tesseract).
 test.describe('Petites captures : agrandissement adaptatif et garde-fous de cohérence', () => {
   type Scales = { scales: Record<'x1' | 'x1.5' | 'x2' | 'x3', { pass1: OcrResult; pass2: OcrResult }> };
   const scales = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/ocr/echelles-bienici-crop2.json'), 'utf8')) as Scales;
-  /** Comme le lecteur : passe 1, puis passe 2 si besoin, meilleur des deux champ par champ. `unread` = jetons que la relecture ciblée n’a rien pu lire. */
-  const readBoth = (k: keyof Scales['scales'], unread: string[] = []) => {
-    const patch = (o: OcrResult) => {
-      const n = normalizeWords(o);
-      const p: Record<number, { unread: boolean }> = {};
-      n.words.forEach((w, i) => { if (unread.includes(w.text)) p[i] = { unread: true }; });
-      return applyRereads(n, p);
-    };
-    const s = scales.scales[k];
-    return mergeParse(parseCapture(patch(s.pass1), TODAY), parseCapture(patch(s.pass2), TODAY)).extracted;
-  };
+  const readBoth = (k: keyof Scales['scales']) => mergeParse(parseCapture(scales.scales[k].pass1, TODAY), parseCapture(scales.scales[k].pass2, TODAY)).extracted;
+  const noUnits = (o: OcrResult): OcrResult => ({ ...o, words: o.words.filter((w) => !/^k[wvyug]|\/m|m2|m²|\.an|^an$|^\(|co/i.test(w.text)) });
+  const show = (o: OcrResult, words: OcrResult['words']) => parseCapture({ ...o, words }, TODAY);
 
   test('workScale : ×2 jusqu’à 626 px de large (comportement historique), jusqu’à ×4 pour les images étroites, toujours plafonné', () => {
     expect(workScale(1126, 418)).toBe(2);
@@ -390,27 +382,28 @@ test.describe('Petites captures : agrandissement adaptatif et garde-fous de coh�
     expect(workScale(440, 186)).toBeGreaterThan(2.7);
     expect(workScale(440, 186)).toBeLessThan(3);
     expect(workScale(300, 200)).toBe(4);
-    // Plafonds : côté ≤ 4000 px et ≤ 14 Mpx après agrandissement.
     expect(300 * workScale(300, 6000)).toBeLessThanOrEqual(4000);
     expect(6000 * workScale(300, 6000)).toBeLessThanOrEqual(4000 + 1);
     const big = workScale(6000, 6000);
     expect(6000 * big * 6000 * big).toBeLessThanOrEqual(14_000_000 + 1);
   });
 
-  test('recadrage lu à ×1, ×1,5, ×2, ×3 : 161 / 24 ou « non lu », jamais 24 (ni 61) pris pour la consommation', () => {
+  test('fichier d’origine lu à ×1, ×1,5, ×2, ×3 : 161 / 24 à chaque échelle (« à vérifier »), jamais 24 pris pour la consommation', () => {
     for (const k of ['x1', 'x1.5', 'x2', 'x3'] as const) {
-      const e = readBoth(k, ['61|', '61']);
-      expect([161, null], k).toContain(e.consoKwh);
-      expect([24, null], k).toContain(e.gesKg);
+      const e = readBoth(k);
+      expect(e, k).toMatchObject({ consoKwh: 161, gesKg: 24 });
+      expect(e.reliability, k).toMatchObject({ consoKwh: 'repli', gesKg: 'repli' });
     }
-    expect(readBoth('x2')).toMatchObject({ consoKwh: 161, gesKg: 24 });
-    expect(readBoth('x2').reliability).toMatchObject({ consoKwh: 'repli', gesKg: 'repli' });
   });
 
-  test('×3 : « 61| » (le 1 de « 161 » avalé par le trait de la case) dont la relecture ne lit rien → consommation non lue, GES 24 conservé', () => {
-    // Sans le signal de relecture, le parseur croirait « 61 » (deux gros nombres côte à côte) : c’est le signal qui le refuse.
-    expect(readBoth('x3')).toMatchObject({ consoKwh: 61, gesKg: 24 });
-    const e = readBoth('x3', ['61']);
+  test('« 61| » (le 1 de « 161 » avalé par un trait collé), sans unité lue : refusé quand la relecture ne lit rien ; proposé « à vérifier » sinon', () => {
+    const o = noUnits(scales.scales.x2.pass1);
+    const words = o.words.map((w) => (w.text === '161|' ? { ...w, text: '61|' } : w));
+    // 24/61 = 0,39 : hors plage ADEME (0,009–0,33), sans unité lue → le GES est refusé avec cette consommation.
+    expect(show(o, words).extracted).toMatchObject({ consoKwh: 61, gesKg: null });
+    const n = normalizeWords({ ...o, words });
+    const idx = n.words.findIndex((w) => w.text === '61');
+    const e = parseCapture(applyRereads(n, { [idx]: { unread: true } }), TODAY).extracted;
     expect(e.consoKwh).toBeNull();
     expect(e.reliability.consoKwh).toBe('absent');
     expect(e.gesKg).toBe(24);
@@ -418,39 +411,169 @@ test.describe('Petites captures : agrandissement adaptatif et garde-fous de coh�
 
   test('« 24 » n’est jamais pris pour la consommation quand un nombre plus grand de même taille le précède sur la rangée', () => {
     const o = scales.scales.x2.pass1;
-    // Un jeton intercalaire empêche la règle « deux gros nombres côte à côte » : seul le garde-fou « voisin plus grand à gauche » reste.
-    const words = o.words.map((w) => (w.text === '|' ? { ...w, text: 'x' } : w));
-    const e = parseCapture({ ...o, words }, TODAY).extracted;
+    // On sépare « 161| » en « 161 » + jeton intercalaire : la règle « deux gros nombres côte à côte » est bloquée.
+    const words = o.words.flatMap((w) => (w.text === '161|' ? [{ ...w, text: '161', x1: w.x0 + 140 }, { ...w, text: 'x', x0: w.x0 + 146 }] : [w]));
+    const e = show(o, words).extracted;
     expect(e.consoKwh).not.toBe(24);
     expect(e.consoKwh).toBe(161);
-    expect(e.reliability.consoKwh).toBe('repli');
   });
 
   test('nombre sans unité lue, classe voisine incompatible : refusé ; classe compatible : proposé « à vérifier »', () => {
-    const o = scales.scales.x2.pass1;
-    // On ne garde que « 24* » (plus de 161 ni de barre) et on pose une lettre de classe à la hauteur du nombre.
-    const base = o.words.filter((w) => !['161', '|'].includes(w.text));
-    const letter = (t: string) => ({ text: t, x0: 20, y0: 318, x1: 60, y1: 378, conf: 90 });
-    const withC = parseCapture({ ...o, words: [...base, letter('C')] }, TODAY);
-    expect(withC.extracted.consoKwh).toBeNull(); // 24 = classe A, la lettre lue est C
+    const o = noUnits(scales.scales.x2.pass1);
+    const only24 = o.words.filter((w) => !/^161/.test(w.text));
+    const withC = show(o, only24); // la lettre « C » est lue près de la flèche ; 24 relève de la classe A
+    expect(withC.extracted.consoKwh).toBeNull();
     expect(withC.extracted.reliability.consoKwh).toBe('absent');
     expect(withC.decisions.find((d) => d.field === 'consoKwh')!.why).toMatch(/refusé/);
-    const withA = parseCapture({ ...o, words: [...base, letter('A')] }, TODAY);
+    const withA = show(o, only24.map((w) => (w.text === 'C' ? { ...w, text: 'A' } : w)));
     expect(withA.extracted.consoKwh).toBe(24);
     expect(withA.extracted.reliability.consoKwh).toBe('repli');
   });
 
   test('« 131 » de la ligne « (énergie finale) » (énergie finale par m²) n’est jamais la consommation ni le GES', () => {
     const o = scales.scales.x2.pass1;
-    const words = o.words.filter((w) => !['161', '|', '24*'].includes(w.text));
-    const e = parseCapture({ ...o, words }, TODAY).extracted;
+    const words = o.words.filter((w) => !/^161/.test(w.text) && !/^24/.test(w.text) && !/^—_?24/.test(w.text));
+    const e = show(o, words).extracted;
     expect(e.consoKwh).not.toBe(131);
     expect(e.gesKg).not.toBe(131);
-    // Et la règle ne gêne pas « (énergie primaire) » : la consommation de SeLoger reste lue.
-    expect(run('real-seloger')).toMatchObject({ consoKwh: 172, gesKg: 26 });
+    expect(run('real-seloger')).toMatchObject({ consoKwh: 172, gesKg: 26 }); // « énergie primaire » : non concernée
   });
 
-  test('fixture « real-bienici-crop2 » (reconstruction lue à ×2) : 161 / 24, énergie finale non lue', () => {
+  test('fixture « real-bienici-crop2 » (fichier d’origine) : 161 / 24, énergie finale non lue', () => {
     expect(run('real-bienici-crop2')).toMatchObject({ consoKwh: 161, gesKg: 24, energieFinaleKwh: null });
+  });
+});
+
+// ---------- Page d’annonce entière : zone du diagnostic, échelle mesurée, plausibilité ADEME, arrondissements, date ----------
+test.describe('Page d’annonce entière : zone « DIAGNOSTIC DE PERFORMANCE ÉNERGÉTIQUE »', () => {
+  test('la zone est repérée par son titre en capitales ; l’échelle mesurée donne ~2,85 × la hauteur du titre', () => {
+    const z = diagnosticZoneOf(load('real-bienici-page-diag'))!;
+    expect(z).not.toBeNull();
+    expect(z.headingH).toBeGreaterThan(20);
+    expect(z.headingH).toBeLessThan(30);
+    expect(z.digitH).toBeCloseTo(2.85 * z.headingH, 5);
+    // Recadrage : titre en capitales de 27 px → chiffres de ~77 px (mesurés sur le fichier d’origine).
+    const c = diagnosticZoneOf(load('real-bienici-crop2'))!;
+    expect(c.digitH).toBeGreaterThan(70);
+    expect(c.digitH).toBeLessThan(85);
+    // Pas de titre (recadrages serrés des badges, autres fixtures) : pas de zone, comportement inchangé.
+    expect(diagnosticZoneOf(load('real-bienici-crop'))).toBeNull();
+    expect(diagnosticZoneOf(load('real-seloger'))).toBeNull();
+  });
+
+  test('page avec le diagnostic visible : 161 / 24, étage 4, année 1965, arrondissement 4 — seuls conso/GES viennent de la zone', () => {
+    const e = run('real-bienici-page-diag');
+    expect(e).toMatchObject({ consoKwh: 161, gesKg: 24, etage: 4, anneeConstruction: 1965, arrondissement: 4 });
+    expect(e.reliability.consoKwh).toBe('repli');
+  });
+
+  test('page dont le diagnostic est coupé en bas de l’écran : conso/GES non lus (jamais un nombre de la carte, des prix ou de l’agence)', () => {
+    const e = run('real-bienici-page-haut');
+    expect(e.consoKwh).toBeNull();
+    expect(e.gesKg).toBeNull();
+    expect(e).toMatchObject({ surface: 57, etage: 4, anneeConstruction: 1965 });
+    // Sans la zone, l’ancien parseur y lisait « 1 » (conso) et « 63 » (GES) : nombres de la page sans rapport avec le DPE.
+    const o = load('real-bienici-page-haut');
+    const noHeading = { ...o, words: o.words.filter((w) => !/^(DIAGNOSTIC|PERFORMANCE|ENERGETIQUE|ÉNERGÉTIQUE)$/.test(w.text)) };
+    const bare = parseCapture(noHeading, TODAY).extracted;
+    expect([bare.consoKwh, bare.gesKg]).toEqual([null, null]); // page entière sans titre : jamais de « plus grand nombre »
+  });
+
+  test('plausibilité ADEME : conso 10–800 kWh/m²/an, GES 0–200 kg/m²/an', () => {
+    for (const v of [1, 3, 9]) expect(plausible('consoKwh', v), String(v)).toBe(false);
+    for (const v of [10, 24, 161, 420, 800]) expect(plausible('consoKwh', v), String(v)).toBe(true);
+    for (const v of [801, 1000, 5000]) expect(plausible('consoKwh', v), String(v)).toBe(false);
+    for (const v of [0, 2, 24, 100, 200]) expect(plausible('gesKg', v), String(v)).toBe(true);
+    for (const v of [201, 300]) expect(plausible('gesKg', v), String(v)).toBe(false);
+  });
+
+  test('arrondissements discordants (fil d’ariane « 4e (13004) » et titre « MARSEILLE 5E ») : valeur du code postal, « à vérifier »', () => {
+    const e = parseCapture(load('real-bienici-page-haut'), TODAY);
+    expect(e.extracted.arrondissement).toBe(4);
+    expect(e.extracted.reliability.arrondissement).toBe('repli');
+    expect(e.decisions.find((d) => d.field === 'arrondissement')!.why).toMatch(/discordants.*4 et 5/);
+    // Une seule mention (page avec le seul fil d’ariane) : « lu ».
+    const d = parseCapture(load('real-bienici-page-diag'), TODAY);
+    expect(d.extracted.arrondissement).toBe(4);
+    expect(d.extracted.reliability.arrondissement).toBe('ancre');
+  });
+
+  test('l’ambiguïté vue par UNE seule passe l’emporte à la fusion (l’autre passe n’a pas lu la seconde mention)', () => {
+    const o = load('real-bienici-page-haut');
+    const p1 = parseCapture(o, TODAY);
+    const p2 = parseCapture({ ...o, words: o.words.filter((w) => !/^(MARSEILLE|5E)$/.test(w.text)) }, TODAY);
+    expect(p2.extracted.reliability.arrondissement).toBe('ancre');
+    const m = mergeParse(p2, p1);
+    expect(m.extracted.reliability.arrondissement).toBe('repli');
+    expect(mergeParse(p1, p2).extracted.reliability.arrondissement).toBe('repli');
+  });
+
+  test('l’adresse postale de l’agence (« 24 rue … 13007 Marseille 7e ») n’est pas un arrondissement du bien', () => {
+    const e = parseCapture(load('real-bienici-page-diag'), TODAY);
+    expect(e.decisions.find((d) => d.field === 'arrondissement')!.why).not.toMatch(/7/);
+  });
+
+  test('date « 24 septembre 2026 » sur deux lignes : l’année est cherchée sous le mois ; sans elle, la boîte de relecture est proposée', () => {
+    const o = load('real-bienici-page-haut');
+    expect(parseCapture(o, TODAY).extracted.dateDpe).toBeNull();
+    const box = findDateRereadBox(o)!;
+    expect(box).not.toBeNull();
+    const month = o.words.find((w) => w.text === 'septembre')!;
+    expect(box.x0).toBeLessThan(month.x0);
+    expect(box.x1).toBeGreaterThan(month.x1);
+    expect(box.y0).toBeLessThan(month.y0);
+    expect(box.y1).toBeGreaterThan(month.y1);
+    // Relecture ciblée simulée : le mot « 2026 » lu sous « septembre » (repère de l’image).
+    const year = { text: '2026', x0: month.x0 - 280, y0: month.y1 + 6, x1: month.x0 - 190, y1: month.y1 + 34, conf: 90 };
+    const read = parseCapture({ ...o, words: [...o.words, year] }, TODAY);
+    expect(read.extracted.dateDpe).toBe('2026-09-24');
+    expect(read.extracted.reliability.dateDpe).toBe('ancre');
+    expect(findDateRereadBox({ ...o, words: [...o.words, year] })).toBeNull();
+  });
+
+  test('« Diagnostic réalisé après le 1er juillet 2021 » n’est jamais la date du DPE', () => {
+    for (const n of ['real-bienici-page-diag', 'real-bienici-crop2', 'real-bienici-page-haut']) expect(run(n).dateDpe, n).toBeNull();
+  });
+});
+
+test.describe('Garde-fous GES/consommation, barres et ancres (captures de Cyril)', () => {
+  const scales = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/ocr/echelles-bienici-crop2.json'), 'utf8'));
+  const base: OcrResult = scales.scales.x2.pass1;
+  const noUnits = (o: OcrResult): OcrResult => ({ ...o, words: o.words.filter((w) => !/^k[wvyug]|\/m|m2|m²|\.an|^an$|^\(|co/i.test(w.text)) });
+  const withGes = (o: OcrResult, ges: string): OcrResult => ({ ...o, words: o.words.map((w) => (/^24\*?$/.test(w.text) ? { ...w, text: ges } : w)) });
+
+  test('rapport GES/conso hors plage ADEME : refusé sans unité (GES 1 pour conso 161), accepté avec l’unité lue', () => {
+    expect(parseCapture(withGes(noUnits(base), '1*'), TODAY).extracted.gesKg).toBeNull();
+    expect(parseCapture(withGes(noUnits(base), '24*'), TODAY).extracted.gesKg).toBe(24);
+    // Unité lue : un GES très bas (bois, réseau de chaleur) reste accepté.
+    expect(parseCapture(withGes(base, '1*'), TODAY).extracted.gesKg).toBe(1);
+  });
+
+  test('« 161j24* » : la barre lue comme j, I, l ou ! sépare les deux nombres', () => {
+    for (const ch of ['j', 'I', 'l', '!', '|']) {
+      const o: OcrResult = { ...base, words: [{ text: `161${ch}24*`, x0: 10, y0: 10, x1: 300, y1: 90, conf: 80 }] };
+      expect(normalizeWords(o).words.map((w) => w.text), ch).toEqual(['161', '|', '24*']);
+    }
+    // Un mot ordinaire n'est pas coupé.
+    expect(normalizeWords({ ...base, words: [{ text: 'bijou', x0: 0, y0: 0, x1: 50, y1: 20, conf: 90 }] }).words.map((w) => w.text)).toEqual(['bijou']);
+  });
+
+  test('captures réelles de Cyril (lissage « bas ») : jamais « 1 » pour le GES, jamais de consommation inventée', () => {
+    expect(run('real-bienici-cyril-page-lissage-bas').gesKg).toBe(24);
+    expect(run('real-bienici-cyril-crop-lissage-bas')).toMatchObject({ consoKwh: 161, gesKg: 24 });
+  });
+
+  test('rééchantillonnage Lanczos : déterministe, conserve une image unie, borne 0–255, réduction et agrandissement', () => {
+    const flat = new Uint8ClampedArray(40 * 20).fill(200);
+    for (const [w, h] of [[120, 60], [13, 7]]) {
+      const r = resizeGray(flat, 40, 20, w, h)!;
+      expect(r.length).toBe(w * h);
+      expect(new Set(r)).toEqual(new Set([200]));
+    }
+    const noisy = new Uint8ClampedArray(64 * 32).map((_, i) => (i * 37) % 256);
+    const a = resizeGray(noisy, 64, 32, 192, 96)!;
+    const b = resizeGray(noisy, 64, 32, 192, 96)!;
+    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
+    expect(resizeGray(noisy, 64, 32, 192, 96, -1)).toBeNull(); // budget de temps dépassé → repli sur drawImage
   });
 });

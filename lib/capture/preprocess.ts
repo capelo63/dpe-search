@@ -1,9 +1,19 @@
 // Prétraitement canvas avant OCR (navigateur uniquement). L'image reste en
 // mémoire : aucun envoi, aucun stockage.
 import { CaptureError, MAX_SIDE_PX } from './file-check';
+import { scaleRegion } from './resample';
 
 const MAX_WORK_SIDE = 4000; // plafond après agrandissement
 const MAX_WORK_PIXELS = 14_000_000;
+/** Téléphones et appareils à peu de mémoire : image de travail plus petite (le Float32 intermédiaire pèse ~4 octets/pixel). */
+export const MAX_WORK_PIXELS_MOBILE = 7_000_000;
+
+export function workPixelCap(): number {
+  if (typeof navigator === 'undefined') return MAX_WORK_PIXELS;
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const mobile = /Android|iPhone|iPad|Mobi/i.test(navigator.userAgent);
+  return mobile || (mem != null && mem <= 4) ? MAX_WORK_PIXELS_MOBILE : MAX_WORK_PIXELS;
+}
 
 /**
  * Facteur d'agrandissement avant OCR. Tesseract lit mal des chiffres de moins de ~40 px : sur un recadrage étroit
@@ -16,9 +26,9 @@ export const WORK_SCALE_MIN = 2;
 export const WORK_SCALE_MAX = 4;
 export const WORK_DIGIT_TARGET_PX = 40;
 const DIGIT_WIDTH_RATIO = 0.032; // hauteur des chiffres des badges / largeur de l'image (cas le plus petit observé)
-export function workScale(w: number, h: number): number {
+export function workScale(w: number, h: number, maxPixels = MAX_WORK_PIXELS): number {
   const wanted = Math.min(WORK_SCALE_MAX, Math.max(WORK_SCALE_MIN, WORK_DIGIT_TARGET_PX / (DIGIT_WIDTH_RATIO * w)));
-  const capped = Math.min(wanted, MAX_WORK_SIDE / Math.max(w, h), Math.sqrt(MAX_WORK_PIXELS / (w * h)));
+  const capped = Math.min(wanted, MAX_WORK_SIDE / Math.max(w, h), Math.sqrt(maxPixels / (w * h)));
   return Math.max(capped, 0.25);
 }
 
@@ -38,16 +48,24 @@ export async function prepareMain(image: Blob): Promise<Prepared> {
     const down = Math.min(1, MAX_SIDE_PX / Math.max(w, h));
     w *= down;
     h *= down;
-    const scale = workScale(w, h);
+    const scale = workScale(w, h, workPixelCap());
     const cw = Math.max(1, Math.round(w * scale));
     const ch = Math.max(1, Math.round(h * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = cw;
-    canvas.height = ch;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new CaptureError('lecture');
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bmp, 0, 0, cw, ch);
+    // Image au format natif (ou réduite si > 6000 px), sur fond blanc : aucune interpolation, la transparence est neutralisée.
+    const nw = Math.max(1, Math.round(w));
+    const nh = Math.max(1, Math.round(h));
+    const native = document.createElement('canvas');
+    native.width = nw;
+    native.height = nh;
+    const nctx = native.getContext('2d', { willReadFrequently: true });
+    if (!nctx) throw new CaptureError('lecture');
+    nctx.fillStyle = '#fff';
+    nctx.fillRect(0, 0, nw, nh);
+    nctx.imageSmoothingQuality = 'high';
+    nctx.drawImage(bmp, 0, 0, nw, nh);
+    // Agrandissement (ou réduction) déterministe : le même résultat dans tous les navigateurs.
+    const canvas = scaleRegion(native, 0, 0, nw, nh, cw, ch);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     const data = ctx.getImageData(0, 0, cw, ch);
     grayscaleStretch(data);
     ctx.putImageData(data, 0, 0);

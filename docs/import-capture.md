@@ -128,3 +128,38 @@ Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers
 - La ligne « (énergie finale) » (énergie finale **par m²**, ex. « 131 kWh/m².an ») n'est jamais candidate conso/GES ;
   « (énergie primaire) » n'est pas concernée.
 - Non traité (chiffré dans la PR) : découpe de l'encadré des badges puis relecture de chaque cellule.
+
+## Page d'annonce entière : zone du diagnostic
+
+- **Zone** (`findDiagnosticZone`) : le titre en capitales « DIAGNOSTIC DE PERFORMANCE ÉNERGÉTIQUE » (flou : « ENERGETIQUE »)
+  délimite la zone, jusqu'à « Montant estimé… » / « Services partenaires » / « À propos » (sinon 16 hauteurs de titre).
+  La consommation et le GES ne sont cherchés **que dans cette zone** (ancres d'unité, nombres, deux gros nombres côte à côte,
+  recoupement des panneaux) ; les autres champs (surface, étage, année, date, arrondissement, énergie finale) restent lus sur
+  toute la page. Sans titre repéré : comportement inchangé pour les recadrages, mais une page entière (> 250 mots) ne propose
+  jamais « le plus grand nombre » ni de couple de gros nombres.
+- **Échelle mesurée** : les chiffres du badge mesurent ~2,85 × la hauteur des mots du titre (77 px pour 27 px sur le fichier
+  d'origine, 76 px pour 26 px sur la page). Tant que conso/GES ne sont pas lus « avec ancre », le lecteur relit la seule zone
+  (recadrage agrandi jusqu'à ~56 px de chiffres, ×4 maximum, 4200 px maximum) et fusionne champ par champ.
+  Limite constatée : sur une page réduite à 1280 px, même la zone recadrée donne des chiffres fondus (« 167124" ») ; le résultat
+  est alors « non lu », jamais une fausse valeur.
+- **Plausibilité ADEME** (base dpe03existant, 10,9 M d'appartements) : conso 10–800 kWh/m²/an (p0,01 = 19 ; p99,9 = 796),
+  GES 0–200 kg/m²/an (p99,9 = 159 ; p99,99 = 276). Avant : 1–1000 et 0–300.
+- **Arrondissements** : toutes les mentions (« Marseille 4e », « MARSEILLE 5E », code 13004) sont relevées, hors lignes
+  d'adresse postale (agence). Une seule valeur → « lu » ; plusieurs → valeur du code postal (sinon la plus citée), « à vérifier »,
+  et l'ambiguïté vue par une seule des deux passes l'emporte à la fusion.
+- **Date de réalisation du DPE** sur deux lignes (« … : 24 septembre » / « 2026 ») : l'année est cherchée sous le mois ; si elle
+  n'a pas été lue, la cellule est relue (×3). « Diagnostic réalisé après le 1er juillet 2021 » n'est jamais la date du DPE.
+
+## Rééchantillonnage déterministe (`lib/capture/resample.ts`)
+
+`drawImage` + `imageSmoothingQuality` n'est pas identique d'un navigateur à l'autre (« high » ignoré ou dégradé en « low » sur certains) : le même fichier donnait `161|24*` chez l'un et `161j24` chez l'autre, et la capture était refusée. Tous les agrandissements (page, zone du diagnostic, chiffres seuls ×3/×4, année de la date) passent donc par un **Lanczos 3 séparable en JavaScript** sur des niveaux de gris (transparence composée sur blanc).
+
+- Plafonds : 16 Mpx en sortie et budget de 3 s ; image de travail 14 Mpx (7 Mpx sur téléphone / `deviceMemory ≤ 4`). Au-delà, ou en cas d'exception : repli sur `drawImage` (non déterministe mais jamais bloquant). `resampleLog` garde les 50 dernières mesures (méthode, durée).
+- Test : lecture réelle du recadrage 630×267 avec `imageSmoothingQuality` forcé à low / medium / high → toujours 161 / 24.
+
+## Garde-fous ajoutés (valeurs sans ancre d'unité seulement)
+
+- **Rapport GES/consommation** : plage [0,009 ; 0,33] (plus petit centile 1 / plus grand centile 99 par énergie de chauffage, base ADEME, 40 000 appartements ; ~0,19 % des logements de chaque côté). Hors plage et sans unité lue : refusé. Une valeur ancrée sur son unité n'est jamais refusée (bois, réseau de chaleur).
+- Un nombre pris dans une ligne de texte (≥ 2 mots) n'est jamais candidat sans ancre (« Diagnostic réalisé après le 1er juillet 2021 »). À hauteurs voisines (< 15 %), l'unité lue l'emporte sur un nombre sans ancre.
+- `j`, `I`, `l`, `!` entre deux nombres = barre (`161j24*`).
+- `unread` : une valeur dont la relecture n'a rien lu n'est refusée que si aucune lecture ancrée ne donne déjà la même valeur.

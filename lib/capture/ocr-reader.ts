@@ -3,8 +3,9 @@
 // choisie — jamais sur la page d'accueil nue. Worker, cœur WebAssembly et
 // données de langue sont auto-hébergés dans /ocr/v1/ (aucun CDN tiers).
 import { CaptureError } from './file-check';
-import { applyRereads, findRereadTargets, isSatisfying, mergeParse, normalizeWords, parseCapture } from './parser';
+import { applyRereads, diagnosticZoneOf, findDateRereadBox, findRereadTargets, isSatisfying, mergeParse, normalizeWords, parseCapture } from './parser';
 import { binarizeAt, prepareBinarized, prepareMain } from './preprocess';
+import { scaleRegionPadded } from './resample';
 import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
 
 export const OCR_BASE = '/ocr/v1';
@@ -36,6 +37,8 @@ export type DetailedRead = {
   pass: '1' | '2' | '1+2';
   rereads: RereadInfo[];
   timings: { prepareMs: number; pass1Ms: number; pass2Ms: number | null; totalMs: number };
+  /** Relecture de la seule zone du diagnostic (échelle mesurée trop petite) : facteur, hauteur estimée des chiffres. */
+  zoneReads?: { factor: number; digitH: number; words: number }[];
 };
 
 type TessWord = { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } };
@@ -88,6 +91,7 @@ export class OcrReader implements CaptureReader {
 
       // Relecture numérique ciblée : recadrage élargi, ×3/×4, liste blanche de chiffres, une seule ligne.
       const rereadInfos: RereadInfo[] = [];
+      const zoneInfo: { factor: number; digitH: number; words: number }[] = [];
       const readPass = async (canvas: HTMLCanvasElement): Promise<{ raw: OcrResult; out: ParseOutcome }> => {
         const raw = await recognize(canvas);
         stop();
@@ -137,7 +141,28 @@ export class OcrReader implements CaptureReader {
           }
           await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' as never });
         }
-        return { raw, out: parseCapture(applyRereads(norm, patches)) };
+        let patched = applyRereads(norm, patches);
+        // Date sur deux lignes (« 24 septembre » / « 2026 ») dont l'année n'a pas été lue : relecture ciblée de la cellule.
+        const dateBox = findDateRereadBox(patched);
+        if (dateBox) {
+          stop();
+          const years = await rereadYear(w, canvas, dateBox);
+          if (years.length) patched = { ...patched, words: [...patched.words, ...years] };
+        }
+        let out = parseCapture(patched);
+        // Échelle mesurée : les chiffres du badge mesurent ~2,85 × la hauteur du titre « DIAGNOSTIC DE PERFORMANCE
+        // ÉNERGÉTIQUE ». Tant que la consommation et le GES ne sont pas lus avec certitude, on relit la seule zone du diagnostic
+        // (sans la carte ni les prix), agrandie jusqu'à ~56 px de chiffres si l'échelle mesurée est plus petite.
+        const zone = diagnosticZoneOf(patched);
+        if (zone && !isSatisfying(out.extracted)) {
+          stop();
+          const f = Math.max(1, Math.min(ZONE_MAX_FACTOR, ZONE_TARGET_DIGIT_PX / zone.digitH));
+          const zc = cropZone(canvas, zone, f);
+          const zoneRaw = await recognize(zc);
+          zoneInfo.push({ factor: Math.round(f * 100) / 100, digitH: Math.round(zone.digitH), words: zoneRaw.words.length });
+          out = mergeParse(out, parseCapture(zoneRaw));
+        }
+        return { raw, out };
       };
 
       const r1 = await readPass(main.canvas);
@@ -148,6 +173,7 @@ export class OcrReader implements CaptureReader {
           ocr: r1.raw,
           pass: '1',
           rereads: rereadInfos,
+          zoneReads: zoneInfo,
           timings: { prepareMs: Math.round(tPrepared - t0), pass1Ms: Math.round(tPass1 - tPrepared), pass2Ms: null, totalMs: Math.round(tPass1 - t0) },
         };
       }
@@ -161,6 +187,7 @@ export class OcrReader implements CaptureReader {
         ocr: r1.raw,
         ocr2: r2.raw,
         rereads: rereadInfos,
+        zoneReads: zoneInfo,
         timings: { prepareMs: Math.round(tPrepared - t0), pass1Ms: Math.round(tPass1 - tPrepared), pass2Ms: Math.round(tPass2 - tPass1), totalMs: Math.round(tPass2 - t0) },
       };
     };
@@ -184,6 +211,35 @@ export class OcrReader implements CaptureReader {
   }
 }
 
+const ZONE_TARGET_DIGIT_PX = 56;
+const ZONE_MAX_FACTOR = 4;
+const ZONE_MAX_SIDE = 4200;
+
+/** Recadre la zone du diagnostic et l'agrandit (plafonné, rééchantillonnage déterministe), sur fond blanc avec marge. */
+function cropZone(src: HTMLCanvasElement, z: { x0: number; y0: number; x1: number; y1: number }, factor: number): HTMLCanvasElement {
+  const sx = Math.max(0, Math.floor(z.x0));
+  const sy = Math.max(0, Math.floor(z.y0));
+  const sw = Math.max(1, Math.min(src.width - sx, Math.ceil((Number.isFinite(z.x1) ? z.x1 : src.width) - sx)));
+  const sh = Math.max(1, Math.min(src.height - sy, Math.ceil(z.y1 - sy)));
+  const f = Math.min(factor, ZONE_MAX_SIDE / Math.max(sw, sh));
+  return scaleRegionPadded(src, sx, sy, sw, sh, f, 24);
+}
+
+/** Relit la cellule de date sous « 24 septembre » (×3, lecture par blocs) ; ne renvoie que les mots « 20xx », replacés dans le repère de l'image. */
+async function rereadYear(w: { recognize: (c: HTMLCanvasElement, o?: object, p?: object) => Promise<{ data: { blocks?: unknown } }> }, src: HTMLCanvasElement, box: { x0: number; y0: number; x1: number; y1: number }): Promise<OcrWord[]> {
+  const sx = Math.max(0, Math.floor(box.x0));
+  const sy = Math.max(0, Math.floor(box.y0));
+  const sw = Math.max(1, Math.min(src.width - sx, Math.ceil(box.x1 - sx)));
+  const sh = Math.max(1, Math.min(src.height - sy, Math.ceil(box.y1 - sy)));
+  const f = 3;
+  const margin = 24;
+  const c = scaleRegionPadded(src, sx, sy, sw, sh, f, margin);
+  const { data } = await w.recognize(c, {}, { blocks: true });
+  return flatten(data.blocks as unknown as TessBlocks)
+    .filter((o) => /^(19|20)\d{2}$/.test(o.text.replace(/[^0-9]/g, '')))
+    .map((o) => ({ ...o, text: o.text.replace(/[^0-9]/g, ''), x0: sx + (o.x0 - margin) / f, x1: sx + (o.x1 - margin) / f, y0: sy + (o.y0 - margin) / f, y1: sy + (o.y1 - margin) / f }));
+}
+
 /** Recadre une boîte numérique (marges élargies), l'agrandit ×3/×4 sur fond blanc. */
 function cropForReread(src: HTMLCanvasElement, t: { x0: number; y0: number; x1: number; y1: number; h: number }, forceScale?: number): HTMLCanvasElement {
   const padX = 0.2 * t.h;
@@ -194,13 +250,6 @@ function cropForReread(src: HTMLCanvasElement, t: { x0: number; y0: number; x1: 
   const sh = Math.min(src.height - sy, Math.ceil(t.y1 - t.y0 + 2 * padY));
   const scale = forceScale ?? (t.h < 40 ? 4 : 3);
   const margin = 24;
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, sw * scale + 2 * margin);
-  c.height = Math.max(1, sh * scale + 2 * margin);
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, sx, sy, sw, sh, margin, margin, sw * scale, sh * scale);
+  const c = scaleRegionPadded(src, sx, sy, sw, sh, scale, margin);
   return c;
 }
