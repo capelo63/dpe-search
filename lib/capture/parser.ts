@@ -12,10 +12,12 @@ import { isEnergieFinaleValide } from '@/lib/energie-finale';
 // ---------- Plages de plausibilité (hors plage → null, sans erreur) ----------
 export function plausible(field: CaptureField, v: number, today = new Date()): boolean {
   switch (field) {
+    // Bornes tirées de la base ADEME (dpe03existant, 10,9 M d'appartements) : conso/m² p0,01 = 19 et p99,9 = 796 ;
+    // GES/m² p99,9 = 159, p99,99 = 276. En dessous de 10 kWh/m²/an, c'est un « 1 » ou un « 3 » lu par erreur, pas un DPE.
     case 'consoKwh':
-      return v >= 1 && v <= 1000;
+      return v >= 10 && v <= 800;
     case 'gesKg':
-      return v >= 0 && v <= 300;
+      return v >= 0 && v <= 200;
     case 'surface':
       return v >= 5 && v <= 500;
     case 'etage':
@@ -64,6 +66,50 @@ function splitBars(words: OcrWord[]): OcrWord[] {
     } else out.push({ ...w, text: t });
   }
   return out;
+}
+
+// ---------- Zone « DIAGNOSTIC DE PERFORMANCE ÉNERGÉTIQUE » ----------
+// Sur une page d'annonce entière, la consommation et le GES ne se cherchent que sous le bandeau de ce titre (en capitales) :
+// la carte, les prix et les caractéristiques contiennent des dizaines de nombres qui ne sont pas des DPE. Les chiffres du
+// badge mesurent ~2,85 × la hauteur des mots du titre (capture réelle : 77 px pour 27 px) : c'est l'ÉCHELLE MESURÉE, qui
+// dit si l'image est assez grande pour lire les chiffres (cible 40 px) sans dépendre de la taille du fichier.
+export type DiagnosticZone = { x0: number; y0: number; x1: number; y1: number; headingH: number; digitH: number };
+export const DIGIT_TO_HEADING = 2.85;
+const ZONE_END = /montant estime|services partenaires|a propos|besoin de|prix moyens|obtenir un devis/;
+const isUpperWord = (t: string) => /[A-ZÉÈÀ]/.test(t) && t === t.toUpperCase();
+
+export function findDiagnosticZone(words: W[]): DiagnosticZone | null {
+  for (const ln of groupLines(words)) {
+    const caps = ln.filter((w) => isUpperWord(w.text));
+    const key = caps.filter((w) => /^(diagn|perform|.?nerg.?tique|.?nergetique)/.test(norm(w.text)));
+    const t = key.map((w) => norm(w.text)).join(' ');
+    if (!(/diagn/.test(t) && /perform/.test(t) && /nerg/.test(t))) continue;
+    const first = Math.min(...key.map((w) => w.x0));
+    const row = caps.filter((w) => w.x0 >= first - 2);
+    const hs = key.map((w) => w.h).sort((a, b) => a - b); // les mots du titre (pas « DE », dont la boîte est plus basse)
+    const H = hs[Math.floor((hs.length - 1) / 4)]; // 1er quartile : les boîtes trop hautes (mots fusionnés) ne gonflent pas l'échelle
+    const y0 = Math.min(...row.map((w) => w.y0)) - 0.5 * H;
+    const hy1 = Math.max(...row.map((w) => w.y1));
+    const x0 = first - 1.5 * H;
+    const below = groupLines(words.filter((w) => w.x1 >= x0 && w.y0 > hy1))
+      .map((l) => ({ y: Math.min(...l.map((w) => w.y0)), t: norm(l.map((w) => w.text).join(' ')) }))
+      .find((l) => ZONE_END.test(l.t));
+    const y1 = below ? below.y - 2 : hy1 + 16 * H;
+    return { x0, y0, x1: Infinity, y1, headingH: H, digitH: DIGIT_TO_HEADING * H };
+  }
+  return null;
+}
+const inZone = (w: { x0: number; x1: number; y0: number; y1: number }, z: DiagnosticZone) => w.x0 >= z.x0 - 1 && w.y0 >= z.y0 && w.y1 <= z.y1 + 1;
+
+/** Zone du diagnostic d'un résultat OCR (coordonnées de l'image lue), pour le lecteur. */
+export function diagnosticZoneOf(ocr: OcrResult): DiagnosticZone | null {
+  return findDiagnosticZone(splitBars(ocr.words).map(mk));
+}
+
+/** Mots que le parseur utilise pour la consommation / le GES : ceux de la zone du diagnostic s'il y en a une, sinon tous. */
+function scopeWords(all: W[]): { zone: DiagnosticZone | null; words: W[] } {
+  const zone = findDiagnosticZone(all);
+  return { zone, words: zone ? all.filter((w) => inZone(w, zone)) : all };
 }
 
 function groupLines(words: W[]): W[][] {
@@ -293,7 +339,7 @@ export type RereadTarget = { id: number; x0: number; y0: number; x1: number; y1:
  * et les gros nombres (encadrés conso / GES). Plafonné pour rester rapide.
  */
 export function findRereadTargets(ocr: OcrResult): RereadTarget[] {
-  const words = splitBars(ocr.words).map(mk);
+  const { words } = scopeWords(splitBars(ocr.words).map(mk));
   const lines = groupLines(words);
   const nums = numberTokens(lines);
   const anchors = findAnchors(lines, words);
@@ -390,7 +436,36 @@ function parseAnnee(lines: W[][]): { v: number | null; why: string } {
   return { v: null, why: 'aucune mention d’année de construction' };
 }
 
-function parseDate(lines: W[][]): { v: string | null; why: string } {
+// Cellule de tableau sur deux lignes (« Date de réalisation du DPE : 24 septembre » / « 2026 ») : l'année est le mot « 20xx »
+// juste en dessous du mois, dans la colonne de l'étiquette. Renvoie la date complète ou, si l'année n'est pas lue, `missingYear`.
+const DATE_LABEL_WORD = /^(realisation|etablissement)/; // jamais « réalisé » : « Diagnostic réalisé après le 1er juillet 2021 » est la date de la réforme
+function dateOnTwoLines(words: W[]): { day: number; month: number; year: number | null; label: W; monthWord: W } | null {
+  for (const label of words.filter((w) => DATE_LABEL_WORD.test(norm(w.text)))) {
+    const row = words.filter((w) => Math.abs(w.cy - label.cy) < 0.8 * label.h && w.x0 >= label.x0).sort((a, b) => a.x0 - b.x0);
+    const mi = row.findIndex((w) => MOIS[norm(w.text).replace(/[^a-z]/g, '')] != null);
+    if (mi < 1 || mi - 1 < 0) continue;
+    const dayW = row[mi - 1];
+    const day = Number(dayW.text.replace(/\D/g, ''));
+    if (!(day >= 1 && day <= 31) || row[mi].x0 - dayW.x1 > 2 * label.h) continue;
+    const mw = row[mi];
+    const sameLine = row.slice(mi + 1).find((w) => /^(19|20)\d{2}$/.test(w.text.replace(/[^0-9]/g, '')) && w.x0 - mw.x1 < 3 * label.h);
+    const below = words.find((w) => /^(19|20)\d{2}$/.test(w.text) && w.y0 > mw.cy && w.y0 - mw.y1 < 3 * label.h && w.x0 >= label.x0 - 8 * label.h && w.x1 <= mw.x1 + 6 * label.h);
+    const yw = sameLine ?? below;
+    return { day, month: MOIS[norm(mw.text).replace(/[^a-z]/g, '')], year: yw ? Number(yw.text.replace(/\D/g, '')) : null, label, monthWord: mw };
+  }
+  return null;
+}
+
+/** Boîte (repère du mot) où relire l'année d'une date « 24 septembre » dont la ligne suivante n'a pas été lue ; null sinon. */
+export function findDateRereadBox(ocr: OcrResult): { x0: number; y0: number; x1: number; y1: number } | null {
+  const words = splitBars(ocr.words).map(mk);
+  const d = dateOnTwoLines(words);
+  if (!d || d.year != null) return null;
+  const h = d.label.h;
+  return { x0: Math.max(0, d.label.x0 - 8 * h), y0: d.label.y0 - 0.5 * h, x1: d.monthWord.x1 + 6 * h, y1: d.monthWord.y1 + 3 * h };
+}
+
+function parseDate(lines: W[][], words: W[] = lines.flat()): { v: string | null; why: string } {
   const all = norm(lines.map(lineText).join('\n'));
   const label = '(?:date\\s+(?:de\\s+)?(?:realisation|etablissement|validite)\\s*(?:du\\s+)?(?:dpe|diagnostic)?|dpe\\s+realise\\s+le|realise\\s+le|etabli\\s+le)';
   let m = all.match(new RegExp(label + '[\\s:]*(\\d{1,2})\\s+([a-z]+)\\s+(\\d{4})'));
@@ -403,16 +478,37 @@ function parseDate(lines: W[][]): { v: string | null; why: string } {
     const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     return plausibleDate(iso) ? { v: iso, why: `« ${m[0].slice(-10)} »` } : { v: null, why: `date ${iso} hors plage` };
   }
+  const two = dateOnTwoLines(words);
+  if (two?.year != null) {
+    const iso = `${two.year}-${String(two.month).padStart(2, '0')}-${String(two.day).padStart(2, '0')}`;
+    return plausibleDate(iso) ? { v: iso, why: `« ${two.day} ${two.monthWord.text} ${two.year} » (cellule sur deux lignes)` } : { v: null, why: `date ${iso} hors plage` };
+  }
+  if (two) return { v: null, why: `« ${two.day} ${two.monthWord.text} » lu mais l’année n’est pas lue` };
   return { v: null, why: 'aucune date de réalisation du DPE' };
 }
 
-function parseArrondissement(lines: W[][]): { v: number | null; why: string } {
-  const all = norm(lines.map(lineText).join('\n'));
-  let m = all.match(/marseille\s*\(?\s*(\d{1,2})\s*(?:er|e|eme|°)\b/);
-  if (m && plausible('arrondissement', Number(m[1]))) return { v: Number(m[1]), why: `« Marseille ${m[1]}e »` };
-  m = all.match(/\b130(0[1-9]|1[0-6])\b/);
-  if (m) return { v: Number(m[1]), why: `code postal 130${m[1]}` };
-  return { v: null, why: 'aucun arrondissement' };
+function parseArrondissement(lines: W[][]): { v: number | null; why: string; rel: Reliability } {
+  // Toutes les mentions : « Marseille 4e », « MARSEILLE 5E », codes 13004. Une annonce peut afficher deux arrondissements
+  // (fil d'Ariane et titre) : on ne choisit pas sans le dire. Les lignes d'adresse postale (agence : « 24 rue …
+  // 13007 Marseille 7e ») ne décrivent pas le bien : ignorées.
+  const found: { v: number; src: string; explicit: boolean }[] = [];
+  for (const ln of lines) {
+    const t = norm(lineText(ln));
+    if (/\b(rue|avenue|av\.|boulevard|bd|chemin|impasse|cours|traverse|allee|place|quai)\b/.test(t)) continue;
+    for (const m of t.matchAll(/marseille\s*\(?\s*(\d{1,2})\s*(?:er|e|eme|°)\b/g)) {
+      if (plausible('arrondissement', Number(m[1]))) found.push({ v: Number(m[1]), src: `« Marseille ${m[1]}e »`, explicit: false });
+    }
+    for (const m of t.matchAll(/\b130(0[1-9]|1[0-6])\b/g)) found.push({ v: Number(m[1]), src: `code postal 130${m[1]}`, explicit: true });
+  }
+  if (!found.length) return { v: null, why: 'aucun arrondissement', rel: 'absent' };
+  const distinct = [...new Set(found.map((f) => f.v))];
+  if (distinct.length === 1) return { v: distinct[0], why: found[0].src, rel: 'ancre' };
+  // Ambigu : la valeur retenue est celle du code postal s'il y en a un, sinon la plus citée ; toujours « à vérifier ».
+  const coded = found.find((f) => f.explicit);
+  const counts = new Map<number, number>();
+  for (const f of found) counts.set(f.v, (counts.get(f.v) ?? 0) + 1);
+  const v = coded ? coded.v : [...counts.entries()].sort((x, y) => y[1] - x[1])[0][0];
+  return { v, why: `arrondissements discordants dans la page (${distinct.join(' et ')}) : ${coded ? `retenu celui du ${coded.src}` : `retenu ${v}`}, à vérifier`, rel: 'repli' };
 }
 
 
@@ -426,7 +522,7 @@ export function classOf(kind: 'conso' | 'ges', v: number): string {
   return CLASS_LETTERS[i === -1 ? 6 : i];
 }
 
-type CrossIn = { words: W[]; nums: Num[]; readings: Record<'conso' | 'ges', { value: number; n?: Num; src: string; conf: number; good: boolean; strict: boolean }[]>; med: number };
+type CrossIn = { zoneHeadingH?: number; words: W[]; nums: Num[]; readings: Record<'conso' | 'ges', { value: number; n?: Num; src: string; conf: number; good: boolean; strict: boolean }[]>; med: number };
 type CrossCur = { conso: number | null; ges: number | null; consoRel: Reliability; gesRel: Reliability };
 type CrossDebug = { candidates: ReadingCandidate[]; rule: string };
 type CrossOut = { conso: number | null; ges: number | null; consoRel: Reliability; gesRel: Reliability; whyConso?: string; whyGes?: string; debugConso?: CrossDebug; debugGes?: CrossDebug; /** Valeur retenue sans aucune unité lue (« plus grand nombre du panneau ») : seule celle-là peut être refusée sur incohérence. */ unanchored: { conso: boolean; ges: boolean } };
@@ -442,7 +538,7 @@ type CrossOut = { conso: number | null; ges: number | null; consoRel: Reliabilit
  * Renvoie null si la mise en page n'a pas deux panneaux reconnaissables (rien n'est alors modifié).
  */
 function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
-  const { words, nums, readings, med } = inp;
+  const { words, nums, readings, med, zoneHeadingH } = inp;
   const title = words.find((w) => /^emission/.test(norm(w.text)));
   const hasLeftTitle = words.some((w) => /^(performance|diagnostic)/.test(norm(w.text)) && w.x0 < (title?.x0 ?? 0));
   if (!title || !hasLeftTitle) return null;
@@ -478,7 +574,7 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
     // Garde-fou : un nombre précédé, sur la même rangée, d'un nombre plus grand de même taille n'est pas la consommation
     // (c'est le GES de la rangée « 161 | 24* » : sans l'ancre de l'unité, on ne le prend jamais pour la consommation).
     const hasBiggerPeerLeft = (n: Num) => kind === 'conso' && nums.some((m) => m.id !== n.id && m.x1 <= n.x0 && n.x0 - m.x1 <= 6 * n.h && Math.abs(m.cy - n.cy) < 0.5 * Math.max(m.h, n.h) && Math.min(m.h, n.h) >= 0.85 * Math.max(m.h, n.h) && m.value > n.value && plausible('consoKwh', m.value));
-    const inside = nums.filter((n) => inPanel(n.x0, n.x1) && Number.isInteger(n.value) && String(n.value).length <= 3 && plausible(field, n.value) && n.y0 > title.y1 - 2 && n.h >= 1.25 * med && !known.has(n.id) && !n.unread && !hasBiggerPeerLeft(n));
+    const inside = nums.filter((n) => inPanel(n.x0, n.x1) && Number.isInteger(n.value) && String(n.value).length <= 3 && plausible(field, n.value) && n.y0 > title.y1 - 2 && n.h >= 1.25 * med && n.conf >= 50 && (!zoneHeadingH || n.h >= 1.4 * zoneHeadingH) && !known.has(n.id) && !n.unread && !hasBiggerPeerLeft(n));
     inside.sort((a, b) => b.h - a.h);
     const top = inside[0];
     if (top) {
@@ -556,8 +652,12 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
 export type ParseDetails = { coherent: boolean };
 
 export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
-  const words = splitBars(ocr.words).map(mk);
+  const allWords = splitBars(ocr.words).map(mk);
+  const allLines = groupLines(allWords);
+  // Consommation / GES : uniquement dans la zone du diagnostic quand elle est repérée (page d'annonce entière).
+  const { zone, words } = scopeWords(allWords);
   const lines = groupLines(words);
+  const pageLike = !zone && allWords.length > 250; // page entière sans bandeau du diagnostic : jamais de « plus grand nombre »
   const decisions: FieldDecision[] = [];
 
   const rel: Record<CaptureField, Reliability> = {
@@ -639,7 +739,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   }
 
   // --- 1 ter) Deux panneaux (gauche = consommation, droite = GES) : recoupement des occurrences ---
-  const panelInfo = crossCheckPanels({ words, nums, readings, med }, { conso, ges, consoRel: rel.consoKwh, gesRel: rel.gesKg });
+  const panelInfo = pageLike ? null : crossCheckPanels({ zoneHeadingH: zone?.headingH, words, nums, readings, med }, { conso, ges, consoRel: rel.consoKwh, gesRel: rel.gesKg });
   let unanchored = { conso: false, ges: false };
   if (panelInfo) {
     unanchored = panelInfo.unanchored;
@@ -652,7 +752,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   }
 
   // --- 2) Deux gros nombres côte à côte : le premier est la consommation, le second le GES ---
-  const pair = bigPairs(lines, nums, med)[0];
+  const pair = pageLike ? undefined : bigPairs(lines, nums, med)[0];
   if (pair) {
     const matches = (conso != null && (conso === pair.a.value || conso === pair.b.value)) || (ges != null && (ges === pair.a.value || ges === pair.b.value));
     const none = conso == null && ges == null;
@@ -690,12 +790,12 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   }
 
   // --- 3) Champs textuels ---
-  const surf = parseSurface(lines);
-  const etage = parseEtage(lines);
-  const annee = parseAnnee(lines);
-  const date = parseDate(lines);
-  const arr = parseArrondissement(lines);
-  const ef = parseEnergieFinale(lines);
+  const surf = parseSurface(allLines);
+  const etage = parseEtage(allLines);
+  const annee = parseAnnee(allLines);
+  const date = parseDate(allLines, allWords);
+  const arr = parseArrondissement(allLines);
+  const ef = parseEnergieFinale(allLines);
 
   const extracted: ExtractedDpe = {
     consoKwh: conso,
@@ -713,7 +813,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
       etage: etage.v != null ? 'ancre' : 'absent',
       anneeConstruction: annee.v != null ? 'ancre' : 'absent',
       dateDpe: date.v != null ? 'ancre' : 'absent',
-      arrondissement: arr.v != null ? 'ancre' : 'absent',
+      arrondissement: arr.v != null ? arr.rel : 'absent',
       energieFinaleKwh: ef.rel,
     },
   };
@@ -797,11 +897,13 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
   for (const f of FIELDS) {
     const d1 = p1.decisions.find((d) => d.field === f)!;
     const d2 = p2.decisions.find((d) => d.field === f)!;
-    const takeSecond = RANK[p2.extracted.reliability[f]] > RANK[p1.extracted.reliability[f]];
+    // Une ambiguïté d'arrondissement vue par UNE passe est une information : l'autre passe n'a pas lu la seconde mention.
+    const ambiguous = (d: FieldDecision) => f === 'arrondissement' && /discordants/.test(d.why);
+    const takeSecond = ambiguous(d1) ? false : ambiguous(d2) ? true : RANK[p2.extracted.reliability[f]] > RANK[p1.extracted.reliability[f]];
     const src = takeSecond ? p2 : p1;
     (out as Record<string, unknown>)[f] = src.extracted[f];
     out.reliability[f] = src.extracted.reliability[f];
-    decisions.push({ ...(takeSecond ? d2 : d1), why: `[passe ${takeSecond ? 2 : 1}] ${(takeSecond ? d2 : d1).why}` });
+    decisions.push({ ...(takeSecond ? d2 : d1), why: `[passe ${takeSecond ? 2 : 1}] ${(takeSecond ? d2 : d1).why.replace(/^\[passe [12]\] /, "")}` });
     if (src.extracted[f] != null) used.add(takeSecond ? 2 : 1);
   }
   if (out.consoKwh != null && out.gesKg != null && out.consoKwh <= out.gesKg) {
