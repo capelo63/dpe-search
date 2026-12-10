@@ -632,12 +632,23 @@ for (const sc of SCENARIOS_DUCLAUX) {
 }
 
 // Bandeau gris « surface » : si une adresse a une surface « proche », il nomme la plus proche.
-test('bandeau surface : « Aucun logement ne correspond exactement… Le plus proche : 51,2 m² dans le DPE. » quand une surface est « proche »', async ({ page }) => {
+test('bandeau surface : « Aucun logement ne correspond exactement… Sur la meilleure adresse : 51,2 m² dans le DPE. » quand une surface est « proche »', async ({ page }) => {
   const { body } = await createQuery(page, { ...BIENICI_REEL, surfaceApprox: 50, surfaceTolerancePct: 15 });
   await page.goto(`/shortlist/${body.queryId}`);
   await expect(page.locator('[data-testid="no-match-notice"]')).toContainText(
-    'Aucun logement ne correspond exactement à cette surface (±2 %). Le plus proche : 51,2 m² dans le DPE.'
+    'Aucun logement ne correspond exactement à cette surface (±2 %). Sur la meilleure adresse : 51,2 m² dans le DPE.'
   );
+});
+
+// Date saisie absente de la base : message clair + « Relancer sans la date » (recalcul immédiat sans la date).
+test('date introuvable : « Aucun DPE de cette date n’est dans la base ADEME » ; « Relancer sans la date » retire la date et le bandeau', async ({ page }) => {
+  const { body } = await createQuery(page, { ...BIENICI_REEL, dateDpe: '2025-01-02' });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const notice = page.locator('[data-testid="no-match-notice"]');
+  await expect(notice).toContainText("Aucun DPE de cette date n'est dans la base ADEME.");
+  await page.getByTestId('relaunch-without-date').click();
+  await expect(page.locator('[data-testid="no-match-notice"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="result-card"]').first()).toBeVisible();
 });
 
 // --- Énergie finale (kWh/an) : critère « confirmé » facultatif, jamais « contredit » ---

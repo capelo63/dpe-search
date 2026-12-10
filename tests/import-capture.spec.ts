@@ -256,6 +256,19 @@ test('récap partiel : seul le GES manque → message ciblé ; rien de lu → to
   await expect(page.getByTestId('recap-missing-figures')).not.toContainText('consommation');
 });
 
+test('récap : « Énergie finale totale annuelle » avec unité et exemple', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 148, ges: 32, energieFinaleKwh: 7415, confidence: 0.5 },
+    capture: { reliability: { ...REL_OK, energieFinaleKwh: 'ancre' } },
+  });
+  await page.waitForURL(/step=recap/);
+  const row = page.getByTestId('recap-energie');
+  await expect(row).toContainText('Énergie finale totale annuelle');
+  await expect(row).toContainText('kWh/an (ex. 7 415, le total du logement, pas par m²)');
+  await expect(page.locator('#recap-energie')).toHaveValue('7415');
+});
+
 test('fichier non image (type MIME trompeur) : refusé par les octets magiques', async ({ page }) => {
   await injectReader(page, extracted());
   await page.goto('/');
@@ -431,6 +444,8 @@ test('récap : titre sans « ? » orphelin, aide « à vérifier », date en sé
   });
   await page.waitForURL(/step=recap/);
   await expect(page.getByTestId('recap-check-help')).toContainText('à vérifier');
+  await expect(page.getByTestId('recap-check-help')).toContainText('Consommation, Émissions GES'); // cite ses champs
+  await expect(page.getByTestId('recap-check-help')).not.toContainText('Date du DPE'); // lue avec unité : pas « à vérifier »
   await expect(page.locator('#recap-date')).toHaveAttribute('type', 'date');
   await expect(page.locator('#recap-date')).toHaveValue('2026-05-19');
   const h1 = await page.getByRole('heading', { level: 1 }).innerText();

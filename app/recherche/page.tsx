@@ -916,14 +916,15 @@ function CaptureRecapView({
     { id: 'surface', field: 'surface', node: () => row('surface', 'surface', 'Surface', 'm²', answers.surfaceApprox, (v) => set('surfaceApprox', v)) },
     { id: 'annee', field: 'anneeConstruction', node: () => row('annee', 'anneeConstruction', 'Année de construction', '', answers.anneeConstruction, (v) => set('anneeConstruction', v), 'numeric') },
     { id: 'date', field: 'dateDpe', node: () => row('date', 'dateDpe', 'Date du DPE', '', answers.dateDpe, (v) => set('dateDpe', v), 'text') },
-    { id: 'energie', field: 'energieFinaleKwh', node: () => row('energie', 'energieFinaleKwh', 'Énergie finale', 'kWh/an', answers.energieFinaleKwh, (v) => set('energieFinaleKwh', v), 'numeric') },
+    { id: 'energie', field: 'energieFinaleKwh', node: () => row('energie', 'energieFinaleKwh', C.energieFinaleLabel, C.energieFinaleExample, answers.energieFinaleKwh, (v) => set('energieFinaleKwh', v), 'numeric') },
   ];
   const readOptional = optional.filter((o) => capture.reliability[o.field] !== 'absent');
   const unreadOptional = optional.filter((o) => capture.reliability[o.field] === 'absent');
   const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement', energieFinaleKwh: 'energie' };
   const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
   const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
-  const hasCheck = (Object.keys(idOf) as CaptureField[]).some((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]));
+  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f])).map((f) => C.fieldLabels[f]);
+  const hasCheck = checkFields.length > 0;
 
   return (
     <div data-testid="capture-recap">
@@ -956,7 +957,7 @@ function CaptureRecapView({
 
       {hasCheck && (
         <p data-testid="recap-check-help" className="mt-4 rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">
-          {C.checkHelp}
+          {C.checkHelp(checkFields)}
         </p>
       )}
 
@@ -1167,7 +1168,7 @@ function DetailsFields({
           onChange={(e) => set('dateDpe', e.target.value)}
         />
       </DetailField>
-      <DetailField label="Énergie finale, en kWh/an (facultatif)" error={fieldErrors.energieFinaleKwh}>
+      <DetailField label={COPY.capture.energieFinaleDetailLabel} error={fieldErrors.energieFinaleKwh}>
         <input
           className="input"
           type="text"
