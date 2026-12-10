@@ -167,3 +167,8 @@ Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers
 ## Récap partiel (conso/GES non lus)
 
 Avant : la capture n'ouvrait le récap que si la consommation ou le GES était lu (`hasDiagnosticFigures`). Maintenant : dès qu'**au moins un champ** est lu (`hasAnyField` : conso, GES, surface, étage, année, date, arrondissement, énergie finale), le récap s'ouvre. Si la consommation et/ou le GES manquent, un bandeau (`recap-missing-figures`) l'annonce — message pour les deux, pour la conso seule ou pour le GES seul — et les champs restent vides, à saisir ; une fois renseignés, le bandeau disparaît. La consommation reste demandée avant le lancement de la recherche (étape `conso`). Rien de lu du tout : toujours « Je ne trouve pas de diagnostic énergétique ».
+
+
+## Nombre de niveaux de l'immeuble
+
+Champ facultatif `nbNiveaux` (total des niveaux, 1..60) lu par `parseNiveaux` : « Étage 5/6 » → 6 **ancre** ; « 4e étage (sur 10) » → 10 **repli** (à vérifier) ; incohérent (N < étage) ignoré. Captures réelles : SeLoger (étage 5, 6 niveaux, ancre), Bien'ici page (0/5, ancre), Bien'ici pages complètes (« 4e étage (sur 10) » → étage 4, 10 niveaux, repli). Détails côté critère : `docs/ui-notes.md`.

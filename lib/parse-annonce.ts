@@ -19,6 +19,8 @@ export type ParsedAnnonce = {
   anneeConstruction?: number;
   /** Énergie finale annuelle (kWh/an), facultative (capture d'écran). */
   energieFinaleKwh?: number;
+  /** Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 » → 6) — lu uniquement par l'import de capture. */
+  nbNiveaux?: number;
   /** Proportion (0-1) des champs "question" (conso/ges/etage/arrondissement) trouvés. Purement informatif. */
   confidence: number;
 };

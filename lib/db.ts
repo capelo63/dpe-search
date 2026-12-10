@@ -27,6 +27,7 @@ export type SearchQueryRow = {
   annee_construction: number | null;
   date_dpe: string | null;
   energie_finale_kwh?: number | null;
+  nb_niveaux?: number | null;
   chercher_tout_marseille: boolean;
   listing_url: string | null;
   listing_agence: string | null;
@@ -58,6 +59,7 @@ export function searchQueryFromRow(row: SearchQueryRow): SearchQuery {
     anneeConstruction: row.annee_construction ?? null,
     dateDpe: row.date_dpe,
     energieFinaleKwh: row.energie_finale_kwh ?? null,
+    nbNiveaux: row.nb_niveaux ?? null,
     chercherToutMarseille: row.chercher_tout_marseille,
     listingUrl: row.listing_url,
     listingAgence: row.listing_agence,
@@ -86,6 +88,7 @@ export function searchQueryToInsertRow(q: NewSearchQuery): Omit<SearchQueryRow, 
     annee_construction: q.anneeConstruction,
     date_dpe: q.dateDpe,
     energie_finale_kwh: q.energieFinaleKwh,
+    nb_niveaux: q.nbNiveaux,
     chercher_tout_marseille: q.chercherToutMarseille,
     listing_url: q.listingUrl,
     listing_agence: q.listingAgence,

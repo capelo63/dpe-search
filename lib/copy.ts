@@ -82,6 +82,9 @@ export const COPY = {
       `« à vérifier » : ${fields.join(', ')}. ${fields.length > 1 ? 'Valeurs déduites' : 'Valeur déduite'} de la position des chiffres sur la capture, sans unité clairement lue. Compare-${fields.length > 1 ? 'les' : 'la'} avec l'annonce avant de continuer.`,
     energieFinaleLabel: 'Énergie finale totale annuelle',
     energieFinaleExample: 'kWh/an (ex. 7 415, le total du logement, pas par m²)',
+    nbNiveauxLabel: "Nombre de niveaux de l'immeuble",
+    nbNiveauxExample: "(ex. 6 pour « Étage 5/6 » : le total, pas ton étage)",
+    nbNiveauxDetailLabel: "Nombre de niveaux de l'immeuble, au total (facultatif)",
     energieFinaleDetailLabel: 'Énergie finale totale annuelle, en kWh/an (facultatif)',
     fieldLabels: {
       consoKwh: 'Consommation',
@@ -92,6 +95,7 @@ export const COPY = {
       dateDpe: 'Date du DPE',
       arrondissement: 'Arrondissement',
       energieFinaleKwh: 'Énergie finale totale annuelle',
+      nbNiveaux: "Nombre de niveaux de l'immeuble",
     },
     refineTitle: 'Pour affiner (facultatif)',
     refineHint: "Non lus sur la capture. Remplis ce que tu sais : plus il y a de critères, plus les adresses sont départagées.",
@@ -143,6 +147,7 @@ export const COPY = {
     notFoundTitle: "On n'a pas trouvé le bien.",
     // Annonces dont la date ou la surface saisie ne correspond à aucun
     // logement : dit avant d'afficher d'éventuels candidats « Peu probable ».
+    degradedNiveaux: "Le nombre de niveaux de l'immeuble n'a pas pu être pris en compte pour cette recherche : ce critère n'est pas vérifié.",
     degradedEnergie: "L'énergie finale n'a pas pu être prise en compte pour cette recherche : ce critère n'est pas vérifié.",
     noDateMatch: "Aucun DPE de cette date n'est dans la base ADEME.",
     relaunchWithoutDate: 'Relancer sans la date',
@@ -357,6 +362,7 @@ const UNMATCHED_PHRASES: Record<string, string> = {
   date: 'à la date',
   annee: "à l'année de construction",
   niveaux: "au nombre d'étages",
+  niveauxTotal: "au nombre de niveaux de l'immeuble",
   lots: 'au nombre de logements',
 };
 

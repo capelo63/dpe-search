@@ -664,6 +664,28 @@ for (const [marqueur, cote] of [['__colonne-energie-absente__', 'recherche (ener
   });
 }
 
+test('colonne nb_niveaux absente (migration non jouée) : 201, degraded [nbNiveaux], note dédiée, énergie finale conservée', async ({ page }) => {
+  const { status, body } = await createQuery(page, { ...BIENICI_REEL, energieFinaleKwh: 7415, nbNiveaux: 6, notes: '__colonne-niveaux-absente__' });
+  expect(status).toBe(201);
+  expect(body.degraded).toEqual(['nbNiveaux']);
+  expect(body.candidateCount).toBeGreaterThan(0);
+  await page.goto(`/shortlist/${body.queryId}?degraded=niveaux`);
+  await expect(page.getByTestId('degraded-notice-niveaux')).toHaveText("Le nombre de niveaux de l'immeuble n'a pas pu être pris en compte pour cette recherche : ce critère n'est pas vérifié.");
+  await expect(page.getByTestId('degraded-notice')).toHaveCount(0);
+});
+
+test('nbNiveaux enregistré : refusé hors 1..60, accepté sinon (pastille « N niveaux » et libellé à deux sources dans les résultats)', async ({ page }) => {
+  expect((await createQuery(page, { ...BIENICI_REEL, nbNiveaux: 0 })).status).toBe(400);
+  expect((await createQuery(page, { ...BIENICI_REEL, nbNiveaux: 61 })).status).toBe(400);
+  const ok = await createQuery(page, { ...BIENICI_REEL, nbNiveaux: 6 });
+  expect(ok.status).toBe(201);
+  expect(ok.body.degraded).toBeUndefined();
+  // Pastille dans la rangée de critères, et libellé à deux sources (BDNB indisponible dans ce mock : « non renseigné »).
+  await page.goto(`/shortlist/${ok.body.queryId}`);
+  await expect(page.getByText('6 niveaux', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-testid="result-card"]').first()).toContainText("Niveaux : 6 dans l'annonce, non renseigné dans la BDNB");
+});
+
 test('sans colonne manquante : pas de « degraded », pas de note', async ({ page }) => {
   const { status, body } = await createQuery(page, { ...BIENICI_REEL, energieFinaleKwh: 7415 });
   expect(status).toBe(201);

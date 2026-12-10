@@ -46,6 +46,10 @@ export function readAndClearRechercheDraft(): RechercheDraft | null {
       if (n === undefined) delete draft.parsed.energieFinaleKwh;
       else draft.parsed.energieFinaleKwh = n;
     }
+    if (draft.parsed && draft.parsed.nbNiveaux !== undefined) {
+      const n = draft.parsed.nbNiveaux;
+      if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 60) delete draft.parsed.nbNiveaux;
+    }
     const a = draft.resume?.answers;
     if (a && 'energieFinaleKwh' in a) a.energieFinaleKwh = normalizeEnergieFinale(a.energieFinaleKwh)?.toString() ?? '';
     return draft;

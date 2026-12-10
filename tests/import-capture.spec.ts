@@ -274,6 +274,47 @@ test('récap : « Énergie finale totale annuelle » avec unité et exemple', as
   await expect(page.locator('#recap-energie')).toHaveValue('7415');
 });
 
+test('récap : « Nombre de niveaux de l’immeuble » — lu (« Étage 5/6 »), à vérifier (« sur 10 »), ou non lu sous « Pour affiner »', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 148, ges: 32, etage: 5, nbNiveaux: 6, confidence: 0.5 },
+    capture: { reliability: { ...REL_OK, nbNiveaux: 'ancre' } },
+  });
+  await page.waitForURL(/step=recap/);
+  const lu = page.getByTestId('recap-niveaux');
+  await expect(lu).toContainText("Nombre de niveaux de l'immeuble");
+  await expect(lu).toHaveAttribute('data-reliability', 'ancre');
+  await expect(page.locator('#recap-niveaux')).toHaveValue('6');
+  await expect(page.getByTestId('capture-recap').locator('[data-testid="recap-optional"] [data-testid="recap-niveaux"]')).toHaveCount(0);
+  // Corrigé à la main : pris en compte à la place de la valeur lue.
+  await page.locator('#recap-niveaux').fill('7');
+  await expect(lu).toContainText('modifié');
+});
+
+test('récap : niveaux lus « à vérifier » cités dans le bandeau ; non lus → rangés sous « Pour affiner »', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 148, ges: 32, etage: 4, nbNiveaux: 10, confidence: 0.5 },
+    capture: { reliability: { ...REL_OK, nbNiveaux: 'repli' } },
+  });
+  await page.waitForURL(/step=recap/);
+  await expect(page.getByTestId('recap-niveaux')).toContainText('à vérifier');
+  await expect(page.getByTestId('capture-recap')).toContainText("Nombre de niveaux de l'immeuble");
+  await expect(page.getByTestId('recap-niveaux')).toHaveAttribute('data-reliability', 'repli');
+});
+
+test('récap : niveaux non lus → champ sous « Pour affiner (facultatif) », saisie reportée dans « Dernière étape »', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 148, ges: 32, etage: 5, confidence: 0.5 },
+    capture: { reliability: { ...REL_OK, nbNiveaux: 'absent' } },
+  });
+  await page.waitForURL(/step=recap/);
+  await expect(page.getByTestId('recap-optional')).toContainText("Nombre de niveaux de l'immeuble");
+  await expect(page.getByTestId('recap-niveaux')).toHaveAttribute('data-reliability', 'absent');
+  await page.locator('#recap-niveaux').fill('6');
+});
+
 // Champ « Date du DPE » : l'année ne doit pas être coupée par l'icône calendrier sur petit écran.
 for (const width of [375, 530]) {
   test(`récap : champ « Date du DPE » entièrement visible à ${width} px (année non coupée)`, async ({ page }) => {

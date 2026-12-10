@@ -57,6 +57,9 @@ export type SearchQuery = {
   // Énergie finale annuelle (kWh/an, total — pas par m²) lue sur l'annonce, facultative : critère « confirmé » seulement
   // (jamais contredit), comparé à conso_5_usages_ef du DPE (cf. lib/scoring.ts).
   energieFinaleKwh: number | null;
+  // Nombre TOTAL de niveaux de l'immeuble annoncé (« Étage 5/6 » → 6), facultatif : critère de confiance (±1 niveau avec la
+  // BDNB), jamais éliminatoire sauf impossibilité (immeuble plus bas que l'étage). Distinct du plafond historique nbNiveauMax.
+  nbNiveaux: number | null;
   chercherToutMarseille: boolean;
   listingUrl: string | null;
   listingAgence: string | null;
@@ -164,6 +167,7 @@ export const newSearchQuerySchema = z
     surfaceApprox: noisy(z.number().positive().optional()),
     surfaceTolerancePct: noisy(z.number().min(0).max(100).optional()).default(15),
     nbNiveauMax: noisy(z.number().int().nonnegative().optional()),
+    nbNiveaux: noisy(z.number().int().min(1, 'Niveaux : 1 minimum').max(60, 'Niveaux : 60 maximum').optional()),
     nbLotsMin: noisy(z.number().int().nonnegative().optional()),
     nbLotsMax: noisy(z.number().int().nonnegative().optional()),
     anneeConstruction: noisy(z.number().int().optional()),

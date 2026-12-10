@@ -18,6 +18,7 @@ export function ShortlistView({
   chips,
   totalAddresses = null,
   degradedEnergie = false,
+  degradedNiveaux = false,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -27,6 +28,8 @@ export function ShortlistView({
   totalAddresses?: number | null;
   /** L'énergie finale n'a pas pu être enregistrée (colonne facultative absente de la base) : critère non vérifié. */
   degradedEnergie?: boolean;
+  /** Le nombre de niveaux n'a pas pu être enregistré (colonne facultative absente de la base). */
+  degradedNiveaux?: boolean;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -106,7 +109,7 @@ export function ShortlistView({
     groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === key)));
   const noDateMatch = Boolean(effectiveQuery.dateDpe) && groups.length > 0 && !hasConfirmed('date');
   const noSurfaceMatch = surfaceReference != null && groups.length > 0 && !hasConfirmed('surface');
-  const BDNB_KEYS = ['annee', 'niveaux', 'lots'];
+  const BDNB_KEYS = ['annee', 'niveaux', 'niveauxTotal', 'lots'];
   const bdnbUnavailable = groups.some((g) =>
     g.members.some((m) => m.unverified.some((c) => BDNB_KEYS.includes(c.key)))
   );
@@ -126,7 +129,7 @@ export function ShortlistView({
     ranked.some((g) => g.primary.contradicted.some((c) => c.key === 'surface')) &&
     !hasConfirmed('surface') &&
     !ranked.some((g) => g.primary.criteria.some((c) => c.key === 'surface' && c.near));
-  const unmatchedKeys = ['surface', 'date', 'annee', 'niveaux', 'lots'].filter((key) => {
+  const unmatchedKeys = ['surface', 'date', 'annee', 'niveaux', 'niveauxTotal', 'lots'].filter((key) => {
     if (key === 'surface') return surfaceExcludes;
     if (key === 'date' && surfaceExcludes) return false;
     return ranked.every((g) => g.primary.contradicted.some((c) => c.key === key));
@@ -242,6 +245,11 @@ export function ShortlistView({
       {degradedEnergie && (
         <p data-testid="degraded-notice" role="status" className="mt-1 text-sm text-muted-foreground">
           {COPY.results.degradedEnergie}
+        </p>
+      )}
+      {degradedNiveaux && (
+        <p data-testid="degraded-notice-niveaux" role="status" className="mt-1 text-sm text-muted-foreground">
+          {COPY.results.degradedNiveaux}
         </p>
       )}
       {chips}

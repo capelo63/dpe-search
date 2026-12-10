@@ -8,7 +8,7 @@ import { MAX_ADDRESSES } from '@/lib/group';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { readAndClearRechercheDraft, writeRechercheDraft } from '@/lib/recherche-draft';
 import { clearCapturePreview, getCapturePreview } from '@/lib/capture/session';
-import type { CaptureField, Reliability } from '@/lib/capture/types';
+import { FIELDS as CAPTURE_FIELDS, type CaptureField, type Reliability } from '@/lib/capture/types';
 import { Button } from '@/components/ui/Button';
 import { ChoiceCard } from '@/components/ui/ChoiceCard';
 import { Chip } from '@/components/ui/Chip';
@@ -41,6 +41,7 @@ type Answers = {
   anneeConstruction: string;
   dateDpe: string;
   energieFinaleKwh: string;
+  nbNiveaux: string;
   listingUrl: string;
   listingAgence: string;
   notes: string;
@@ -60,6 +61,7 @@ const EMPTY_ANSWERS: Answers = {
   anneeConstruction: '',
   dateDpe: '',
   energieFinaleKwh: '',
+  nbNiveaux: '',
   listingUrl: '',
   listingAgence: '',
   notes: '',
@@ -103,6 +105,7 @@ function answersFromQuery(query: SearchQuery): Answers {
     anneeConstruction: query.anneeConstruction != null ? String(query.anneeConstruction) : '',
     dateDpe: query.dateDpe ?? '',
     energieFinaleKwh: query.energieFinaleKwh != null ? String(query.energieFinaleKwh) : '',
+    nbNiveaux: query.nbNiveaux != null ? String(query.nbNiveaux) : '',
     listingUrl: query.listingUrl ?? '',
     listingAgence: query.listingAgence ?? '',
     notes: query.notes ?? '',
@@ -243,6 +246,7 @@ function RechercheWizard() {
         dateDpe: draft.parsed.dateDpe ?? '',
         anneeConstruction: draft.parsed.anneeConstruction != null ? String(draft.parsed.anneeConstruction) : '',
         energieFinaleKwh: draft.parsed.energieFinaleKwh != null ? String(draft.parsed.energieFinaleKwh) : '',
+        nbNiveaux: draft.parsed.nbNiveaux != null ? String(draft.parsed.nbNiveaux) : '',
       }));
       setHasDraft(draft.parsed.confidence > 0);
       if (draft.capture) {
@@ -356,6 +360,7 @@ function RechercheWizard() {
       anneeConstruction: answers.anneeConstruction,
       dateDpe: answers.dateDpe,
       energieFinaleKwh: answers.energieFinaleKwh,
+      nbNiveaux: answers.nbNiveaux,
       listingUrl: answers.listingUrl,
       listingAgence: answers.listingAgence,
       notes: answers.notes,
@@ -409,6 +414,7 @@ function RechercheWizard() {
             dateDpe: answers.dateDpe || undefined,
             anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
             energieFinaleKwh: answers.energieFinaleKwh !== '' ? Number(answers.energieFinaleKwh.replace(',', '.')) : undefined,
+            nbNiveaux: answers.nbNiveaux !== '' ? Number(answers.nbNiveaux) : undefined,
             confidence: 1,
           },
           capture: captureRel ? { reliability: captureRel } : undefined,
@@ -435,7 +441,10 @@ function RechercheWizard() {
       }
       const shortlistParams = new URLSearchParams();
       if (Number.isFinite(total) && total > MAX_ADDRESSES) shortlistParams.set('total', String(total));
-      if (Array.isArray(body.degraded) && body.degraded.includes('energieFinale')) shortlistParams.set('degraded', 'energie');
+      if (Array.isArray(body.degraded)) {
+        const lost = [body.degraded.includes('energieFinale') && 'energie', body.degraded.includes('nbNiveaux') && 'niveaux'].filter(Boolean);
+        if (lost.length) shortlistParams.set('degraded', lost.join(','));
+      }
       const qs = shortlistParams.toString();
       router.push(`/shortlist/${body.queryId}${qs ? `?${qs}` : ''}`);
     } catch (err) {
@@ -840,7 +849,7 @@ function RecapStep({
 function CaptureRecapView({
   answers,
   set,
-  capture,
+  capture: captureProp,
   onRedo,
   onContinue,
 }: {
@@ -853,6 +862,11 @@ function CaptureRecapView({
   const [edited, setEdited] = useState<Set<string>>(new Set());
   const touch = (k: string) => setEdited((prev) => new Set(prev).add(k));
   const C = COPY.capture;
+  // Un brouillon enregistré avant l'ajout d'un champ n'a pas sa fiabilité : champ « non lu » (jamais « lu » par défaut).
+  const capture: CaptureRecap = {
+    ...captureProp,
+    reliability: { ...Object.fromEntries(CAPTURE_FIELDS.map((f) => [f, 'absent'])), ...captureProp.reliability } as Record<CaptureField, Reliability>,
+  };
 
   function Badge({ id, field }: { id: string; field: CaptureField }) {
     if (edited.has(id)) return <Chip variant="outline">{C.badgeEdited}</Chip>;
@@ -922,11 +936,12 @@ function CaptureRecapView({
     { id: 'surface', field: 'surface', node: () => row('surface', 'surface', 'Surface', 'm²', answers.surfaceApprox, (v) => set('surfaceApprox', v)) },
     { id: 'annee', field: 'anneeConstruction', node: () => row('annee', 'anneeConstruction', 'Année de construction', '', answers.anneeConstruction, (v) => set('anneeConstruction', v), 'numeric') },
     { id: 'date', field: 'dateDpe', node: () => row('date', 'dateDpe', 'Date du DPE', '', answers.dateDpe, (v) => set('dateDpe', v), 'text') },
+    { id: 'niveaux', field: 'nbNiveaux', node: () => row('niveaux', 'nbNiveaux', C.nbNiveauxLabel, C.nbNiveauxExample, answers.nbNiveaux, (v) => set('nbNiveaux', v), 'numeric') },
     { id: 'energie', field: 'energieFinaleKwh', node: () => row('energie', 'energieFinaleKwh', C.energieFinaleLabel, C.energieFinaleExample, answers.energieFinaleKwh, (v) => set('energieFinaleKwh', v), 'numeric') },
   ];
   const readOptional = optional.filter((o) => capture.reliability[o.field] !== 'absent');
   const unreadOptional = optional.filter((o) => capture.reliability[o.field] === 'absent');
-  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement', energieFinaleKwh: 'energie' };
+  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement', energieFinaleKwh: 'energie', nbNiveaux: 'niveaux' };
   const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
   const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
   const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f])).map((f) => C.fieldLabels[f]);
@@ -1172,6 +1187,17 @@ function DetailsFields({
           type="date"
           value={answers.dateDpe}
           onChange={(e) => set('dateDpe', e.target.value)}
+        />
+      </DetailField>
+      <DetailField label={COPY.capture.nbNiveauxDetailLabel} error={fieldErrors.nbNiveaux}>
+        <input
+          className="input"
+          type="text"
+          inputMode="numeric"
+          placeholder="ex. 6"
+          data-testid="detail-nb-niveaux"
+          value={answers.nbNiveaux}
+          onChange={(e) => set('nbNiveaux', e.target.value)}
         />
       </DetailField>
       <DetailField label={COPY.capture.energieFinaleDetailLabel} error={fieldErrors.energieFinaleKwh}>

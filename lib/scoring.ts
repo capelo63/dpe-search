@@ -11,7 +11,7 @@ import { inReadingWindow } from './reading-window';
  */
 export type CriterionStatus = 'confirmed' | 'contradicted' | 'unverified';
 
-export type CriterionKey = 'conso' | 'ges' | 'surface' | 'date' | 'annee' | 'niveaux' | 'lots' | 'energie';
+export type CriterionKey = 'conso' | 'ges' | 'surface' | 'date' | 'annee' | 'niveaux' | 'niveauxTotal' | 'lots' | 'energie';
 
 export type Criterion = {
   key: CriterionKey;
@@ -70,6 +70,8 @@ export type ScoringQuery = Pick<
 > & {
   /** Énergie finale annuelle (kWh/an) lue sur l'annonce ; absente des anciennes recherches. */
   energieFinaleKwh?: number | null;
+  /** Nombre TOTAL de niveaux de l'immeuble annoncé ; absent des anciennes recherches. */
+  nbNiveaux?: number | null;
 };
 
 /** Champs du candidat utilisés pour le noter (un Candidate ou un NewCandidate). */
@@ -166,6 +168,7 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
   add(dateCriterion(query, candidate));
   add(anneeCriterion(query, candidate));
   add(niveauxCriterion(query, candidate));
+  add(niveauxTotalCriterion(query, candidate));
   add(lotsCriterion(query, candidate));
   add(energieCriterion(query, candidate));
 
@@ -395,6 +398,26 @@ function energieCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion 
   const label = `Énergie finale ${fmt(target)} kWh/an`;
   const ok = c.consoEfAdeme != null && Math.abs(c.consoEfAdeme - target) <= ENERGIE_FINALE_TOLERANCE + 1e-6;
   return { key: 'energie', label, status: ok ? 'confirmed' : 'unverified', discriminating: true };
+}
+
+/**
+ * Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 » → 6), comparé au nombre de niveaux BDNB. Pas un plafond :
+ *  - confirmé si le BDNB donne N−1, N ou N+1 (la BDNB compte parfois autrement : combles, sous-sol) ;
+ *  - contredit seulement si c'est impossible : le BDNB donne moins de niveaux que l'étage de l'annonce ;
+ *  - sinon (écart > 1 mais possible, ou BDNB absent) : non vérifié.
+ * Jamais discriminant (ne départage pas les adresses du même DPE).
+ */
+function niveauxTotalCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  const n = query.nbNiveaux;
+  if (n == null) return null;
+  const b = c.bdnbNbNiveau;
+  // Les deux sources sont nommées : d'où vient chaque valeur, et pourquoi la comparaison n'est pas toujours possible.
+  const base = b == null ? `Niveaux : ${n} dans l'annonce, non renseigné dans la BDNB` : `Niveaux : ${n} dans l'annonce, ${b} dans la BDNB`;
+  const mk = (status: Criterion['status'], label: string): Criterion => ({ key: 'niveauxTotal', label, status, discriminating: false });
+  if (b == null) return mk('unverified', base);
+  if (b >= n - 1 && b <= n + 1) return mk('confirmed', base);
+  if (query.etageMin != null && b < query.etageMin) return mk('contradicted', base);
+  return mk('unverified', `${base} (non comparable)`);
 }
 
 function niveauxCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {

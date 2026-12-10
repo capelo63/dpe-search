@@ -28,6 +28,8 @@ export function plausible(field: CaptureField, v: number, today = new Date()): b
       return Number.isInteger(v) && v >= 1 && v <= 16;
     case 'energieFinaleKwh':
       return isEnergieFinaleValide(v);
+    case 'nbNiveaux':
+      return Number.isInteger(v) && v >= 1 && v <= 60;
     default:
       return false;
   }
@@ -414,6 +416,35 @@ function parseSurface(lines: W[][]): { v: number | null; why: string } {
   return { v: cands[0].v, why: cands.length > 1 ? `premier de ${cands.length} « m² » (haut de page)` : 'nombre + « m² »' };
 }
 
+/**
+ * Nombre TOTAL de niveaux de l'immeuble :
+ *  - « Étage 5/6 », « Étage : 5 sur 6 » → 6, lu (« ancre ») ;
+ *  - « 4e étage (sur 10) » → 10, « à vérifier » (« repli ») : la formule n'est pas explicite sur ce qu'elle compte ;
+ *  - jamais inférieur à l'étage lu (incohérent : ignoré).
+ * Les lignes « nombre d'étages … » / « immeuble de … » ne sont pas des mentions d'étage de l'annonce (ignorées, comme pour l'étage).
+ */
+function parseNiveaux(lines: W[][], etage: number | null): { v: number | null; why: string; rel: Reliability } {
+  const strong: { v: number; src: string }[] = [];
+  const weak: { v: number; src: string }[] = [];
+  const ok = (n: number, floor: number | null) => plausible('nbNiveaux', n) && (floor == null || n >= floor);
+  for (const ln of lines) {
+    const t = norm(lineText(ln));
+    if (/nombre d'?etages?|etages? au total|immeuble de/.test(t)) continue;
+    let m = t.match(/\betage\s*:?\s*(\d{1,2})\s*(?:\/|sur)\s*(\d{1,2})\b/);
+    if (m && ok(Number(m[2]), Number(m[1]))) strong.push({ v: Number(m[2]), src: `« Étage ${m[1]}/${m[2]} »` });
+    m = t.match(/\b(\d{1,2})\s*(?:er|e|eme)\s+etage\s*\(?\s*sur\s*(\d{1,2})\s*\)?/);
+    if (m && ok(Number(m[2]), Number(m[1]))) weak.push({ v: Number(m[2]), src: `« ${m[1]}e étage (sur ${m[2]}) »` });
+    else {
+      // « (sur 10) » seul sur la ligne (coupé de « 4e étage » par la mise en page) : accepté seulement si un étage a été lu.
+      m = t.match(/^\(\s*sur\s*(\d{1,2})\s*\)$/);
+      if (m && etage != null && ok(Number(m[1]), etage)) weak.push({ v: Number(m[1]), src: `« (sur ${m[1]}) » isolé` });
+    }
+  }
+  if (strong.length) return { v: strong[0].v, why: `${strong[0].src}${strong.some((s) => s.v !== strong[0].v) ? ' (autres valeurs ignorées)' : ''}`, rel: 'ancre' };
+  if (weak.length) return { v: weak[0].v, why: `${weak[0].src} : à vérifier (ce que compte « sur N » n'est pas précisé)`, rel: 'repli' };
+  return { v: null, why: 'aucun nombre de niveaux', rel: 'absent' };
+}
+
 function parseEtage(lines: W[][]): { v: number | null; why: string } {
   for (const ln of lines) {
     const t = norm(lineText(ln));
@@ -670,7 +701,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
 
   const rel: Record<CaptureField, Reliability> = {
     consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'absent',
-    anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', energieFinaleKwh: 'absent',
+    anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', energieFinaleKwh: 'absent', nbNiveaux: 'absent',
   };
   let conso: number | null = null;
   let ges: number | null = null;
@@ -819,6 +850,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   // --- 3) Champs textuels ---
   const surf = parseSurface(allLines);
   const etage = parseEtage(allLines);
+  const niveaux = parseNiveaux(allLines, etage.v);
   const annee = parseAnnee(allLines);
   const date = parseDate(allLines, allWords);
   const arr = parseArrondissement(allLines);
@@ -833,6 +865,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     dateDpe: date.v && plausibleDate(date.v, today) ? date.v : null,
     arrondissement: arr.v,
     energieFinaleKwh: ef.v,
+    nbNiveaux: niveaux.v,
     reliability: {
       consoKwh: rel.consoKwh,
       gesKg: rel.gesKg,
@@ -842,10 +875,11 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
       dateDpe: date.v != null ? 'ancre' : 'absent',
       arrondissement: arr.v != null ? arr.rel : 'absent',
       energieFinaleKwh: ef.rel,
+      nbNiveaux: niveaux.v != null ? niveaux.rel : 'absent',
     },
   };
   const textWhy: Partial<Record<CaptureField, string>> = {
-    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, arrondissement: arr.why, energieFinaleKwh: ef.why,
+    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, arrondissement: arr.why, energieFinaleKwh: ef.why, nbNiveaux: niveaux.why,
   };
   for (const f of FIELDS) {
     const dbg = f === 'consoKwh' ? panelInfo?.debugConso : f === 'gesKg' ? panelInfo?.debugGes : undefined;

@@ -13,6 +13,7 @@ export function extractedToDraft(e: ExtractedDpe): RechercheDraft {
     dateDpe: e.dateDpe ?? undefined,
     anneeConstruction: e.anneeConstruction ?? undefined,
     energieFinaleKwh: e.energieFinaleKwh ?? undefined,
+    nbNiveaux: e.nbNiveaux ?? undefined,
     confidence: 0,
   };
   const q = [parsed.conso, parsed.ges, parsed.etage, parsed.arrondissement];

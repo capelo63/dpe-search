@@ -285,3 +285,13 @@ Champ facultatif (capture d'écran, « Pour affiner », lien de reprise `rf`). L
 
 - **Récap capture** : le bandeau « à vérifier » cite ses champs (« à vérifier : Consommation, Émissions GES. Valeurs déduites… ») ; la ligne « Énergie finale totale annuelle » indique l'unité et un exemple (« kWh/an (ex. 7 415, le total du logement, pas par m²) »).
 - **Récap capture, micro-polissages** : quand le bandeau « Je n'ai pas pu lire la consommation / le GES » est affiché, la ligne « non lu — on te le demandera ensuite » n'est plus répétée sous la consommation et le GES (elle reste sous l'arrondissement non lu). Le champ « Date du DPE » est plus large (`w-44`, ~176 px ≥ ~153 px nécessaires) : à 375 et 530 px l'année n'est plus coupée par l'icône calendrier (test Playwright : largeur du champ ≥ largeur du texte « jj/mm/aaaa » le plus large + marges + icône).
+
+
+## Nombre de niveaux de l'immeuble (« Étage 5/6 »)
+
+**N est le nombre TOTAL de niveaux, pas un plafond.** Champ facultatif `nbNiveaux` (colonne `dpe_search_query.nb_niveaux`, migration `supabase/migrations/20261210_dpe_nb_niveaux.sql`, à jouer à la main ; sans elle, repli `degraded: ['nbNiveaux']`), distinct du plafond historique `nbNiveauMax` (champ « Nb niveaux max de l'immeuble » des détails, critère `niveaux`), qui reste inchangé.
+
+- **Lecture (capture)** : « Étage 5/6 » / « Étage : 5 sur 6 » → 6, **lu** (`ancre`) ; « 4e étage (sur 10) » → 10, **à vérifier** (`repli` : on ne sait pas ce que compte « sur N ») ; « (sur N) » seul sur sa ligne n'est retenu que si un étage a été lu ; N inférieur à l'étage, ou hors 1..60, est ignoré ; les lignes « nombre d'étages… » / « immeuble de… » ne comptent pas.
+- **Critère `niveauxTotal`** (jamais discriminant) : **confirmé** si le nombre de niveaux BDNB est dans [N−1 ; N+1] ; **contredit** seulement si le BDNB donne moins de niveaux que l'étage de l'annonce (impossible) ; sinon (écart > 1 mais possible, BDNB absent, étage inconnu) **non vérifié**.
+- **Récap** : ligne « Nombre de niveaux de l'immeuble » (lue / à vérifier, ou sous « Pour affiner » si non lue) ; détails : champ facultatif ; lien de reprise : paramètre `rn` (entier 1..60). Un brouillon sans fiabilité pour un champ le traite comme non lu.
+- **Articulation avec le curseur « Nb niveaux ≤ »** des résultats : le curseur reste un filtre d'affichage côté client (masque les adresses dont le nombre de niveaux BDNB dépasse la valeur, défaut = maximum des données) ; il ne modifie ni la note ni le critère. Un candidat confirmé par `niveauxTotal` peut donc être masqué si le curseur est descendu en dessous de son nombre de niveaux.

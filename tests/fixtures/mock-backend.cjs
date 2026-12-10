@@ -287,6 +287,7 @@ http
         const row = await readBody(req);
         // Simulation d'une migration non jouée : colonne facultative inconnue (PostgREST PGRST204) quand la recherche porte ce marqueur.
         if (row && row.notes === '__colonne-energie-absente__' && 'energie_finale_kwh' in row) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'energie_finale_kwh' column of 'dpe_search_query' in the schema cache" });
+        if (row && row.notes === '__colonne-niveaux-absente__' && 'nb_niveaux' in row) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'nb_niveaux' column of 'dpe_search_query' in the schema cache" });
         const id = `q-created-${++seq}`;
         store.dpe_search_query.set(id, { ...query(id), ...row, id });
         return send(res, 201, { id });

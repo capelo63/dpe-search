@@ -83,7 +83,7 @@ test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
     expect(ExtractedDpeSchema.safeParse(e).success).toBe(true);
     expect(ExtractedDpeSchema.safeParse({ ...e, texte: 'annonce' }).success).toBe(false);
     expect(Object.keys(e).sort()).toEqual(
-      ['anneeConstruction', 'arrondissement', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'reliability', 'surface'].sort()
+      ['anneeConstruction', 'arrondissement', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'nbNiveaux', 'reliability', 'surface'].sort()
     );
   });
 });
@@ -575,5 +575,54 @@ test.describe('Garde-fous GES/consommation, barres et ancres (captures de Cyril)
     const b = resizeGray(noisy, 64, 32, 192, 96)!;
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
     expect(resizeGray(noisy, 64, 32, 192, 96, -1)).toBeNull(); // budget de temps dépassé → repli sur drawImage
+  });
+});
+
+// ---------- Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 », « 4e étage (sur 10) ») ----------
+test.describe('Nombre de niveaux de l’immeuble', () => {
+  const line = (text: string, y = 100) => {
+    let x = 50;
+    return text.split(' ').map((t) => { const w = wd(t, x, y, 20); x = w.x1 + 12; return w; });
+  };
+  const niv = (...texts: string[]) => parseCapture(ocr(...texts.flatMap((t, i) => line(t, 100 + i * 60))), TODAY).extracted;
+
+  test('« Étage 5/6 » → 6 niveaux, lu (ancre) ; SeLoger réel : étage 5, 6 niveaux', () => {
+    const e = niv('Étage 5/6');
+    expect(e).toMatchObject({ etage: 5, nbNiveaux: 6 });
+    expect(e.reliability.nbNiveaux).toBe('ancre');
+    const s = run('seloger-fenetre');
+    expect(s).toMatchObject({ etage: 5, nbNiveaux: 6 });
+    expect(s.reliability.nbNiveaux).toBe('ancre');
+    expect(run('bienici-page')).toMatchObject({ etage: 0, nbNiveaux: 5 });
+  });
+
+  test('« Étage : 5 sur 6 » aussi', () => {
+    expect(niv('Étage : 5 sur 6')).toMatchObject({ etage: 5, nbNiveaux: 6 });
+  });
+
+  test('« 4e étage (sur 10) » → 10 niveaux mais « à vérifier » (repli), sur les captures réelles', () => {
+    const e = niv('4e étage (sur 10) Construit en 1965');
+    expect(e).toMatchObject({ etage: 4, nbNiveaux: 10 });
+    expect(e.reliability.nbNiveaux).toBe('repli');
+    for (const n of ['real-bienici-page-diag', 'real-bienici-page-haut', 'real-bienici-cyril-page-lanczos', 'real-bienici-cyril-page-lissage-bas']) {
+      const r = run(n);
+      expect(r, n).toMatchObject({ etage: 4, nbNiveaux: 10 });
+      expect(r.reliability.nbNiveaux, n).toBe('repli');
+    }
+  });
+
+  test('incohérent (total inférieur à l’étage) ou hors plage : ignoré', () => {
+    expect(niv('Étage 5/3').nbNiveaux).toBeNull();
+    expect(niv('Étage 2/99').nbNiveaux).toBeNull();
+    expect(niv('4e étage (sur 3)').nbNiveaux).toBeNull();
+  });
+
+  test('absent des captures sans mention ; « nombre d’étages » / « immeuble de » ne comptent pas', () => {
+    for (const n of ['real-bienici-crop', 'real-figaro', 'floue', 'aberrantes']) {
+      const r = run(n);
+      expect(r.nbNiveaux, n).toBeNull();
+      expect(r.reliability.nbNiveaux, n).toBe('absent');
+    }
+    expect(niv('Immeuble de 6 étages', 'Étage 2').nbNiveaux).toBeNull();
   });
 });

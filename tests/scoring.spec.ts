@@ -583,3 +583,50 @@ test('schéma API : énergie finale 200–100 000, décimales arrondies, sinon r
   }
   expect(newSearchQuerySchema.safeParse(base).success).toBe(true); // facultative
 });
+
+// --- Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 ») : N−1..N+1 confirmé, contredit seulement si impossible ---
+test.describe('critère nombre de niveaux de l’immeuble', () => {
+  const q = (nbNiveaux: number | null, etageMin: number | null = null): ScoringQuery => ({ ...BASE_QUERY, nbNiveaux, etageMin });
+  const status = (query: ScoringQuery, b: number | null) =>
+    scoreCandidate(query, candidate({ bdnbNbNiveau: b })).criteria.find((c) => c.key === 'niveauxTotal')?.status;
+
+  test('cas explicites : BDNB 2 niveaux ; annonce 3 et 1 confirmées, 6 non vérifiée, étage 4 contredite, BDNB absent non vérifié', () => {
+    const get = (query: ScoringQuery, b: number | null) => scoreCandidate(query, candidate({ bdnbNbNiveau: b })).criteria.find((c) => c.key === 'niveauxTotal')!;
+    expect(get(q(3), 2)).toMatchObject({ status: 'confirmed', label: "Niveaux : 3 dans l'annonce, 2 dans la BDNB" });
+    expect(get(q(1), 2)).toMatchObject({ status: 'confirmed', label: "Niveaux : 1 dans l'annonce, 2 dans la BDNB" });
+    expect(get(q(6), 2)).toMatchObject({ status: 'unverified', label: "Niveaux : 6 dans l'annonce, 2 dans la BDNB (non comparable)" });
+    expect(get(q(6, 4), 2)).toMatchObject({ status: 'contradicted', label: "Niveaux : 6 dans l'annonce, 2 dans la BDNB" });
+    expect(get(q(25), null)).toMatchObject({ status: 'unverified', label: "Niveaux : 25 dans l'annonce, non renseigné dans la BDNB" });
+  });
+  test('N−1, N, N+1 confirmés', () => {
+    for (const b of [5, 6, 7]) expect(status(q(6, 5), b), `bdnb=${b}`).toBe('confirmed');
+  });
+  test('écart plus grand mais possible : non vérifié (jamais contredit)', () => {
+    expect(status(q(6, 2), 4)).toBe('unverified');
+    expect(status(q(6, 2), 12)).toBe('unverified');
+    expect(status(q(6, null), 1)).toBe('unverified'); // sans étage connu, rien n'est impossible
+  });
+  test('contredit seulement si le BDNB donne moins de niveaux que l’étage annoncé', () => {
+    expect(status(q(6, 5), 4)).toBe('contradicted');
+    expect(status(q(6, 5), 5)).toBe('confirmed');
+  });
+  test('BDNB absent : non vérifié ; critère absent sans nombre de niveaux ; jamais discriminant', () => {
+    expect(status(q(6, 5), null)).toBe('unverified');
+    expect(status(q(null, 5), 6)).toBeUndefined();
+    expect(scoreCandidate(q(6, 5), candidate({ bdnbNbNiveau: 6 })).criteria.find((c) => c.key === 'niveauxTotal')?.discriminating).toBe(false);
+  });
+  test('indépendant du plafond historique nbNiveauMax : les deux critères coexistent', () => {
+    const s = scoreCandidate({ ...q(6, 5), nbNiveauMax: 4 }, candidate({ bdnbNbNiveau: 6 }));
+    expect(s.criteria.find((c) => c.key === 'niveauxTotal')?.status).toBe('confirmed');
+    expect(s.criteria.find((c) => c.key === 'niveaux')?.status).toBe('contradicted');
+  });
+  test('schéma API : 1 à 60, entier, facultatif', () => {
+    const base = { consoEp: 148, emissionGes: 32, codesPostaux: ['13004'] };
+    const ok = (v: unknown) => newSearchQuerySchema.safeParse({ ...base, nbNiveaux: v }).success;
+    expect(ok(6)).toBe(true);
+    expect(ok(undefined)).toBe(true);
+    expect(ok(0)).toBe(false);
+    expect(ok(61)).toBe(false);
+    expect(ok(2.5)).toBe(false);
+  });
+});
