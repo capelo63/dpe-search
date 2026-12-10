@@ -921,6 +921,8 @@ function CaptureRecapView({
   const readOptional = optional.filter((o) => capture.reliability[o.field] !== 'absent');
   const unreadOptional = optional.filter((o) => capture.reliability[o.field] === 'absent');
   const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement', energieFinaleKwh: 'energie' };
+  const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
+  const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
   const hasCheck = (Object.keys(idOf) as CaptureField[]).some((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]));
 
   return (
@@ -937,6 +939,12 @@ function CaptureRecapView({
       {capture.previewUrl && (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={capture.previewUrl} alt={C.previewAlt} className="mt-5 max-h-32 rounded-card border border-border object-contain" />
+      )}
+
+      {(missingConso || missingGes) && (
+        <p data-testid="recap-missing-figures" role="status" className="mt-4 rounded-field bg-highlight px-3 py-2 text-sm font-bold text-ink">
+          {missingConso && missingGes ? C.missingFiguresBoth : missingConso ? C.missingFiguresConso : C.missingFiguresGes}
+        </p>
       )}
 
       <div className="mt-6 space-y-3">

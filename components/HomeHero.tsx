@@ -9,7 +9,7 @@ import { readCapture } from '@/lib/capture';
 import { CaptureError } from '@/lib/capture/file-check';
 import { setCapturePreview } from '@/lib/capture/session';
 import { extractedToDraft } from '@/lib/capture/to-draft';
-import { hasDiagnosticFigures } from '@/lib/capture/types';
+import { hasAnyField } from '@/lib/capture/types';
 import { CaptureHelp } from '@/components/CaptureHelp';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
@@ -112,7 +112,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
           },
         });
         if (job.current !== myJob) return; // image changée entre-temps : résultat ignoré
-        if (!hasDiagnosticFigures(extracted)) {
+        if (!hasAnyField(extracted)) {
           setPhase({ kind: 'nofigures' });
           setAnnounce(COPY.capture.noFigures);
           return;

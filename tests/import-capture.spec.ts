@@ -224,6 +224,38 @@ test('échec de lecture : miniature conservée, message du diagnostic, « Change
   await expect(page.getByRole('link', { name: 'Je saisis les valeurs moi-même' })).toBeVisible();
 });
 
+test('récap partiel : conso et GES non lus mais étage et arrondissement lus → récap avec message, puis la conso est demandée', async ({ page }) => {
+  await injectReader(
+    page,
+    extracted({ consoKwh: null, gesKg: null, surface: null, etage: 4, arrondissement: 4, anneeConstruction: 1965 }, { consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'ancre', arrondissement: 'ancre', anneeConstruction: 'ancre' })
+  );
+  await page.goto('/recherche'); // échauffe la compilation (dev) : sinon un rechargement complet efface le fichier choisi
+  await page.goto('/');
+  await hydrated(page);
+  await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await page.waitForURL(/step=recap/, { timeout: 60_000 }); // 1re compilation de /recherche en dev : lente
+  await expect(page.getByTestId('capture-recap')).toBeVisible();
+  await expect(page.getByTestId('recap-missing-figures')).toHaveText(
+    "Je n'ai pas pu lire la consommation ni les émissions de GES sur ta capture : saisis-les ci-dessous (elles figurent dans la fenêtre « Performance énergétique » de l'annonce)."
+  );
+  await expect(page.locator('#recap-etage')).toHaveValue('4');
+  await expect(page.locator('#recap-conso')).toHaveValue('');
+  await page.locator('#recap-conso').fill('161');
+  await page.locator('#recap-ges').fill('24');
+  await expect(page.getByTestId('recap-missing-figures')).toHaveCount(0);
+});
+
+test('récap partiel : seul le GES manque → message ciblé ; rien de lu → toujours « pas de diagnostic »', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 161, etage: 4, confidence: 0.5 },
+    capture: { reliability: { ...REL_OK, gesKg: 'absent', surface: 'absent' } },
+  });
+  await page.waitForURL(/step=recap/);
+  await expect(page.getByTestId('recap-missing-figures')).toContainText('les émissions de GES');
+  await expect(page.getByTestId('recap-missing-figures')).not.toContainText('consommation');
+});
+
 test('fichier non image (type MIME trompeur) : refusé par les octets magiques', async ({ page }) => {
   await injectReader(page, extracted());
   await page.goto('/');
