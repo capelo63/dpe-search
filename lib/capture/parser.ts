@@ -51,8 +51,10 @@ const mk = (o: OcrWord, id: number): W => ({ ...o, id, cx: (o.x0 + o.x1) / 2, cy
 function splitBars(words: OcrWord[]): OcrWord[] {
   const out: OcrWord[] = [];
   for (const w of words) {
-    const t = w.text.trim();
+    let t = w.text.trim();
     if (!t) continue;
+    // « 161j24* » : la barre verticale lue comme j, I, l ou ! entre deux nombres est une barre.
+    if (/^\d{1,3}[jIl!]\d{1,3}\*?$/.test(t)) t = t.replace(/[jIl!]/, '|');
     if (t.length > 1 && /\d[|¦]\d|[|¦]$|^[|¦]/.test(t)) {
       const total = t.length;
       let i = 0;
@@ -74,6 +76,8 @@ function splitBars(words: OcrWord[]): OcrWord[] {
 // badge mesurent ~2,85 × la hauteur des mots du titre (capture réelle : 77 px pour 27 px) : c'est l'ÉCHELLE MESURÉE, qui
 // dit si l'image est assez grande pour lire les chiffres (cible 40 px) sans dépendre de la taille du fichier.
 export type DiagnosticZone = { x0: number; y0: number; x1: number; y1: number; headingH: number; digitH: number };
+export const GES_RATIO_MIN = 0.009;
+export const GES_RATIO_MAX = 0.33;
 export const DIGIT_TO_HEADING = 2.85;
 const ZONE_END = /montant estime|services partenaires|a propos|besoin de|prix moyens|obtenir un devis/;
 const isUpperWord = (t: string) => /[A-ZÉÈÀ]/.test(t) && t === t.toUpperCase();
@@ -574,7 +578,9 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
     // Garde-fou : un nombre précédé, sur la même rangée, d'un nombre plus grand de même taille n'est pas la consommation
     // (c'est le GES de la rangée « 161 | 24* » : sans l'ancre de l'unité, on ne le prend jamais pour la consommation).
     const hasBiggerPeerLeft = (n: Num) => kind === 'conso' && nums.some((m) => m.id !== n.id && m.x1 <= n.x0 && n.x0 - m.x1 <= 6 * n.h && Math.abs(m.cy - n.cy) < 0.5 * Math.max(m.h, n.h) && Math.min(m.h, n.h) >= 0.85 * Math.max(m.h, n.h) && m.value > n.value && plausible('consoKwh', m.value));
-    const inside = nums.filter((n) => inPanel(n.x0, n.x1) && Number.isInteger(n.value) && String(n.value).length <= 3 && plausible(field, n.value) && n.y0 > title.y1 - 2 && n.h >= 1.25 * med && n.conf >= 50 && (!zoneHeadingH || n.h >= 1.4 * zoneHeadingH) && !known.has(n.id) && !n.unread && !hasBiggerPeerLeft(n));
+    // Un nombre pris dans une ligne de texte (« Diagnostic réalisé après le 1er juillet 2021 ») n'est jamais un candidat sans ancre.
+    const inTextLine = (n: Num) => words.filter((x) => x.id !== n.id && /^[A-Za-zÀ-ÿ’']{3,}[.,:;]?$/.test(x.text) && Math.abs(x.cy - n.cy) < 0.6 * Math.max(x.h, n.h) && x.x0 < n.x1 + 12 * n.h && x.x1 > n.x0 - 12 * n.h).length >= 2;
+    const inside = nums.filter((n) => !inTextLine(n) && inPanel(n.x0, n.x1) && Number.isInteger(n.value) && String(n.value).length <= 3 && plausible(field, n.value) && n.y0 > title.y1 - 2 && n.h >= 1.25 * med && n.conf >= 50 && (!zoneHeadingH || n.h >= 1.4 * zoneHeadingH) && !known.has(n.id) && !n.unread && !hasBiggerPeerLeft(n));
     inside.sort((a, b) => b.h - a.h);
     const top = inside[0];
     if (top) {
@@ -598,6 +604,8 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
       const best = cands.reduce((a, b) => {
         const hi = Math.max(a.h, b.h);
         if (hi > 0 && Math.abs(a.h - b.h) >= 0.15 * hi) return b.h > a.h ? b : a;
+        // Hauteurs voisines : l'unité lue l'emporte sur un nombre sans ancre, avant toute comparaison de confiance.
+        if ((a.anchor === 'stricte') !== (b.anchor === 'stricte')) return b.anchor === 'stricte' ? b : a;
         return b.conf > a.conf ? b : a;
       });
       value = best.value;
@@ -767,9 +775,11 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
         // n'est jamais adopté sur la seule foi de sa place : « non lu » vaut mieux qu'une fausse valeur.
         const how = `deux gros nombres côte à côte (${pair.a.value} puis ${pair.b.value}) : le premier est la consommation, le second le GES${none ? '' : ' (corrige la lecture par unité)'}`;
         const unreadNote = (v: number) => `${how} ; refusé : la relecture du chiffre « ${v} » n’a rien lu (un chiffre a pu être avalé par un trait collé)`;
-        if (pair.a.unread) { conso = null; rel.consoKwh = 'absent'; why.consoKwh = unreadNote(pair.a.value); }
+        // (jamais quand une lecture ancrée sur l'unité donne déjà la même valeur)
+        const refuseUnread = (n: Num, _other: Num, cur: number | null) => n.unread && cur !== n.value;
+        if (refuseUnread(pair.a, pair.b, conso)) { conso = null; rel.consoKwh = 'absent'; why.consoKwh = unreadNote(pair.a.value); }
         else { conso = pair.a.value; rel.consoKwh = 'repli'; why.consoKwh = how; }
-        if (pair.b.unread) { ges = null; rel.gesKg = 'absent'; why.gesKg = unreadNote(pair.b.value); }
+        if (refuseUnread(pair.b, pair.a, ges)) { ges = null; rel.gesKg = 'absent'; why.gesKg = unreadNote(pair.b.value); }
         else { ges = pair.b.value; rel.gesKg = 'repli'; why.gesKg = how; }
         consoGood = gesGood = false;
         unanchored = { conso: false, ges: false };
@@ -787,6 +797,23 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     rel.consoKwh = rel.gesKg = 'repli';
     why.consoKwh = (why.consoKwh ?? '') + ' ; incohérent : consommation ≤ GES';
     why.gesKg = (why.gesKg ?? '') + ' ; incohérent : consommation ≤ GES';
+  }
+
+  // --- 2 ter) Rapport GES/consommation (centiles ADEME, appartements) : appliqué aux seules valeurs SANS ancre d'unité ---
+  // Enveloppe [0,009 ; 0,33] = plus petit centile 1 / plus grand centile 99 selon l'énergie de chauffage (réseau urbain 0,0093 ; 0,3303) :
+  // ~0,19 % des logements de chaque côté. Une valeur ancrée sur son unité n'est jamais refusée (bois, réseau de chaleur).
+  if (conso != null && ges != null && conso > 0) {
+    const ratio = ges / conso;
+    if (ratio < GES_RATIO_MIN || ratio > GES_RATIO_MAX) {
+      const anchoredBy = (k: 'conso' | 'ges', v: number) => readings[k].some((r) => r.strict && r.value === v);
+      const target = !anchoredBy('ges', ges) ? 'gesKg' : !anchoredBy('conso', conso) ? 'consoKwh' : null;
+      if (target) {
+        const note = `refusé : sans unité lue, le rapport GES/consommation (${ratio.toFixed(4)}) sort de la plage observée dans la base ADEME (${GES_RATIO_MIN} à ${GES_RATIO_MAX})`;
+        why[target] = `${why[target] ? `${why[target]} ; ` : ''}${note}`;
+        if (target === 'gesKg') ges = null; else conso = null;
+        rel[target] = 'absent';
+      }
+    }
   }
 
   // --- 3) Champs textuels ---

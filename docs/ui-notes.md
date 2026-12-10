@@ -207,7 +207,7 @@ Le flux repose sur une capture de la fenêtre « Performance énergétique » de
 5. **Résultat** : récap habituel avec la miniature réduite pour comparaison. Échec (aucun diagnostic, image illisible, fichier non image) : message existant, miniature conservée, « Changer d'image » proposé.
 6. **Invariants** : l'image n'est ni envoyée ni stockée ; l'URL d'objet est révoquée au remplacement et au démontage ; parseur, moteur et CSP inchangés. Annonces `aria-live` (image reçue, analyse en cours, terminée, erreur, image retirée).
 
-Aide « Comment faire ? » : « Sur l'annonce, clique sur l'étiquette du DPE pour ouvrir la fenêtre "Performance énergétique"… » (schéma SVG dessiné pour l'occasion). Tous les textes sont dans `lib/copy.ts` ; un test Playwright échoue si « Colle le texte » ou « texte de l'annonce » réapparaît dans une page affichée ou dans les métadonnées. Récap capture : voir `docs/import-capture.md`.
+Aide « Comment faire ? » : « Sur l'annonce, clique sur l'étiquette du DPE pour ouvrir la fenêtre "Performance énergétique"… » (schéma SVG dessiné pour l'occasion). Puis une entrée par portail (Bien'ici, SeLoger, Figaro Immobilier) : sur SeLoger et Figaro les lettres seules ne suffisent pas, il faut ouvrir le détail chiffré (« Voir plus » / « Voir en détails le bilan énergie »). Tous les textes sont dans `lib/copy.ts` ; un test Playwright échoue si « Colle le texte » ou « texte de l'annonce » réapparaît dans une page affichée ou dans les métadonnées. Récap capture : voir `docs/import-capture.md`.
 
 Captures d'écran : `docs/img/import-capture-*.png`.
 

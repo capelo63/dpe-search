@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import path from 'node:path';
 
 // Import par capture d'écran (lecture dans le navigateur).
 // Lecteur factice injecté (globalThis.__CAPTURE_READER__, hors production
@@ -89,6 +90,11 @@ test('accueil : zone de collage focusable, lien fichier, aide dépliable, saisie
   await expect(help).toContainText('Performance énergétique');
   await expect(help).toContainText('Win+Maj+S');
   await expect(help.locator('svg')).toBeVisible();
+  const portals = help.getByTestId('capture-help-portals');
+  await expect(portals.locator('li')).toHaveCount(3);
+  await expect(portals).toContainText("Bien'ici");
+  await expect(portals).toContainText('Voir plus');
+  await expect(portals).toContainText('Voir en détails le bilan énergie');
   // Fichier : toute image (galerie sur mobile).
   await expect(page.getByTestId('capture-file')).toHaveAttribute('accept', 'image/*');
 });
@@ -211,7 +217,7 @@ test('échec de lecture : miniature conservée, message du diagnostic, « Change
   await hydrated(page);
   await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
   await expect(page.getByTestId('capture-nofigures')).toHaveText(
-    'Je ne trouve pas de diagnostic énergétique sur cette image. Ouvre la fenêtre "Performance énergétique" de l\'annonce et recommence.'
+'Je ne trouve pas de diagnostic énergétique sur cette image. Ouvre la fenêtre "Performance énergétique" de l\'annonce (sur SeLoger et Figaro Immobilier, ouvre le détail chiffré, pas seulement les lettres) et recommence.'
   );
   await expect(page.getByTestId('capture-thumb')).toBeVisible();
   await expect(page.getByRole('button', { name: "Changer d'image" })).toBeVisible();
@@ -427,3 +433,21 @@ test('zone : clic hors bouton = focus sans sélecteur ; Entrée/Espace = sélect
     await p;
   }
 });
+
+// Lissage du navigateur : « high » n'est pas honoré partout. L'agrandissement est fait en JavaScript (Lanczos),
+// le résultat ne doit donc pas dépendre de imageSmoothingQuality.
+for (const quality of ['low', 'medium', 'high'] as const) {
+  test(`OCR réel sur le recadrage 630×267 avec imageSmoothingQuality forcé à « ${quality} » : 161 / 24`, async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.addInitScript((q) => {
+      Object.defineProperty(CanvasRenderingContext2D.prototype, 'imageSmoothingQuality', { configurable: true, get: () => q, set: () => {} });
+    }, quality);
+    await page.goto('/');
+    const file = path.join(process.cwd(), 'tests/fixtures/ocr/real-bienici-630x267.png');
+    await hydrated(page);
+    await page.setInputFiles('[data-testid=capture-file]', file);
+    await page.waitForURL(/\/recherche/, { timeout: 120_000 });
+    await expect(page.locator('#recap-conso')).toHaveValue('161');
+    await expect(page.locator('#recap-ges')).toHaveValue('24');
+  });
+}

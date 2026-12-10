@@ -54,12 +54,18 @@ export const COPY = {
     errorRead: "La lecture de la capture n'a pas abouti. Tu peux refaire une capture ou saisir les infos à la main.",
     errorTimeout: 'La lecture prend trop de temps. Tu peux refaire une capture plus petite ou saisir les infos à la main.',
     noFigures:
-      'Je ne trouve pas de diagnostic énergétique sur cette image. Ouvre la fenêtre "Performance énergétique" de l\'annonce et recommence.',
+      'Je ne trouve pas de diagnostic énergétique sur cette image. Ouvre la fenêtre "Performance énergétique" de l\'annonce (sur SeLoger et Figaro Immobilier, ouvre le détail chiffré, pas seulement les lettres) et recommence.',
     redo: 'Refaire une capture',
     manual: 'Saisir à la main',
     helpToggle: 'Comment faire ?',
     help:
       'Sur l\'annonce, clique sur l\'étiquette du DPE pour ouvrir la fenêtre "Performance énergétique". Fais une capture de cette fenêtre (Windows : Win+Maj+S, Mac : Maj+⌘+4, téléphone : captures d\'écran), puis colle-la ici.',
+    helpPortalsTitle: 'Selon le site de l\'annonce :',
+    helpPortals: [
+      { site: "Bien'ici", steps: 'fais défiler jusqu\'à « Diagnostic de performance énergétique » : l\'étiquette chiffrée est visible directement. Capture-la.' },
+      { site: 'SeLoger', steps: 'dans la section « Performance énergétique », clique sur « Voir plus » pour ouvrir le détail chiffré, puis capture cette fenêtre.' },
+      { site: 'Figaro Immobilier', steps: 'dans la section « Bilan énergie de l\'appartement », clique sur « Voir en détails le bilan énergie », puis capture la fenêtre.' },
+    ],
     recapTitle: 'On a lu ça sur ta capture,',
     recapTitleHighlight: "c'est bon",
     recapIntro: 'Vérifie chaque valeur : tu peux la corriger. Rien ne part avant ton accord.',

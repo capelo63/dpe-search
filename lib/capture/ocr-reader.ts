@@ -5,6 +5,7 @@
 import { CaptureError } from './file-check';
 import { applyRereads, diagnosticZoneOf, findDateRereadBox, findRereadTargets, isSatisfying, mergeParse, normalizeWords, parseCapture } from './parser';
 import { binarizeAt, prepareBinarized, prepareMain } from './preprocess';
+import { scaleRegionPadded } from './resample';
 import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
 
 export const OCR_BASE = '/ocr/v1';
@@ -214,23 +215,14 @@ const ZONE_TARGET_DIGIT_PX = 56;
 const ZONE_MAX_FACTOR = 4;
 const ZONE_MAX_SIDE = 4200;
 
-/** Recadre la zone du diagnostic et l'agrandit (plafonné), sur fond blanc avec marge. */
+/** Recadre la zone du diagnostic et l'agrandit (plafonné, rééchantillonnage déterministe), sur fond blanc avec marge. */
 function cropZone(src: HTMLCanvasElement, z: { x0: number; y0: number; x1: number; y1: number }, factor: number): HTMLCanvasElement {
   const sx = Math.max(0, Math.floor(z.x0));
   const sy = Math.max(0, Math.floor(z.y0));
   const sw = Math.max(1, Math.min(src.width - sx, Math.ceil((Number.isFinite(z.x1) ? z.x1 : src.width) - sx)));
   const sh = Math.max(1, Math.min(src.height - sy, Math.ceil(z.y1 - sy)));
   const f = Math.min(factor, ZONE_MAX_SIDE / Math.max(sw, sh));
-  const margin = 24;
-  const c = document.createElement('canvas');
-  c.width = Math.round(sw * f) + 2 * margin;
-  c.height = Math.round(sh * f) + 2 * margin;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, sx, sy, sw, sh, margin, margin, sw * f, sh * f);
-  return c;
+  return scaleRegionPadded(src, sx, sy, sw, sh, f, 24);
 }
 
 /** Relit la cellule de date sous « 24 septembre » (×3, lecture par blocs) ; ne renvoie que les mots « 20xx », replacés dans le repère de l'image. */
@@ -241,14 +233,7 @@ async function rereadYear(w: { recognize: (c: HTMLCanvasElement, o?: object, p?:
   const sh = Math.max(1, Math.min(src.height - sy, Math.ceil(box.y1 - sy)));
   const f = 3;
   const margin = 24;
-  const c = document.createElement('canvas');
-  c.width = sw * f + 2 * margin;
-  c.height = sh * f + 2 * margin;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, sx, sy, sw, sh, margin, margin, sw * f, sh * f);
+  const c = scaleRegionPadded(src, sx, sy, sw, sh, f, margin);
   const { data } = await w.recognize(c, {}, { blocks: true });
   return flatten(data.blocks as unknown as TessBlocks)
     .filter((o) => /^(19|20)\d{2}$/.test(o.text.replace(/[^0-9]/g, '')))
@@ -265,13 +250,6 @@ function cropForReread(src: HTMLCanvasElement, t: { x0: number; y0: number; x1: 
   const sh = Math.min(src.height - sy, Math.ceil(t.y1 - t.y0 + 2 * padY));
   const scale = forceScale ?? (t.h < 40 ? 4 : 3);
   const margin = 24;
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, sw * scale + 2 * margin);
-  c.height = Math.max(1, sh * scale + 2 * margin);
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, sx, sy, sw, sh, margin, margin, sw * scale, sh * scale);
+  const c = scaleRegionPadded(src, sx, sy, sw, sh, scale, margin);
   return c;
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { diagnosticZoneOf, findDateRereadBox, parseCapture, plausible } from '../lib/capture/parser';
 import { workScale } from '../lib/capture/preprocess';
+import { resizeGray } from '../lib/capture/resample';
 import { ExtractedDpeSchema } from '../lib/capture/types';
 import type { OcrResult } from '../lib/capture/types';
 
@@ -398,7 +399,8 @@ test.describe('Petites captures : agrandissement adaptatif et garde-fous de coh�
   test('« 61| » (le 1 de « 161 » avalé par un trait collé), sans unité lue : refusé quand la relecture ne lit rien ; proposé « à vérifier » sinon', () => {
     const o = noUnits(scales.scales.x2.pass1);
     const words = o.words.map((w) => (w.text === '161|' ? { ...w, text: '61|' } : w));
-    expect(show(o, words).extracted).toMatchObject({ consoKwh: 61, gesKg: 24 });
+    // 24/61 = 0,39 : hors plage ADEME (0,009–0,33), sans unité lue → le GES est refusé avec cette consommation.
+    expect(show(o, words).extracted).toMatchObject({ consoKwh: 61, gesKg: null });
     const n = normalizeWords({ ...o, words });
     const idx = n.words.findIndex((w) => w.text === '61');
     const e = parseCapture(applyRereads(n, { [idx]: { unread: true } }), TODAY).extracted;
@@ -531,5 +533,47 @@ test.describe('Page d’annonce entière : zone « DIAGNOSTIC DE PERFORMANCE ÉN
 
   test('« Diagnostic réalisé après le 1er juillet 2021 » n’est jamais la date du DPE', () => {
     for (const n of ['real-bienici-page-diag', 'real-bienici-crop2', 'real-bienici-page-haut']) expect(run(n).dateDpe, n).toBeNull();
+  });
+});
+
+test.describe('Garde-fous GES/consommation, barres et ancres (captures de Cyril)', () => {
+  const scales = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/ocr/echelles-bienici-crop2.json'), 'utf8'));
+  const base: OcrResult = scales.scales.x2.pass1;
+  const noUnits = (o: OcrResult): OcrResult => ({ ...o, words: o.words.filter((w) => !/^k[wvyug]|\/m|m2|m²|\.an|^an$|^\(|co/i.test(w.text)) });
+  const withGes = (o: OcrResult, ges: string): OcrResult => ({ ...o, words: o.words.map((w) => (/^24\*?$/.test(w.text) ? { ...w, text: ges } : w)) });
+
+  test('rapport GES/conso hors plage ADEME : refusé sans unité (GES 1 pour conso 161), accepté avec l’unité lue', () => {
+    expect(parseCapture(withGes(noUnits(base), '1*'), TODAY).extracted.gesKg).toBeNull();
+    expect(parseCapture(withGes(noUnits(base), '24*'), TODAY).extracted.gesKg).toBe(24);
+    // Unité lue : un GES très bas (bois, réseau de chaleur) reste accepté.
+    expect(parseCapture(withGes(base, '1*'), TODAY).extracted.gesKg).toBe(1);
+  });
+
+  test('« 161j24* » : la barre lue comme j, I, l ou ! sépare les deux nombres', () => {
+    for (const ch of ['j', 'I', 'l', '!', '|']) {
+      const o: OcrResult = { ...base, words: [{ text: `161${ch}24*`, x0: 10, y0: 10, x1: 300, y1: 90, conf: 80 }] };
+      expect(normalizeWords(o).words.map((w) => w.text), ch).toEqual(['161', '|', '24*']);
+    }
+    // Un mot ordinaire n'est pas coupé.
+    expect(normalizeWords({ ...base, words: [{ text: 'bijou', x0: 0, y0: 0, x1: 50, y1: 20, conf: 90 }] }).words.map((w) => w.text)).toEqual(['bijou']);
+  });
+
+  test('captures réelles de Cyril (lissage « bas ») : jamais « 1 » pour le GES, jamais de consommation inventée', () => {
+    expect(run('real-bienici-cyril-page-lissage-bas').gesKg).toBe(24);
+    expect(run('real-bienici-cyril-crop-lissage-bas')).toMatchObject({ consoKwh: 161, gesKg: 24 });
+  });
+
+  test('rééchantillonnage Lanczos : déterministe, conserve une image unie, borne 0–255, réduction et agrandissement', () => {
+    const flat = new Uint8ClampedArray(40 * 20).fill(200);
+    for (const [w, h] of [[120, 60], [13, 7]]) {
+      const r = resizeGray(flat, 40, 20, w, h)!;
+      expect(r.length).toBe(w * h);
+      expect(new Set(r)).toEqual(new Set([200]));
+    }
+    const noisy = new Uint8ClampedArray(64 * 32).map((_, i) => (i * 37) % 256);
+    const a = resizeGray(noisy, 64, 32, 192, 96)!;
+    const b = resizeGray(noisy, 64, 32, 192, 96)!;
+    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
+    expect(resizeGray(noisy, 64, 32, 192, 96, -1)).toBeNull(); // budget de temps dépassé → repli sur drawImage
   });
 });

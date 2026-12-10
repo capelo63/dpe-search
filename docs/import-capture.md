@@ -149,3 +149,17 @@ Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers
   et l'ambiguïté vue par une seule des deux passes l'emporte à la fusion.
 - **Date de réalisation du DPE** sur deux lignes (« … : 24 septembre » / « 2026 ») : l'année est cherchée sous le mois ; si elle
   n'a pas été lue, la cellule est relue (×3). « Diagnostic réalisé après le 1er juillet 2021 » n'est jamais la date du DPE.
+
+## Rééchantillonnage déterministe (`lib/capture/resample.ts`)
+
+`drawImage` + `imageSmoothingQuality` n'est pas identique d'un navigateur à l'autre (« high » ignoré ou dégradé en « low » sur certains) : le même fichier donnait `161|24*` chez l'un et `161j24` chez l'autre, et la capture était refusée. Tous les agrandissements (page, zone du diagnostic, chiffres seuls ×3/×4, année de la date) passent donc par un **Lanczos 3 séparable en JavaScript** sur des niveaux de gris (transparence composée sur blanc).
+
+- Plafonds : 16 Mpx en sortie et budget de 3 s ; image de travail 14 Mpx (7 Mpx sur téléphone / `deviceMemory ≤ 4`). Au-delà, ou en cas d'exception : repli sur `drawImage` (non déterministe mais jamais bloquant). `resampleLog` garde les 50 dernières mesures (méthode, durée).
+- Test : lecture réelle du recadrage 630×267 avec `imageSmoothingQuality` forcé à low / medium / high → toujours 161 / 24.
+
+## Garde-fous ajoutés (valeurs sans ancre d'unité seulement)
+
+- **Rapport GES/consommation** : plage [0,009 ; 0,33] (plus petit centile 1 / plus grand centile 99 par énergie de chauffage, base ADEME, 40 000 appartements ; ~0,19 % des logements de chaque côté). Hors plage et sans unité lue : refusé. Une valeur ancrée sur son unité n'est jamais refusée (bois, réseau de chaleur).
+- Un nombre pris dans une ligne de texte (≥ 2 mots) n'est jamais candidat sans ancre (« Diagnostic réalisé après le 1er juillet 2021 »). À hauteurs voisines (< 15 %), l'unité lue l'emporte sur un nombre sans ancre.
+- `j`, `I`, `l`, `!` entre deux nombres = barre (`161j24*`).
+- `unread` : une valeur dont la relecture n'a rien lu n'est refusée que si aucune lecture ancrée ne donne déjà la même valeur.
