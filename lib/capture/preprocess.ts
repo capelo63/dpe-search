@@ -2,8 +2,25 @@
 // mémoire : aucun envoi, aucun stockage.
 import { CaptureError, MAX_SIDE_PX } from './file-check';
 
-const MAX_WORK_SIDE = 4000; // plafond après agrandissement ×2
+const MAX_WORK_SIDE = 4000; // plafond après agrandissement
 const MAX_WORK_PIXELS = 14_000_000;
+
+/**
+ * Facteur d'agrandissement avant OCR. Tesseract lit mal des chiffres de moins de ~40 px : sur un recadrage étroit
+ * (440 px de large, chiffres des badges de ~14 px), ×2 ne suffit pas et le motif « 161 | 24* » se fond en un jeton
+ * unique. Les chiffres des badges mesurent environ 3 % de la largeur d'une capture de DPE (cas le plus petit observé) :
+ * viser 40 px revient à agrandir de 1250 / largeur, jamais moins de ×2 (comportement historique pour les captures
+ * assez larges : une image de 626 px et plus reste à ×2), jamais plus de ×4, et toujours dans le plafond de taille.
+ */
+export const WORK_SCALE_MIN = 2;
+export const WORK_SCALE_MAX = 4;
+export const WORK_DIGIT_TARGET_PX = 40;
+const DIGIT_WIDTH_RATIO = 0.032; // hauteur des chiffres des badges / largeur de l'image (cas le plus petit observé)
+export function workScale(w: number, h: number): number {
+  const wanted = Math.min(WORK_SCALE_MAX, Math.max(WORK_SCALE_MIN, WORK_DIGIT_TARGET_PX / (DIGIT_WIDTH_RATIO * w)));
+  const capped = Math.min(wanted, MAX_WORK_SIDE / Math.max(w, h), Math.sqrt(MAX_WORK_PIXELS / (w * h)));
+  return Math.max(capped, 0.25);
+}
 
 export type Prepared = { canvas: HTMLCanvasElement; scale: number };
 
@@ -21,9 +38,7 @@ export async function prepareMain(image: Blob): Promise<Prepared> {
     const down = Math.min(1, MAX_SIDE_PX / Math.max(w, h));
     w *= down;
     h *= down;
-    let scale = 2;
-    scale = Math.min(scale, MAX_WORK_SIDE / Math.max(w, h), Math.sqrt(MAX_WORK_PIXELS / (w * h)));
-    scale = Math.max(scale, 0.25);
+    const scale = workScale(w, h);
     const cw = Math.max(1, Math.round(w * scale));
     const ch = Math.max(1, Math.round(h * scale));
     const canvas = document.createElement('canvas');
