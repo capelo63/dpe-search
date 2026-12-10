@@ -135,13 +135,16 @@ function sanitizeSurfaceHabitable(value: number | null, numeroDpe: string, porte
  * /api/queries). ADEME renvoie parfois du texte libre ou un décimal : on
  * neutralise en `null` plutôt que de faire échouer toute la recherche.
  */
-export function sanitizeAdemeDate(value: unknown): string | null {
+export function sanitizeAdemeDate(value: unknown, today: Date = new Date()): string | null {
   if (typeof value !== 'string') return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(value.trim());
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const date = new Date(Date.UTC(y, mo - 1, d));
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  // Une date de DPE ne peut pas être dans le futur : les valeurs sentinelles (« 9999-12-31 », 4 lignes en France, et ~55 visites
+  // datées de 2027 ou plus) sont ignorées, avec un jour de marge pour le décalage horaire.
+  if (date.getTime() > today.getTime() + 24 * 3600 * 1000) return null;
   return `${m[1]}-${m[2]}-${m[3]}`;
 }
 

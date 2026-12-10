@@ -305,4 +305,9 @@ Certains DPE ADEME concernent l'immeuble entier (`type_batiment` « immeuble »,
 - **Niveau** : classé avec les autres, mais **plafonné à « Possible »** sans date de DPE confirmée (la date confirmée lève le plafond ; une date contredite reste « Peu probable »).
 - **Carte** : pastille « DPE d'immeuble » + « Ce diagnostic concerne l'immeuble entier : il ne dit pas quel appartement est le bon. ».
 - **Stockage** : colonne facultative `dpe_candidate.ademe_portee` (migration `20261211_dpe_portee.sql`, à jouer à la main). Absente : insertion sans elle, `degraded: ['portee']`, note « Le type de DPE… n'a pas pu être enregistré » ; les anciens candidats (`null`) sont traités comme des logements.
+- **Surface** : libellé « Surface : DPE de l'immeuble entier (2859,3 m²), non comparable ».
+- **Étage** : « Étage : non comparable (DPE d'immeuble) » (`status: 'non_comparable'`), jamais « différent » ni « non renseigné » — un DPE d'immeuble n'a pas d'étage, un éventuel « 0 » n'est qu'une valeur par défaut. L'étage n'a de toute façon jamais pesé dans le score (indicateur seulement).
+- **Ordre** : à contradictions égales, un DPE d'immeuble passe **après** les logements (`compareRelevance`, `comparePreRank`), même avec plus de critères confirmés.
+- **Hors règle d'unicité** : les groupes « immeuble » ne comptent ni dans le seuil de 3 adresses « Très probable » (`applyUniquenessRule`), ni dans le niveau / nombre d'adresses du titre (`ShortlistView`), et ne sont pas rétrogradés.
+- **Dates futures** : `sanitizeAdemeDate` ignore les dates postérieures à demain (« 9999-12-31 », visites 2027+ : 4 et ~55 lignes en France).
 - **Pastille « N niveau(x) »** de la rangée de critères : singulier à 1 (« 1 niveau », « 2 niveaux »).

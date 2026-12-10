@@ -695,17 +695,35 @@ test('DPE d’immeuble : badge + phrase, surface « DPE de l’immeuble entier (
   expect(body.degraded).toBeUndefined();
   await page.goto(`/shortlist/${body.queryId}`);
   const cards = page.locator('[data-testid="result-card"]');
-  const imm = cards.filter({ hasText: 'Rue De L Immeuble' });
+  const imm = cards.filter({ hasText: 'Rue De L Immeuble' }).filter({ hasNotText: 'zero' });
   const logement = cards.filter({ hasText: 'Rue Du Logement' });
   await expect(imm.getByTestId('immeuble-badge')).toHaveText("DPE d'immeuble");
   await expect(imm.getByTestId('immeuble-notice')).toContainText("Ce diagnostic concerne l'immeuble entier : il ne dit pas quel appartement est le bon.");
-  await expect(imm).toContainText("DPE de l'immeuble entier (480 m²)");
+  await expect(imm).toContainText("Surface : DPE de l'immeuble entier (480 m²), non comparable");
   await expect(imm).not.toContainText('Contredit');
   await expect(imm.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
   await expect(logement.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
   await expect(logement.getByTestId('immeuble-badge')).toHaveCount(0);
-  // Classé avec les autres : le logement confirmé passe avant l'immeuble.
+  // Classé après les logements : le logement confirmé passe avant les immeubles.
   await expect(cards.nth(0)).toContainText('Rue du Logement');
+});
+
+test('DPE d’immeuble avec étage 0 dans les données : « Étage : non comparable (DPE d’immeuble) », comme sans étage ; le logement reste « Étage différent (le DPE indique 0) »', async ({ page }) => {
+  const { body } = await createQuery(page, { ...IMMEUBLE, etage: 5 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  const sansEtage = cards.filter({ hasText: 'Rue De L Immeuble' }).filter({ hasNotText: 'zero' });
+  const etageZero = cards.filter({ hasText: 'Rue De L Immeuble Zero' });
+  for (const c of [sansEtage, etageZero]) {
+    await expect(c.getByTestId('etage-indicator')).toHaveText("Étage : non comparable (DPE d'immeuble)");
+    await expect(c.getByTestId('etage-indicator')).toHaveAttribute('data-status', 'non_comparable');
+    await expect(c).not.toContainText('Étage différent');
+    await expect(c).not.toContainText('Étage non renseigné');
+  }
+  await expect(etageZero).toContainText("Surface : DPE de l'immeuble entier (2859,3 m²), non comparable");
+  await expect(cards.filter({ hasText: 'Rue Du Logement' }).getByTestId('etage-indicator')).toHaveText('Étage différent (le DPE indique 0)');
+  // Les deux immeubles ont le même niveau, que le DPE indique un étage 0 ou rien.
+  await expect(etageZero.locator('[data-testid="confidence-badge"]')).toHaveText(await sansEtage.locator('[data-testid="confidence-badge"]').innerText());
 });
 
 test('colonne ademe_portee absente (migration non jouée) : 201, degraded [portee], note dédiée, résultats affichés', async ({ page }) => {

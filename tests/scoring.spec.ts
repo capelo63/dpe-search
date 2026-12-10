@@ -639,7 +639,7 @@ test.describe('DPE d’immeuble', () => {
 
   test('la surface de l’immeuble n’est ni confirmée ni contredite : « DPE de l’immeuble entier (480 m²) », non vérifiée', () => {
     const s = scoreCandidate(Q, imm());
-    expect(surf(s)).toMatchObject({ status: 'unverified', label: "DPE de l'immeuble entier (480 m²)" });
+    expect(surf(s)).toMatchObject({ status: 'unverified', label: "Surface : DPE de l'immeuble entier (480 m²), non comparable" });
     expect(s.contradicted).toHaveLength(0);
     expect(s.surfaceGap).toBeNull();
     // Même surface (480) sur un logement : contredite (comportement inchangé).
@@ -647,11 +647,55 @@ test.describe('DPE d’immeuble', () => {
     expect(surf(scoreCandidate(Q, candidate({ surfaceHabitable: 480, anneeConstructionAdeme: 1950 }))).status).toBe('contradicted'); // anciens candidats : null
   });
   test('surface de l’immeuble inconnue : libellé sans m²', () => {
-    expect(surf(scoreCandidate(Q, imm({ surfaceHabitable: null }))).label).toBe("DPE de l'immeuble entier");
+    expect(surf(scoreCandidate(Q, imm({ surfaceHabitable: null }))).label).toBe("Surface : DPE de l'immeuble entier, non comparable");
   });
   test('plafonné à « Possible » sans date confirmée, même avec une année confirmée (le logement équivalent est « Très probable »)', () => {
     expect(scoreCandidate(Q, candidate({ surfaceHabitable: 55, ademePortee: 'logement', anneeConstructionAdeme: 1950 })).level).toBe('tres_probable');
     expect(scoreCandidate(Q, imm()).level).toBe('possible');
+  });
+  test('étage : « non comparable (DPE d’immeuble) », jamais « différent » ni « non renseigné » ; un « 0 » dans les données ne change rien (score identique)', () => {
+    const q = { ...Q, etageMin: 5 };
+    const avec0 = scoreCandidate(q, imm({ etageAdeme: 0 }));
+    const sans = scoreCandidate(q, imm({ etageAdeme: null }));
+    const attendu = { status: 'non_comparable', label: "Étage : non comparable (DPE d'immeuble)" };
+    expect(avec0.etage).toEqual(attendu);
+    expect(sans.etage).toEqual(attendu);
+    expect(avec0).toEqual(sans); // niveau, critères, écart, tout est identique
+    // Le même « 0 » sur un logement reste « différent » (comportement inchangé).
+    expect(scoreCandidate(q, candidate({ etageAdeme: 0, ademePortee: 'logement' })).etage).toEqual({ status: 'different', label: 'Étage différent (le DPE indique 0)' });
+    // L'étage n'a jamais pesé dans le score : même niveau et mêmes critères avec ou sans étage saisi.
+    expect(scoreCandidate(Q, imm({ etageAdeme: 0 })).level).toBe(avec0.level);
+    expect(scoreCandidate({ ...Q, etageMin: null }, imm({ etageAdeme: 0 })).etage).toBeNull();
+  });
+  test('classement : à contradictions égales, un DPE d’immeuble passe après les logements (même avec plus de critères confirmés)', () => {
+    const qd = { ...Q, dateDpe: '2026-05-19' };
+    const logement = scoreCandidate(qd, candidate({ surfaceHabitable: 55, ademePortee: 'logement' })); // 1 confirmé (surface)
+    const immeuble = scoreCandidate(qd, imm({ dateEtablissementDpe: '2026-05-19' })); // date + année confirmées
+    expect(immeuble.confirmed.length).toBeGreaterThan(logement.confirmed.length);
+    expect(compareRelevance(logement, immeuble)).toBeLessThan(0);
+    expect(compareRelevance(immeuble, logement)).toBeGreaterThan(0);
+    expect(comparePreRank(logement, immeuble)).toBeLessThan(0);
+    // Une contradiction passe toujours avant la règle immeuble : un logement contredit reste après un immeuble non contredit.
+    const contredit = scoreCandidate(qd, candidate({ surfaceHabitable: 90, ademePortee: 'logement' }));
+    expect(compareRelevance(immeuble, contredit)).toBeLessThan(0);
+  });
+  test('règle d’unicité : les DPE d’immeuble ne sont ni comptés ni rétrogradés', () => {
+    const q2 = { ...BASE_QUERY, surfaceMin: 51, surfaceMax: 69, anneeConstruction: 1950, dateDpe: '2026-05-19' };
+    const mk = (i: number, portee: 'logement' | 'immeuble'): ScoredCandidate => {
+      const c = candidate({ surfaceHabitable: portee === 'immeuble' ? 480 : 60 + i * 0.1, ademePortee: portee, anneeConstructionAdeme: 1950, dateEtablissementDpe: '2026-05-19' });
+      return { id: `c${i}`, identifiantBan: `k${i}`, adresse: `a${i}`, latitude: 43 + i / 1e4, longitude: 5, ...c, ...scoreCandidate(q2, c) } as unknown as ScoredCandidate;
+    };
+    // 3 logements + 2 immeubles tous « Très probable » (date confirmée) : seuil de 3 non dépassé, rien n'est rétrogradé.
+    const groups = rankGroups(groupCandidates([mk(0, 'logement'), mk(1, 'logement'), mk(2, 'logement'), mk(3, 'immeuble'), mk(4, 'immeuble')]));
+    expect(groups.map((g) => g.primary.id)).toEqual(['c0', 'c1', 'c2', 'c3', 'c4']); // immeubles en dernier
+    const r = applyUniquenessRule(groups);
+    expect(r.demoted).toBe(false);
+    expect(r.groups.every((g) => g.primary.level === 'tres_probable')).toBe(true);
+    // 4 logements : règle déclenchée ; les immeubles restent « Très probable » (hors règle).
+    const r4 = applyUniquenessRule(rankGroups(groupCandidates([0, 1, 2, 3].map((i) => mk(i, 'logement')).concat([mk(8, 'immeuble')]))));
+    expect(r4.demoted).toBe(true);
+    expect(r4.groups.filter((g) => !g.primary.immeuble).every((g) => g.primary.level === 'possible')).toBe(true);
+    expect(r4.groups.find((g) => g.primary.immeuble)!.primary.level).toBe('tres_probable');
   });
   test('date confirmée : le plafond est levé ; date contredite : « Peu probable »', () => {
     const qd = { ...Q, dateDpe: '2026-05-19' };

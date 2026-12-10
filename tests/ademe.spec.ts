@@ -133,3 +133,16 @@ test.describe('portée du DPE (immeuble / logement)', () => {
     expect(normalizeAdemeLine({ ...base, type_batiment: 'appartement', surface_habitable_logement: 900 }).surfaceHabitable).toBeNull();
   });
 });
+
+test('dates futures ou sentinelles (« 9999-12-31 », visites 2027+) ignorées ; aujourd’hui et passé conservés', () => {
+  const today = new Date('2026-12-10T12:00:00Z');
+  expect(sanitizeAdemeDate('9999-12-31', today)).toBeNull();
+  expect(sanitizeAdemeDate('2027-01-01', today)).toBeNull();
+  expect(sanitizeAdemeDate('2026-12-12', today)).toBeNull();
+  expect(sanitizeAdemeDate('2026-12-10', today)).toBe('2026-12-10');
+  expect(sanitizeAdemeDate('2026-12-11', today)).toBe('2026-12-11'); // un jour de marge (fuseau)
+  expect(sanitizeAdemeDate('2021-07-01', today)).toBe('2021-07-01');
+  const m = normalizeAdemeLine({ ...base, date_visite_diagnostiqueur: '9999-12-31', date_etablissement_dpe: '2026-05-19' });
+  expect(m.dateVisiteDiagnostiqueur).toBeNull();
+  expect(m.dateEtablissementDpe).toBe('2026-05-19');
+});

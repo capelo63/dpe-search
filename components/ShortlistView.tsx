@@ -139,12 +139,15 @@ export function ShortlistView({
     return ranked.every((g) => g.primary.contradicted.some((c) => c.key === key));
   });
   // Règle d'unicité : plus de 3 adresses au meilleur niveau « Possible » -> titre neutre + bandeau.
-  const bestLevel = ranked.some((g) => g.primary.level === 'tres_probable')
+  // Les DPE d'immeuble sont hors règle d'unicité : ils ne comptent ni dans le niveau ni dans le nombre d'adresses du titre
+  // (sauf s'il n'y a que cela).
+  const core = ranked.some((g) => !g.primary.immeuble) ? ranked.filter((g) => !g.primary.immeuble) : ranked;
+  const bestLevel = core.some((g) => g.primary.level === 'tres_probable')
     ? 'tres_probable'
-    : ranked.some((g) => g.primary.level === 'possible')
+    : core.some((g) => g.primary.level === 'possible')
       ? 'possible'
       : 'peu_probable';
-  const bestGroups = ranked.filter((g) => g.primary.level === bestLevel);
+  const bestGroups = core.filter((g) => g.primary.level === bestLevel);
   const bestCount = bestGroups.length;
   const bestCodes = bestGroups.map((g) => g.primary.codePostal);
   const tooMany = bestLevel === 'possible' && bestCount > 3;

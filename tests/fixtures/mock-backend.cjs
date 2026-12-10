@@ -102,6 +102,7 @@ const ADEME_DUCLAUX = [
 // de 55 m² à l'année juste. Le premier ne doit être ni contredit par sa surface, ni « Très probable » sans date confirmée.
 const ADEME_IMMEUBLE = [
   ademe({ numero_dpe: '2613EIMM0001A', identifiant_ban: '13204_IMM_00003', adresse_ban: '3 Rue de l immeuble 13004 Marseille', conso_5_usages_par_m2_ep: 150, emission_ges_5_usages_par_m2: 33, type_batiment: 'immeuble', surface_habitable_logement: undefined, surface_habitable_immeuble: 480, annee_construction: 1950, date_etablissement_dpe: '2026-05-19', numero_etage_appartement: undefined, _geopoint: '43.3301,5.4101' }),
+  ademe({ numero_dpe: '2613EIMM0003C', identifiant_ban: '13204_IMM_00005', adresse_ban: '5 Rue de l immeuble zero 13004 Marseille', conso_5_usages_par_m2_ep: 150, emission_ges_5_usages_par_m2: 33, type_batiment: 'immeuble', surface_habitable_logement: undefined, surface_habitable_immeuble: 2859.3, annee_construction: 1950, date_etablissement_dpe: '2026-05-19', numero_etage_appartement: 0, _geopoint: '43.3305,5.4105' }),
   ademe({ numero_dpe: '2613EIMM0002B', identifiant_ban: '13204_IMM_00009', adresse_ban: '9 Rue du logement 13004 Marseille', conso_5_usages_par_m2_ep: 150, emission_ges_5_usages_par_m2: 33, surface_habitable_logement: 55, annee_construction: 1950, date_etablissement_dpe: '2026-03-02', _geopoint: '43.3311,5.4111' }),
 ];
 // Année (bandes précise / période) : lignes à l'année du DPE connue, recherche « année 1950 », surface 55 m².
