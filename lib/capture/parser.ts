@@ -522,7 +522,7 @@ function parseDate(lines: W[][], words: W[] = lines.flat()): { v: string | null;
   return { v: null, why: 'aucune date de réalisation du DPE' };
 }
 
-function parseArrondissement(lines: W[][]): { v: number | null; why: string; rel: Reliability } {
+function parseArrondissement(lines: W[][]): { v: number | null; why: string; rel: Reliability; cited: number[] } {
   // Toutes les mentions : « Marseille 4e », « MARSEILLE 5E », codes 13004. Une annonce peut afficher deux arrondissements
   // (fil d'Ariane et titre) : on ne choisit pas sans le dire. Les lignes d'adresse postale (agence : « 24 rue …
   // 13007 Marseille 7e ») ne décrivent pas le bien : ignorées.
@@ -535,15 +535,15 @@ function parseArrondissement(lines: W[][]): { v: number | null; why: string; rel
     }
     for (const m of t.matchAll(/\b130(0[1-9]|1[0-6])\b/g)) found.push({ v: Number(m[1]), src: `code postal 130${m[1]}`, explicit: true });
   }
-  if (!found.length) return { v: null, why: 'aucun arrondissement', rel: 'absent' };
+  if (!found.length) return { v: null, why: 'aucun arrondissement', rel: 'absent', cited: [] };
   const distinct = [...new Set(found.map((f) => f.v))];
-  if (distinct.length === 1) return { v: distinct[0], why: found[0].src, rel: 'ancre' };
+  if (distinct.length === 1) return { v: distinct[0], why: found[0].src, rel: 'ancre', cited: [] };
   // Ambigu : la valeur retenue est celle du code postal s'il y en a un, sinon la plus citée ; toujours « à vérifier ».
   const coded = found.find((f) => f.explicit);
   const counts = new Map<number, number>();
   for (const f of found) counts.set(f.v, (counts.get(f.v) ?? 0) + 1);
   const v = coded ? coded.v : [...counts.entries()].sort((x, y) => y[1] - x[1])[0][0];
-  return { v, why: `arrondissements discordants dans la page (${distinct.join(' et ')}) : ${coded ? `retenu celui du ${coded.src}` : `retenu ${v}`}, à vérifier`, rel: 'repli' };
+  return { v, why: `arrondissements discordants dans la page (${distinct.join(' et ')}) : ${coded ? `retenu celui du ${coded.src}` : `retenu ${v}`}, à vérifier`, rel: 'repli', cited: [...distinct].sort((a, b) => a - b) };
 }
 
 
@@ -864,6 +864,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     anneeConstruction: annee.v,
     dateDpe: date.v && plausibleDate(date.v, today) ? date.v : null,
     arrondissement: arr.v,
+    arrondissementsCites: arr.v != null ? arr.cited : [],
     energieFinaleKwh: ef.v,
     nbNiveaux: niveaux.v,
     reliability: {
@@ -963,6 +964,7 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
     const takeSecond = ambiguous(d1) ? false : ambiguous(d2) ? true : RANK[p2.extracted.reliability[f]] > RANK[p1.extracted.reliability[f]];
     const src = takeSecond ? p2 : p1;
     (out as Record<string, unknown>)[f] = src.extracted[f];
+    if (f === 'arrondissement') out.arrondissementsCites = src.extracted.arrondissementsCites;
     out.reliability[f] = src.extracted.reliability[f];
     decisions.push({ ...(takeSecond ? d2 : d1), why: `[passe ${takeSecond ? 2 : 1}] ${(takeSecond ? d2 : d1).why.replace(/^\[passe [12]\] /, "")}` });
     if (src.extracted[f] != null) used.add(takeSecond ? 2 : 1);

@@ -80,6 +80,13 @@ export const COPY = {
     unreadHint: 'non lu — on te le demandera ensuite',
     checkHelp: (fields: string[]) =>
       `« à vérifier » : ${fields.join(', ')}. ${fields.length > 1 ? 'Valeurs déduites' : 'Valeur déduite'} de la position des chiffres sur la capture, sans unité clairement lue. Compare-${fields.length > 1 ? 'les' : 'la'} avec l'annonce avant de continuer.`,
+    // Deux arrondissements cités (ou plus) : le bandeau le dit au lieu de « valeur déduite de la position des chiffres ».
+    ambiguousArrondissement: (cites: number[]) => {
+      const ord = (n: number) => (n === 1 ? '1er' : `${n}e`);
+      const list = cites.map(ord);
+      const enumerated = list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list[list.length - 1]}` : list[0];
+      return `La page cite ${cites.length === 2 ? 'deux' : 'plusieurs'} arrondissements (${enumerated}) : vérifie lequel est le bon.`;
+    },
     energieFinaleLabel: 'Énergie finale totale annuelle',
     energieFinaleExample: 'kWh/an (ex. 7 415, le total du logement, pas par m²)',
     nbNiveauxLabel: "Nombre de niveaux de l'immeuble",
