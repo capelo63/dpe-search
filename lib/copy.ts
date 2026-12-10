@@ -147,6 +147,9 @@ export const COPY = {
     notFoundTitle: "On n'a pas trouvé le bien.",
     // Annonces dont la date ou la surface saisie ne correspond à aucun
     // logement : dit avant d'afficher d'éventuels candidats « Peu probable ».
+    degradedPortee: "Le type de DPE (logement ou immeuble entier) n'a pas pu être enregistré pour cette recherche : un DPE d'immeuble peut apparaître avec une surface sans rapport.",
+    immeubleBadge: "DPE d'immeuble",
+    immeubleHelp: "Ce diagnostic concerne l'immeuble entier : il ne dit pas quel appartement est le bon.",
     degradedNiveaux: "Le nombre de niveaux de l'immeuble n'a pas pu être pris en compte pour cette recherche : ce critère n'est pas vérifié.",
     degradedEnergie: "L'énergie finale n'a pas pu être prise en compte pour cette recherche : ce critère n'est pas vérifié.",
     noDateMatch: "Aucun DPE de cette date n'est dans la base ADEME.",

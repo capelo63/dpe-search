@@ -92,6 +92,8 @@ export type ScorableCandidate = Pick<
 > & {
   /** Énergie finale annuelle du DPE (conso_5_usages_ef, kWh/an) ; absente des anciens candidats. */
   consoEfAdeme?: number | null;
+  /** Portée du DPE ADEME ; absente / null pour les anciens candidats (traités comme un logement). */
+  ademePortee?: 'immeuble' | 'logement' | null;
 };
 
 /** Surface confirmée si l'écart relatif ne dépasse pas ±2 %. */
@@ -189,9 +191,13 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
   else if (confirmed.some((c) => c.discriminating)) level = 'tres_probable';
   else level = 'possible';
 
+  // Un DPE d'immeuble ne dit pas quel appartement est le bon : jamais « Très probable » sans date confirmée.
+  const immeuble = candidate.ademePortee === 'immeuble';
+  if (immeuble && level === 'tres_probable' && !confirmed.some((c) => c.key === 'date')) level = 'possible';
+
   const target = surfaceTarget(query);
   const surfaceGap =
-    target != null && candidate.surfaceHabitable != null
+    target != null && candidate.surfaceHabitable != null && !immeuble
       ? Math.abs(candidate.surfaceHabitable - target) / target
       : null;
 
@@ -313,6 +319,11 @@ function surfaceCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion 
   const target = surfaceTarget(query);
   if (target == null) return null;
   const label = `Surface ${fmt(target)} m² (±${SURFACE_CONFIRM_TOLERANCE * 100} %)`;
+  // DPE de l'immeuble entier : sa surface n'est pas celle d'un logement, elle ne se compare pas à l'annonce (ni confirmée ni contredite).
+  if (c.ademePortee === 'immeuble') {
+    const l = c.surfaceHabitable != null ? `DPE de l'immeuble entier (${fmt(c.surfaceHabitable)} m²)` : "DPE de l'immeuble entier";
+    return { key: 'surface', label: l, status: 'unverified', discriminating: true };
+  }
   if (c.surfaceHabitable == null) return { key: 'surface', label, status: 'unverified', discriminating: true };
   const gap = Math.abs(c.surfaceHabitable - target) / target;
   // Trois bandes : ≤ 2 % confirmée ; 2 à 8 % « proche » (ni confirmée ni contredite) ; > 8 % contredite.

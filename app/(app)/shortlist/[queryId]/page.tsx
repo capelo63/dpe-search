@@ -82,7 +82,7 @@ export default async function ShortlistPage({
       {surface != null && <Chip>{String(Math.round(surface * 10) / 10).replace('.', ',')} m²</Chip>}
       {query.anneeConstruction != null && <Chip>Construit en {query.anneeConstruction}</Chip>}
       {query.dateDpe && <Chip>DPE du {formatDate(query.dateDpe)}</Chip>}
-      {query.nbNiveaux != null && <Chip>{query.nbNiveaux} niveaux</Chip>}
+      {query.nbNiveaux != null && <Chip>{query.nbNiveaux} niveau{query.nbNiveaux > 1 ? 'x' : ''}</Chip>}
       {query.energieFinaleKwh != null && <Chip>{String(query.energieFinaleKwh).replace('.', ',')} kWh/an d'énergie finale</Chip>}
       {query.chercherToutMarseille ? (
         <Chip>Tout Marseille</Chip>
@@ -108,6 +108,7 @@ export default async function ShortlistPage({
         totalAddresses={totalAddresses}
         degradedEnergie={(degraded ?? '').split(',').includes('energie')}
         degradedNiveaux={(degraded ?? '').split(',').includes('niveaux')}
+        degradedPortee={(degraded ?? '').split(',').includes('portee')}
       />
     </main>
   );

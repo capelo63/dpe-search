@@ -35,6 +35,8 @@ export type AdemeMatch = {
   emissionGes: number;
   surfaceHabitable: number | null;
   typeBatiment: string | null;
+  /** Portée du DPE : « immeuble » (diagnostic de l'immeuble entier) ou « logement ». Voir `detectPortee`. */
+  portee: 'immeuble' | 'logement';
   dateEtablissementDpe: string | null;
   dateVisiteDiagnostiqueur: string | null;
   dateReceptionDpe: string | null;
@@ -102,7 +104,21 @@ export type RawAdemeLine = {
 // plus proche dépasse le seuil est une aberration certaine.
 const MAX_PLAUSIBLE_SURFACE_HABITABLE = 500;
 
-function sanitizeSurfaceHabitable(value: number | null, numeroDpe: string): number | null {
+/** Plafond de la surface d'un DPE d'immeuble entier (affichée telle quelle, jamais comparée à l'annonce). */
+const MAX_SURFACE_IMMEUBLE = 200_000;
+
+/**
+ * DPE d'immeuble entier (et non d'un logement) : `type_batiment` « immeuble », ou seule la surface de l'immeuble est
+ * renseignée (pas de surface du logement). Un tel DPE ne dit pas quel appartement est le bon.
+ */
+export function detectPortee(line: Pick<RawAdemeLine, 'type_batiment' | 'surface_habitable_logement' | 'surface_habitable_immeuble'>): 'immeuble' | 'logement' {
+  if (typeof line.type_batiment === 'string' && /immeuble/i.test(line.type_batiment)) return 'immeuble';
+  if (line.surface_habitable_logement == null && line.surface_habitable_immeuble != null) return 'immeuble';
+  return 'logement';
+}
+
+function sanitizeSurfaceHabitable(value: number | null, numeroDpe: string, portee: 'immeuble' | 'logement' = 'logement'): number | null {
+  if (portee === 'immeuble') return value != null && value > 0 && value <= MAX_SURFACE_IMMEUBLE ? value : null;
   if (value != null && Math.round(value) > MAX_PLAUSIBLE_SURFACE_HABITABLE) {
     console.warn(
       `[lib/ademe] surface_habitable=${value} rejetée pour ${numeroDpe} ` +
@@ -151,9 +167,11 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
   const [latStr, lonStr] = (line._geopoint ?? '').split(',');
   const lat = latStr ? Number(latStr) : NaN;
   const lon = lonStr ? Number(lonStr) : NaN;
+  const portee = detectPortee(line);
   const surfaceHabitable = sanitizeSurfaceHabitable(
     line.surface_habitable_logement ?? line.surface_habitable_immeuble ?? null,
-    line.numero_dpe
+    line.numero_dpe,
+    portee
   );
   return {
     numeroDpe: line.numero_dpe,
@@ -167,6 +185,7 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
     emissionGes: line.emission_ges_5_usages_par_m2,
     surfaceHabitable,
     typeBatiment: line.type_batiment ?? null,
+    portee,
     dateEtablissementDpe: sanitizeAdemeDate(line.date_etablissement_dpe),
     dateVisiteDiagnostiqueur: sanitizeAdemeDate(line.date_visite_diagnostiqueur),
     dateReceptionDpe: sanitizeAdemeDate(line.date_reception_dpe),
@@ -273,7 +292,8 @@ export async function searchDpe(params: SearchDpeParams): Promise<AdemeMatch[]> 
   );
 
   return matches.filter((m) => {
-    if (m.surfaceHabitable != null) {
+    // Un DPE d'immeuble entier n'est pas écarté par la surface (elle n'est pas celle d'un logement) : il est gardé, non vérifié.
+    if (m.surfaceHabitable != null && m.portee !== 'immeuble') {
       if (params.surfaceMin != null && m.surfaceHabitable < params.surfaceMin) return false;
       if (params.surfaceMax != null && m.surfaceHabitable > params.surfaceMax) return false;
     }

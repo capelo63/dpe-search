@@ -630,3 +630,32 @@ test.describe('critère nombre de niveaux de l’immeuble', () => {
     expect(ok(2.5)).toBe(false);
   });
 });
+
+// --- DPE d'immeuble entier : surface non comparable, plafond « Possible » sans date confirmée ---
+test.describe('DPE d’immeuble', () => {
+  const Q: ScoringQuery = { ...BASE_QUERY, surfaceMin: 54, surfaceMax: 56, anneeConstruction: 1950 };
+  const imm = (o: Partial<ScorableCandidate> = {}) => candidate({ surfaceHabitable: 480, ademePortee: 'immeuble', anneeConstructionAdeme: 1950, ...o });
+  const surf = (s: ReturnType<typeof scoreCandidate>) => s.criteria.find((c) => c.key === 'surface')!;
+
+  test('la surface de l’immeuble n’est ni confirmée ni contredite : « DPE de l’immeuble entier (480 m²) », non vérifiée', () => {
+    const s = scoreCandidate(Q, imm());
+    expect(surf(s)).toMatchObject({ status: 'unverified', label: "DPE de l'immeuble entier (480 m²)" });
+    expect(s.contradicted).toHaveLength(0);
+    expect(s.surfaceGap).toBeNull();
+    // Même surface (480) sur un logement : contredite (comportement inchangé).
+    expect(surf(scoreCandidate(Q, candidate({ surfaceHabitable: 480, ademePortee: 'logement', anneeConstructionAdeme: 1950 }))).status).toBe('contradicted');
+    expect(surf(scoreCandidate(Q, candidate({ surfaceHabitable: 480, anneeConstructionAdeme: 1950 }))).status).toBe('contradicted'); // anciens candidats : null
+  });
+  test('surface de l’immeuble inconnue : libellé sans m²', () => {
+    expect(surf(scoreCandidate(Q, imm({ surfaceHabitable: null }))).label).toBe("DPE de l'immeuble entier");
+  });
+  test('plafonné à « Possible » sans date confirmée, même avec une année confirmée (le logement équivalent est « Très probable »)', () => {
+    expect(scoreCandidate(Q, candidate({ surfaceHabitable: 55, ademePortee: 'logement', anneeConstructionAdeme: 1950 })).level).toBe('tres_probable');
+    expect(scoreCandidate(Q, imm()).level).toBe('possible');
+  });
+  test('date confirmée : le plafond est levé ; date contredite : « Peu probable »', () => {
+    const qd = { ...Q, dateDpe: '2026-05-19' };
+    expect(scoreCandidate(qd, imm({ dateEtablissementDpe: '2026-05-19' })).level).toBe('tres_probable');
+    expect(scoreCandidate(qd, imm({ dateEtablissementDpe: '2025-01-02' })).level).toBe('peu_probable');
+  });
+});

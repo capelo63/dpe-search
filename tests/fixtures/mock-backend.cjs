@@ -97,6 +97,13 @@ const ADEME_DUCLAUX = [
   ademe({ numero_dpe: '2613E1359988Y', identifiant_ban: '13204_2402_00007', adresse_ban: '7 Rue voisine exclue 13004 Marseille', conso_5_usages_par_m2_ep: 149, emission_ges_5_usages_par_m2: 32, surface_habitable_logement: 55, date_etablissement_dpe: '2026-05-19', date_visite_diagnostiqueur: '2026-05-19', date_reception_dpe: '2026-05-19', periode_construction: '1948-1974', numero_etage_appartement: 0, _geopoint: '43.3020,5.4030' }),
   ademe({ numero_dpe: '2613E1359989Z', identifiant_ban: '13204_2403_00021', adresse_ban: '21 Rue voisine basse 13004 Marseille', conso_5_usages_par_m2_ep: 147.5, emission_ges_5_usages_par_m2: 31.5, surface_habitable_logement: 60.1, date_etablissement_dpe: '2026-05-19', date_visite_diagnostiqueur: '2026-05-19', date_reception_dpe: '2026-05-19', periode_construction: '1948-1974', numero_etage_appartement: 0, _geopoint: '43.3030,5.4040' }),
 ];
+// DPE d'immeuble (conso 150 / GES 33, recherche « tout Marseille », surface 55 m², année 1950) : un diagnostic de l'immeuble
+// entier (type_batiment « immeuble », seule surface_habitable_immeuble renseignée : 480 m²) à l'année juste, et un vrai logement
+// de 55 m² à l'année juste. Le premier ne doit être ni contredit par sa surface, ni « Très probable » sans date confirmée.
+const ADEME_IMMEUBLE = [
+  ademe({ numero_dpe: '2613EIMM0001A', identifiant_ban: '13204_IMM_00003', adresse_ban: '3 Rue de l immeuble 13004 Marseille', conso_5_usages_par_m2_ep: 150, emission_ges_5_usages_par_m2: 33, type_batiment: 'immeuble', surface_habitable_logement: undefined, surface_habitable_immeuble: 480, annee_construction: 1950, date_etablissement_dpe: '2026-05-19', numero_etage_appartement: undefined, _geopoint: '43.3301,5.4101' }),
+  ademe({ numero_dpe: '2613EIMM0002B', identifiant_ban: '13204_IMM_00009', adresse_ban: '9 Rue du logement 13004 Marseille', conso_5_usages_par_m2_ep: 150, emission_ges_5_usages_par_m2: 33, surface_habitable_logement: 55, annee_construction: 1950, date_etablissement_dpe: '2026-03-02', _geopoint: '43.3311,5.4111' }),
+];
 // Année (bandes précise / période) : lignes à l'année du DPE connue, recherche « année 1950 », surface 55 m².
 //   141/29 : 5 adresses dont SEULE l'année (1920) est contredite -> plafond « Possible » (> 3 : titre « N adresses possibles »).
 //   142/30 : 3 adresses à l'année juste (1950, « Très probable ») + 5 à l'année 1920 (« Possible ») : les 3 restent « Très probable ».
@@ -271,7 +278,7 @@ http
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_ANNEE].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_IMMEUBLE, ...ADEME_ANNEE].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.
@@ -303,6 +310,8 @@ http
         // Même simulation côté candidats : `ademe_conso_ef` inconnue pour les recherches marquées.
         const first = Array.isArray(rows) ? rows[0] : rows;
         const marked = store.dpe_search_query.get(first?.query_id)?.notes === '__colonne-ef-absente__';
+        const markedPortee = store.dpe_search_query.get(first?.query_id)?.notes === '__colonne-portee-absente__';
+        if (markedPortee && (Array.isArray(rows) ? rows : [rows]).some((r) => 'ademe_portee' in r)) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'ademe_portee' column of 'dpe_candidate' in the schema cache" });
         if (marked && (Array.isArray(rows) ? rows : [rows]).some((r) => 'ademe_conso_ef' in r)) return send(res, 400, { code: '42703', details: null, hint: null, message: 'column "ademe_conso_ef" of relation "dpe_candidate" does not exist' });
         (Array.isArray(rows) ? rows : [rows]).forEach((r, i) => store.dpe_candidate.push({ ...cand(r.query_id, i), ...r, id: `${r.query_id}-c${store.dpe_candidate.length}`, created_at: new Date(Date.now() + store.dpe_candidate.length).toISOString() }));
         return send(res, 201);

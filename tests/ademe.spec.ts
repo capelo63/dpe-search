@@ -105,3 +105,26 @@ test('requête ADEME : une seule requête en fenêtre de lecture [n − 0,5 ; n 
     globalThis.fetch = realFetch;
   }
 });
+
+// --- Portée du DPE : immeuble entier ou logement ---
+test.describe('portée du DPE (immeuble / logement)', () => {
+  test('type_batiment « immeuble » (toute casse) → immeuble ; surface de l’immeuble acceptée au-delà de 500 m²', () => {
+    for (const t of ['immeuble', 'Immeuble', 'IMMEUBLE collectif']) {
+      const m = normalizeAdemeLine({ ...base, type_batiment: t, surface_habitable_logement: undefined, surface_habitable_immeuble: 1800 });
+      expect(m.portee, t).toBe('immeuble');
+      expect(m.surfaceHabitable, t).toBe(1800);
+    }
+  });
+  test('seule la surface de l’immeuble renseignée (sans type) → immeuble', () => {
+    expect(normalizeAdemeLine({ ...base, surface_habitable_logement: undefined, surface_habitable_immeuble: 480 }).portee).toBe('immeuble');
+  });
+  test('appartement / maison, ou surface du logement présente → logement (même avec une surface d’immeuble en plus)', () => {
+    expect(normalizeAdemeLine({ ...base, type_batiment: 'appartement', surface_habitable_logement: 63.1 }).portee).toBe('logement');
+    expect(normalizeAdemeLine({ ...base, type_batiment: 'maison', surface_habitable_logement: 90 }).portee).toBe('logement');
+    expect(normalizeAdemeLine({ ...base, surface_habitable_logement: 63.1, surface_habitable_immeuble: 10257 }).portee).toBe('logement');
+    expect(normalizeAdemeLine({ ...base, surface_habitable_logement: 63.1, surface_habitable_immeuble: 10257 }).surfaceHabitable).toBe(63.1);
+  });
+  test('logement : une surface > 500 m² reste rejetée (aberration)', () => {
+    expect(normalizeAdemeLine({ ...base, type_batiment: 'appartement', surface_habitable_logement: 900 }).surfaceHabitable).toBeNull();
+  });
+});

@@ -19,6 +19,7 @@ export function ShortlistView({
   totalAddresses = null,
   degradedEnergie = false,
   degradedNiveaux = false,
+  degradedPortee = false,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -30,6 +31,8 @@ export function ShortlistView({
   degradedEnergie?: boolean;
   /** Le nombre de niveaux n'a pas pu être enregistré (colonne facultative absente de la base). */
   degradedNiveaux?: boolean;
+  /** La portée du DPE (immeuble / logement) n'a pas pu être enregistrée (colonne facultative absente). */
+  degradedPortee?: boolean;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -79,7 +82,8 @@ export function ShortlistView({
           (c.bdnbNbLots < filters.nbLotsMin || c.bdnbNbLots > filters.nbLotsMax)
         )
           return false;
-        if (surfaceReference != null && c.surfaceHabitable != null) {
+        // Un DPE d'immeuble entier n'a pas de surface de logement : jamais masqué par la tolérance de surface.
+        if (surfaceReference != null && c.surfaceHabitable != null && c.ademePortee !== 'immeuble') {
           const lo = surfaceReference * (1 - filters.surfaceTolerancePct / 100);
           const hi = surfaceReference * (1 + filters.surfaceTolerancePct / 100);
           if (c.surfaceHabitable < lo || c.surfaceHabitable > hi) return false;
@@ -245,6 +249,11 @@ export function ShortlistView({
       {degradedEnergie && (
         <p data-testid="degraded-notice" role="status" className="mt-1 text-sm text-muted-foreground">
           {COPY.results.degradedEnergie}
+        </p>
+      )}
+      {degradedPortee && (
+        <p data-testid="degraded-notice-portee" role="status" className="mt-1 text-sm text-muted-foreground">
+          {COPY.results.degradedPortee}
         </p>
       )}
       {degradedNiveaux && (
