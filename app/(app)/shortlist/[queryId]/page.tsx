@@ -82,6 +82,7 @@ export default async function ShortlistPage({
       {surface != null && <Chip>{String(Math.round(surface * 10) / 10).replace('.', ',')} m²</Chip>}
       {query.anneeConstruction != null && <Chip>Construit en {query.anneeConstruction}</Chip>}
       {query.dateDpe && <Chip>DPE du {formatDate(query.dateDpe)}</Chip>}
+      {query.nbNiveaux != null && <Chip>{query.nbNiveaux} niveaux</Chip>}
       {query.energieFinaleKwh != null && <Chip>{String(query.energieFinaleKwh).replace('.', ',')} kWh/an d'énergie finale</Chip>}
       {query.chercherToutMarseille ? (
         <Chip>Tout Marseille</Chip>

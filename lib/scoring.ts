@@ -410,12 +410,14 @@ function energieCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion 
 function niveauxTotalCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
   const n = query.nbNiveaux;
   if (n == null) return null;
-  const label = `Immeuble de ${n} niveaux`;
   const b = c.bdnbNbNiveau;
-  if (b == null) return { key: 'niveauxTotal', label, status: 'unverified', discriminating: false };
-  if (b >= n - 1 && b <= n + 1) return { key: 'niveauxTotal', label, status: 'confirmed', discriminating: false };
-  if (query.etageMin != null && b < query.etageMin) return { key: 'niveauxTotal', label, status: 'contradicted', discriminating: false };
-  return { key: 'niveauxTotal', label, status: 'unverified', discriminating: false };
+  // Les deux sources sont nommées : d'où vient chaque valeur, et pourquoi la comparaison n'est pas toujours possible.
+  const base = b == null ? `Niveaux : ${n} dans l'annonce, non renseigné dans la BDNB` : `Niveaux : ${n} dans l'annonce, ${b} dans la BDNB`;
+  const mk = (status: Criterion['status'], label: string): Criterion => ({ key: 'niveauxTotal', label, status, discriminating: false });
+  if (b == null) return mk('unverified', base);
+  if (b >= n - 1 && b <= n + 1) return mk('confirmed', base);
+  if (query.etageMin != null && b < query.etageMin) return mk('contradicted', base);
+  return mk('unverified', `${base} (non comparable)`);
 }
 
 function niveauxCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {

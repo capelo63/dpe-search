@@ -590,6 +590,14 @@ test.describe('critère nombre de niveaux de l’immeuble', () => {
   const status = (query: ScoringQuery, b: number | null) =>
     scoreCandidate(query, candidate({ bdnbNbNiveau: b })).criteria.find((c) => c.key === 'niveauxTotal')?.status;
 
+  test('cas explicites : BDNB 2 niveaux ; annonce 3 et 1 confirmées, 6 non vérifiée, étage 4 contredite, BDNB absent non vérifié', () => {
+    const get = (query: ScoringQuery, b: number | null) => scoreCandidate(query, candidate({ bdnbNbNiveau: b })).criteria.find((c) => c.key === 'niveauxTotal')!;
+    expect(get(q(3), 2)).toMatchObject({ status: 'confirmed', label: "Niveaux : 3 dans l'annonce, 2 dans la BDNB" });
+    expect(get(q(1), 2)).toMatchObject({ status: 'confirmed', label: "Niveaux : 1 dans l'annonce, 2 dans la BDNB" });
+    expect(get(q(6), 2)).toMatchObject({ status: 'unverified', label: "Niveaux : 6 dans l'annonce, 2 dans la BDNB (non comparable)" });
+    expect(get(q(6, 4), 2)).toMatchObject({ status: 'contradicted', label: "Niveaux : 6 dans l'annonce, 2 dans la BDNB" });
+    expect(get(q(25), null)).toMatchObject({ status: 'unverified', label: "Niveaux : 25 dans l'annonce, non renseigné dans la BDNB" });
+  });
   test('N−1, N, N+1 confirmés', () => {
     for (const b of [5, 6, 7]) expect(status(q(6, 5), b), `bdnb=${b}`).toBe('confirmed');
   });
