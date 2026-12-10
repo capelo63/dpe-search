@@ -40,6 +40,7 @@ type Answers = {
   nbLotsMax: string;
   anneeConstruction: string;
   dateDpe: string;
+  energieFinaleKwh: string;
   listingUrl: string;
   listingAgence: string;
   notes: string;
@@ -58,6 +59,7 @@ const EMPTY_ANSWERS: Answers = {
   nbLotsMax: '',
   anneeConstruction: '',
   dateDpe: '',
+  energieFinaleKwh: '',
   listingUrl: '',
   listingAgence: '',
   notes: '',
@@ -100,6 +102,7 @@ function answersFromQuery(query: SearchQuery): Answers {
     nbLotsMax: query.nbLotsMax != null ? String(query.nbLotsMax) : '',
     anneeConstruction: query.anneeConstruction != null ? String(query.anneeConstruction) : '',
     dateDpe: query.dateDpe ?? '',
+    energieFinaleKwh: query.energieFinaleKwh != null ? String(query.energieFinaleKwh) : '',
     listingUrl: query.listingUrl ?? '',
     listingAgence: query.listingAgence ?? '',
     notes: query.notes ?? '',
@@ -239,6 +242,7 @@ function RechercheWizard() {
         surfaceApprox: draft.parsed.surface != null ? String(draft.parsed.surface) : '',
         dateDpe: draft.parsed.dateDpe ?? '',
         anneeConstruction: draft.parsed.anneeConstruction != null ? String(draft.parsed.anneeConstruction) : '',
+        energieFinaleKwh: draft.parsed.energieFinaleKwh != null ? String(draft.parsed.energieFinaleKwh) : '',
       }));
       setHasDraft(draft.parsed.confidence > 0);
       if (draft.capture) {
@@ -351,6 +355,7 @@ function RechercheWizard() {
       nbLotsMax: answers.nbLotsMax,
       anneeConstruction: answers.anneeConstruction,
       dateDpe: answers.dateDpe,
+      energieFinaleKwh: answers.energieFinaleKwh,
       listingUrl: answers.listingUrl,
       listingAgence: answers.listingAgence,
       notes: answers.notes,
@@ -403,6 +408,7 @@ function RechercheWizard() {
             surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
             dateDpe: answers.dateDpe || undefined,
             anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
+            energieFinaleKwh: answers.energieFinaleKwh !== '' ? Number(answers.energieFinaleKwh.replace(',', '.')) : undefined,
             confidence: 1,
           },
           capture: captureRel ? { reliability: captureRel } : undefined,
@@ -910,10 +916,11 @@ function CaptureRecapView({
     { id: 'surface', field: 'surface', node: () => row('surface', 'surface', 'Surface', 'm²', answers.surfaceApprox, (v) => set('surfaceApprox', v)) },
     { id: 'annee', field: 'anneeConstruction', node: () => row('annee', 'anneeConstruction', 'Année de construction', '', answers.anneeConstruction, (v) => set('anneeConstruction', v), 'numeric') },
     { id: 'date', field: 'dateDpe', node: () => row('date', 'dateDpe', 'Date du DPE', '', answers.dateDpe, (v) => set('dateDpe', v), 'text') },
+    { id: 'energie', field: 'energieFinaleKwh', node: () => row('energie', 'energieFinaleKwh', 'Énergie finale', 'kWh/an', answers.energieFinaleKwh, (v) => set('energieFinaleKwh', v), 'numeric') },
   ];
   const readOptional = optional.filter((o) => capture.reliability[o.field] !== 'absent');
   const unreadOptional = optional.filter((o) => capture.reliability[o.field] === 'absent');
-  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement' };
+  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement', energieFinaleKwh: 'energie' };
   const hasCheck = (Object.keys(idOf) as CaptureField[]).some((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]));
 
   return (
@@ -1150,6 +1157,17 @@ function DetailsFields({
           type="date"
           value={answers.dateDpe}
           onChange={(e) => set('dateDpe', e.target.value)}
+        />
+      </DetailField>
+      <DetailField label="Énergie finale, en kWh/an (facultatif)" error={fieldErrors.energieFinaleKwh}>
+        <input
+          className="input"
+          type="text"
+          inputMode="decimal"
+          placeholder="ex. 7415"
+          data-testid="detail-energie-finale"
+          value={answers.energieFinaleKwh}
+          onChange={(e) => set('energieFinaleKwh', e.target.value)}
         />
       </DetailField>
       {dpeDateWarning(answers.dateDpe) && (

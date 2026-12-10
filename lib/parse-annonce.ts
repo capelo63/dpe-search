@@ -17,6 +17,8 @@ export type ParsedAnnonce = {
   dateDpe?: string;
   /** Année de construction — lue uniquement par l'import de capture (±1 an côté recherche). */
   anneeConstruction?: number;
+  /** Énergie finale annuelle (kWh/an), facultative (capture d'écran). */
+  energieFinaleKwh?: number;
   /** Proportion (0-1) des champs "question" (conso/ges/etage/arrondissement) trouvés. Purement informatif. */
   confidence: number;
 };

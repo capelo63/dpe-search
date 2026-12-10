@@ -11,7 +11,7 @@ import { inReadingWindow } from './reading-window';
  */
 export type CriterionStatus = 'confirmed' | 'contradicted' | 'unverified';
 
-export type CriterionKey = 'conso' | 'ges' | 'surface' | 'date' | 'annee' | 'niveaux' | 'lots';
+export type CriterionKey = 'conso' | 'ges' | 'surface' | 'date' | 'annee' | 'niveaux' | 'lots' | 'energie';
 
 export type Criterion = {
   key: CriterionKey;
@@ -67,7 +67,10 @@ export type ScoringQuery = Pick<
   | 'nbNiveauMax'
   | 'nbLotsMin'
   | 'nbLotsMax'
->;
+> & {
+  /** Énergie finale annuelle (kWh/an) lue sur l'annonce ; absente des anciennes recherches. */
+  energieFinaleKwh?: number | null;
+};
 
 /** Champs du candidat utilisés pour le noter (un Candidate ou un NewCandidate). */
 export type ScorableCandidate = Pick<
@@ -84,7 +87,10 @@ export type ScorableCandidate = Pick<
   | 'bdnbAnneeConstruction'
   | 'bdnbNbNiveau'
   | 'bdnbNbLots'
->;
+> & {
+  /** Énergie finale annuelle du DPE (conso_5_usages_ef, kWh/an) ; absente des anciens candidats. */
+  consoEfAdeme?: number | null;
+};
 
 /** Surface confirmée si l'écart relatif ne dépasse pas ±2 %. */
 export const SURFACE_CONFIRM_TOLERANCE = 0.02;
@@ -93,6 +99,8 @@ export const SURFACE_CONFIRM_TOLERANCE = 0.02;
  * (Cas réel : annonce 54,98 m², DPE 51,2 m² = 6,9 % d'écart pour le bon logement.)
  */
 export const SURFACE_NEAR_TOLERANCE = 0.08;
+/** Énergie finale annuelle (kWh/an) confirmée à ±1 kWh (l'annonce arrondit ou tronque le total). */
+export const ENERGIE_FINALE_TOLERANCE = 1;
 /** Année de construction confirmée à ±1 an. */
 export const ANNEE_TOLERANCE = 1;
 /** Année précise du DPE : « proche » de 2 à 5 ans d'écart, « contredite » au-delà. */
@@ -159,6 +167,7 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
   add(anneeCriterion(query, candidate));
   add(niveauxCriterion(query, candidate));
   add(lotsCriterion(query, candidate));
+  add(energieCriterion(query, candidate));
 
   const confirmed = criteria.filter((c) => c.status === 'confirmed');
   const contradicted = criteria.filter((c) => c.status === 'contradicted');
@@ -168,7 +177,12 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
   if (contradicted.length > 1 || contradicted.some((c) => c.key !== 'annee')) level = 'peu_probable';
   // Une année contredite SEULE (rien d'autre de contredit) plafonne à « Possible » : les annonces donnent souvent
   // une année approximative alors que le DPE saisit l'année exacte ou une période.
-  else if (contradicted.length === 1) level = 'possible';
+  else if (contradicted.length === 1) {
+    // Exception : l'énergie finale ET la date confirmées (deux preuves indépendantes, très sélectives) lèvent le plafond —
+    // l'année est alors la seule divergence d'un DPE dont le total annuel et la date correspondent.
+    const strong = confirmed.some((c) => c.key === 'energie') && confirmed.some((c) => c.key === 'date');
+    level = strong ? 'tres_probable' : 'possible';
+  }
   else if (confirmed.some((c) => c.discriminating)) level = 'tres_probable';
   else level = 'possible';
 
@@ -209,13 +223,14 @@ export function compareRelevance(a: CandidateScore, b: CandidateScore): number {
 
 /**
  * Poids de preuve d'un candidat avant BDNB : date confirmée 3 (un jour précis : très sélectif), surface ±2 %
- * confirmée 2, surface « proche » 1, année confirmée 1. Conso et GES : 0 (la fenêtre de lecture élargie les
+ * confirmée 2, énergie finale confirmée 2 (jamais au-dessus d'une contradiction : le tri compare d'abord `contradictionPenalty`), surface « proche » 1, année confirmée 1. Conso et GES : 0 (la fenêtre de lecture élargie les
  * confirme pour presque toutes les lignes, ils ne départagent plus).
  */
 export function evidenceWeight(score: Pick<CandidateScore, 'criteria'>): number {
   let w = 0;
   for (const c of score.criteria) {
     if (c.key === 'date' && c.status === 'confirmed') w += 3;
+    else if (c.key === 'energie' && c.status === 'confirmed') w += 2;
     else if (c.key === 'surface' && c.status === 'confirmed') w += 2;
     else if (c.key === 'surface' && c.near) w += 1;
     else if (c.key === 'annee' && c.status === 'confirmed') w += 1;
@@ -366,6 +381,20 @@ function anneeCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | 
     return { key: 'annee', label: `année proche : ${near.map((p) => p.text).join(' et ')}`, status: 'unverified', discriminating: true, near: true };
   }
   return { key: 'annee', label: `année différente : ${parts.map((p) => p.text).join(' et ')}`, status: 'contradicted', discriminating: true };
+}
+
+/**
+ * Énergie finale annuelle (kWh/an, total) lue sur l'annonce, comparée à `conso_5_usages_ef` du DPE à ±1 kWh. BONUS : elle
+ * peut être « confirmée » mais JAMAIS « contredite » (l'annonce peut afficher autre chose : énergie primaire, coût…), un écart
+ * ou une valeur absente la laisse « non vérifiée ». Très sélective (Marseille : 28 lignes entre 7414 et 7416 contre 203
+ * pour conso + GES), donc discriminante.
+ */
+function energieCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
+  if (query.energieFinaleKwh == null) return null;
+  const target = query.energieFinaleKwh;
+  const label = `Énergie finale ${fmt(target)} kWh/an`;
+  const ok = c.consoEfAdeme != null && Math.abs(c.consoEfAdeme - target) <= ENERGIE_FINALE_TOLERANCE + 1e-6;
+  return { key: 'energie', label, status: ok ? 'confirmed' : 'unverified', discriminating: true };
 }
 
 function niveauxCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {

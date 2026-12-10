@@ -41,6 +41,8 @@ export type AdemeMatch = {
   anneeConstruction: number | null;
   periodeConstruction: string | null;
   numeroEtageAppartement: number | null;
+  /** Énergie finale annuelle du DPE (conso_5_usages_ef, kWh/an — total, pas par m²). */
+  consoEf: number | null;
   latitude: number | null;
   longitude: number | null;
 };
@@ -64,6 +66,7 @@ const SELECT_FIELDS = [
   'annee_construction',
   'periode_construction',
   'numero_etage_appartement',
+  'conso_5_usages_ef',
   '_geopoint',
 ].join(',');
 
@@ -86,6 +89,7 @@ export type RawAdemeLine = {
   annee_construction?: number | string;
   periode_construction?: string;
   numero_etage_appartement?: number | string;
+  conso_5_usages_ef?: number | string | null;
   _geopoint?: string; // "lat,lon"
 };
 
@@ -137,6 +141,12 @@ export function sanitizeAdemeEtage(value: unknown): number | null {
   return Number.isInteger(n) && n >= -5 && n <= 100 ? n : null;
 }
 
+/** Énergie finale annuelle (kWh/an) : un nombre positif plausible, sinon null (colonne numeric côté Supabase). */
+export function sanitizeAdemeConsoEf(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  return Number.isFinite(n) && n > 0 && n < 1_000_000 ? n : null;
+}
+
 export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
   const [latStr, lonStr] = (line._geopoint ?? '').split(',');
   const lat = latStr ? Number(latStr) : NaN;
@@ -163,6 +173,7 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
     anneeConstruction: sanitizeAdemeAnnee(line.annee_construction),
     periodeConstruction: line.periode_construction ?? null,
     numeroEtageAppartement: sanitizeAdemeEtage(line.numero_etage_appartement),
+    consoEf: sanitizeAdemeConsoEf(line.conso_5_usages_ef),
     latitude: Number.isFinite(lat) ? lat : null,
     longitude: Number.isFinite(lon) ? lon : null,
   };

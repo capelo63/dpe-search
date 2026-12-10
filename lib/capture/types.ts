@@ -1,6 +1,7 @@
 // Import par capture d'écran — types partagés (lecture 100 % dans le navigateur).
 // Principe : on ne garde que des chiffres/dates, jamais de texte libre.
 import { z } from 'zod';
+import { ENERGIE_FINALE_MAX, ENERGIE_FINALE_MIN } from '@/lib/energie-finale';
 
 /** Fiabilité d'une valeur lue : ancrée sur une unité, repli (à vérifier) ou absente. */
 export const RELIABILITIES = ['ancre', 'repli', 'absent'] as const;
@@ -14,6 +15,7 @@ export const FIELDS = [
   'anneeConstruction',
   'dateDpe',
   'arrondissement',
+  'energieFinaleKwh',
 ] as const;
 export type CaptureField = (typeof FIELDS)[number];
 
@@ -33,6 +35,8 @@ export const ExtractedDpeSchema = z
       .nullable(),
     /** 1..16 */
     arrondissement: z.number().int().min(1).max(16).nullable(),
+    /** Énergie finale annuelle, kWh/an (« 7 415 kWh/an ») : total, jamais par m². Facultative. */
+    energieFinaleKwh: z.number().int().min(ENERGIE_FINALE_MIN).max(ENERGIE_FINALE_MAX).nullable().default(null),
     reliability: z
       .object({
         consoKwh: rel,
@@ -42,6 +46,7 @@ export const ExtractedDpeSchema = z
         anneeConstruction: rel,
         dateDpe: rel,
         arrondissement: rel,
+        energieFinaleKwh: rel.default('absent'),
       })
       .strict(),
   })

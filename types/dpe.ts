@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { ENERGIE_FINALE_MAX, ENERGIE_FINALE_MIN, normalizeEnergieFinale } from '@/lib/energie-finale';
 
 export const etiquetteSchema = z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
 export type Etiquette = z.infer<typeof etiquetteSchema>;
@@ -53,6 +54,9 @@ export type SearchQuery = {
   // Date du DPE (YYYY-MM-DD), facultative : critère de confiance (cf.
   // lib/scoring.ts), pas un filtre qui retire des candidats.
   dateDpe: string | null;
+  // Énergie finale annuelle (kWh/an, total — pas par m²) lue sur l'annonce, facultative : critère « confirmé » seulement
+  // (jamais contredit), comparé à conso_5_usages_ef du DPE (cf. lib/scoring.ts).
+  energieFinaleKwh: number | null;
   chercherToutMarseille: boolean;
   listingUrl: string | null;
   listingAgence: string | null;
@@ -81,6 +85,8 @@ export type Candidate = {
   dateReceptionDpe: string | null;
   // Étage déclaré dans le DPE (numero_etage_appartement) : indicateur d'affichage seulement.
   etageAdeme: number | null;
+  // Énergie finale annuelle du DPE (conso_5_usages_ef, kWh/an) : critère de classement.
+  consoEfAdeme: number | null;
   // Année / période de construction déclarées dans le DPE (secours BDNB).
   anneeConstructionAdeme: number | null;
   periodeConstruction: string | null;
@@ -166,6 +172,11 @@ export const newSearchQuerySchema = z
       .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date au format AAAA-MM-JJ'), z.literal('')])
       .optional()
       .transform((v) => (v ? v : undefined)),
+    // Énergie finale annuelle en kWh/an (facultative) : total, pas par m² (plausible : 200 à 100 000).
+    energieFinaleKwh: z.preprocess(
+      (v) => (v === '' || v == null ? undefined : (normalizeEnergieFinale(v) ?? v)), // arrondi à l'entier ; invalide : valeur brute, refusée ci-dessous
+      z.number().int().min(ENERGIE_FINALE_MIN, 'Énergie finale : 200 kWh/an minimum').max(ENERGIE_FINALE_MAX, 'Énergie finale : 100 000 kWh/an maximum').optional()
+    ),
 
     // (d) Référence annonce — optionnelle
     listingUrl: z

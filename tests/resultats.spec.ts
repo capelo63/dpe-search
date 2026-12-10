@@ -630,6 +630,37 @@ test('bandeau surface : « Aucun logement ne correspond exactement… Le plus pr
   );
 });
 
+// --- Énergie finale (kWh/an) : critère « confirmé » facultatif, jamais « contredit » ---
+// Duclaux : EF ADEME 7415,4 contre 7415 saisi (annonce tronquée), date confirmée, conso/GES confirmées, année 1920 contre 1950
+// (seule divergence) : avec l'EF, la levée du plafond « année seule » le rend « Très probable » ; sans l'EF, « Possible ».
+test('énergie finale : Duclaux (7415,4 contre 7415) remonte « Très probable » avec l\'année 1950 saisie, l\'année étant la seule divergence', async ({ page }) => {
+  const { status, body } = await createQuery(page, { ...BIENICI_REEL, energieFinaleKwh: 7415 });
+  expect(status).toBe(201);
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards.nth(0)).toContainText('39 Rue Emile Duclaux');
+  const duclaux = cards.filter({ hasText: '39 Rue Emile Duclaux' });
+  await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(duclaux).toContainText('année différente : 1920 (DPE)');
+  await expect(duclaux).toContainText('7415,4 kWh/an d\'énergie finale');
+  // Les voisines (pas d'EF dans l'ADEME) : l'EF saisie n'est jamais « contredite », elles restent « non vérifiée ».
+  await expect(cards.filter({ hasText: 'Rue Voisine Haute' })).not.toContainText('Contredit énergie');
+});
+
+test('énergie finale : sans elle, Duclaux reste « Possible » avec l\'année 1950 (non-régression du plafond)', async ({ page }) => {
+  const { body } = await createQuery(page, BIENICI_REEL);
+  await page.goto(`/shortlist/${body.queryId}`);
+  const duclaux = page.locator('[data-testid="result-card"]').filter({ hasText: '39 Rue Emile Duclaux' });
+  await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
+});
+
+test('énergie finale divergente (9000) : jamais « contredite », Duclaux reste « Possible »', async ({ page }) => {
+  const { body } = await createQuery(page, { ...BIENICI_REEL, energieFinaleKwh: 9000 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const duclaux = page.locator('[data-testid="result-card"]').filter({ hasText: '39 Rue Emile Duclaux' });
+  await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
+});
+
 // --- Année en bandes : effet sur le plafond « Possible », la règle d'unicité (> 3) et le sous-titre « aucune ne correspond » ---
 const ANNEE_1950 = { chercherToutMarseille: true, codesPostaux: ['13004'], surfaceApprox: 55, surfaceTolerancePct: 15, anneeConstruction: 1950 };
 

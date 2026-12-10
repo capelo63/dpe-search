@@ -7,6 +7,7 @@
 // doute on ne devine rien (null) : la valeur sera signalée sur le récap.
 import type { CaptureField, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadingCandidate, Reliability } from './types';
 import { ExtractedDpeSchema, FIELDS } from './types';
+import { isEnergieFinaleValide } from '@/lib/energie-finale';
 
 // ---------- Plages de plausibilité (hors plage → null, sans erreur) ----------
 export function plausible(field: CaptureField, v: number, today = new Date()): boolean {
@@ -23,6 +24,8 @@ export function plausible(field: CaptureField, v: number, today = new Date()): b
       return Number.isInteger(v) && v >= 1500 && v <= today.getFullYear();
     case 'arrondissement':
       return Number.isInteger(v) && v >= 1 && v <= 16;
+    case 'energieFinaleKwh':
+      return isEnergieFinaleValide(v);
     default:
       return false;
   }
@@ -531,7 +534,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
 
   const rel: Record<CaptureField, Reliability> = {
     consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'absent',
-    anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent',
+    anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', energieFinaleKwh: 'absent',
   };
   let conso: number | null = null;
   let ges: number | null = null;
@@ -652,6 +655,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   const annee = parseAnnee(lines);
   const date = parseDate(lines);
   const arr = parseArrondissement(lines);
+  const ef = parseEnergieFinale(lines);
 
   const extracted: ExtractedDpe = {
     consoKwh: conso,
@@ -661,6 +665,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     anneeConstruction: annee.v,
     dateDpe: date.v && plausibleDate(date.v, today) ? date.v : null,
     arrondissement: arr.v,
+    energieFinaleKwh: ef.v,
     reliability: {
       consoKwh: rel.consoKwh,
       gesKg: rel.gesKg,
@@ -669,10 +674,11 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
       anneeConstruction: annee.v != null ? 'ancre' : 'absent',
       dateDpe: date.v != null ? 'ancre' : 'absent',
       arrondissement: arr.v != null ? 'ancre' : 'absent',
+      energieFinaleKwh: ef.rel,
     },
   };
   const textWhy: Partial<Record<CaptureField, string>> = {
-    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, arrondissement: arr.why,
+    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, arrondissement: arr.why, energieFinaleKwh: ef.why,
   };
   for (const f of FIELDS) {
     const dbg = f === 'consoKwh' ? panelInfo?.debugConso : f === 'gesKg' ? panelInfo?.debugGes : undefined;
@@ -685,6 +691,56 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     });
   }
   return { extracted: ExtractedDpeSchema.parse(extracted), decisions };
+}
+
+// ---------- Énergie finale annuelle (« Soit 7 415 kWh/an ») ----------
+// Total annuel en kWh/an, jamais par m² : l'unité n'a PAS de « m² ». Facultatif, jamais bloquant. Le nombre est à gauche
+// de l'unité sur la même ligne, éventuellement en groupes de milliers (« 7 » « 415 », ou « 7415 »). « ancre » quand le mot
+// « final(e) » est sur la même ligne ou la ligne au-dessus ; « repli » (à vérifier) sinon, car un total « kWh/an » peut
+// aussi être l'énergie primaire ; plusieurs totaux sans « finale » → rien (on ne devine pas).
+const KWH_AN = /^k[wvyu][hn]\s*[\/y|]\s*an\b/;
+// Unité abîmée par l'OCR (« kWh/mŸ » + « an » pour « kWh/an » sur une vraie capture Bien'ici) : tout mot qui COMMENCE par
+// « kWh » est accepté, mais seulement si le nombre à gauche vaut au moins 1000 (une consommation par m² n'atteint jamais
+// 1000 : ce ne peut être qu'un total annuel). Sous 1000, seule l'unité exacte « kWh/an » vaut.
+const KWH_PREFIX = /^k[wvyu][hn]/;
+const KWH_PREFIX_MIN = 1000;
+// « finale » abîmé (« frnale ») : « final » ou f + 0 à 2 caractères + « nale ».
+const FINALE = /final|f.{0,2}nale/;
+
+function parseEnergieFinale(lines: W[][]): { v: number | null; rel: Reliability; why: string } {
+  type Hit = { value: number; finale: boolean };
+  const hits: Hit[] = [];
+  lines.forEach((ln, li) => {
+    ln.forEach((w, i) => {
+      const unit = norm(w.text);
+      const exact = KWH_AN.test(unit);
+      // Unité abîmée : sans « an » dans le même mot (« kWh/m²/an », « kWhymŸan » sont les unités PAR m², jamais un total).
+      if (!exact && (!KWH_PREFIX.test(unit) || /an/.test(unit.slice(3)))) return;
+      // Groupes de chiffres immédiatement à gauche de l'unité (écart < 2,5 hauteurs de caractère).
+      const groups: string[] = [];
+      let x = w.x0;
+      for (let j = i - 1; j >= 0; j--) {
+        const t = ln[j].text.replace(/[\s\u00a0]/g, '');
+        if (!/^\d{1,6}$/.test(t) || x - ln[j].x1 > 2.5 * Math.max(w.h, 1)) break;
+        groups.unshift(t);
+        x = ln[j].x0;
+      }
+      if (groups.length === 0) return;
+      // « 7 » « 415 » → 7415 ; milliers seulement si chaque groupe suivant a 3 chiffres.
+      if (groups.length > 1 && !groups.slice(1).every((g) => g.length === 3)) groups.splice(0, groups.length - 1);
+      const value = Number(groups.join(''));
+      if (!plausible('energieFinaleKwh', value)) return;
+      if (!exact && value < KWH_PREFIX_MIN) return;
+      const nearby = [ln, lines[li - 1] ?? []].flat();
+      const finale = nearby.some((o) => FINALE.test(norm(o.text)));
+      hits.push({ value, finale });
+    });
+  });
+  if (hits.length === 0) return { v: null, rel: 'absent', why: 'aucun total « kWh/an » lu' };
+  const finales = hits.filter((h) => h.finale);
+  if (finales.length >= 1) return { v: finales[0].value, rel: 'ancre', why: `« ${finales[0].value} kWh/an » près de « énergie finale »` };
+  if (hits.length === 1) return { v: hits[0].value, rel: 'repli', why: `« ${hits[0].value} kWh/an » sans mention de « finale » : à vérifier (peut être l'énergie primaire)` };
+  return { v: null, rel: 'absent', why: 'plusieurs totaux « kWh/an » sans « finale » : ambigu' };
 }
 
 // ---------- Fusion de deux passes ----------

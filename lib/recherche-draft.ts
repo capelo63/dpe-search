@@ -1,5 +1,6 @@
 import type { ParsedAnnonce } from '@/lib/parse-annonce';
 import type { CaptureField, Reliability } from '@/lib/capture/types';
+import { normalizeEnergieFinale } from '@/lib/energie-finale';
 
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
 
@@ -38,7 +39,16 @@ export function readAndClearRechercheDraft(): RechercheDraft | null {
     const raw = window.sessionStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
     window.sessionStorage.removeItem(DRAFT_KEY);
-    return JSON.parse(raw) as RechercheDraft;
+    const draft = JSON.parse(raw) as RechercheDraft;
+    // Le brouillon est du JSON non contrôlé : l'énergie finale hors bornes / non entière est écartée (même règle que partout).
+    if (draft.parsed && draft.parsed.energieFinaleKwh !== undefined) {
+      const n = typeof draft.parsed.energieFinaleKwh === 'number' ? normalizeEnergieFinale(draft.parsed.energieFinaleKwh) : undefined;
+      if (n === undefined) delete draft.parsed.energieFinaleKwh;
+      else draft.parsed.energieFinaleKwh = n;
+    }
+    const a = draft.resume?.answers;
+    if (a && 'energieFinaleKwh' in a) a.energieFinaleKwh = normalizeEnergieFinale(a.energieFinaleKwh)?.toString() ?? '';
+    return draft;
   } catch {
     return null;
   }

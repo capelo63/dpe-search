@@ -100,3 +100,9 @@ Une même grandeur apparaît souvent deux fois : la petite case récapitulative 
 Fixtures : `real-figaro-ges25` (cas GES 25 → 29, **reconstruite** à partir des coordonnées du JSON de debug communiquées, pas le JSON brut : à remplacer par le JSON réel dès qu'il est copié depuis `?ocr-debug=1`) et `_reference-fiabilites.json` (sortie du parseur avant ce changement, pour la non-régression SeLoger / Bien'ici / Figaro).
 
 **Prix retiré** : le prix de l'annonce n'est plus lu (aucun critère ne l'utilise) ; les montants en « € » sont ignorés, ils n'alimentent rien. La colonne `dpe_search_query.listing_prix` reste en base, nullable, **sans migration** : elle n'est plus remplie (les anciennes recherches qui contiennent un prix s'affichent normalement, la valeur n'est simplement plus lue). `POST /api/queries` accepte encore `listingPrix` d'un onglet ouvert avant la mise à jour, puis l'ignore.
+
+## Énergie finale annuelle (kWh/an)
+
+Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers (« 7 » « 415 ») ; plausible 200–100 000. Fiabilité « ancre » si « finale » est sur la ligne ou la ligne au-dessus, « repli » (à vérifier) pour un total isolé, absente si plusieurs totaux sans « finale ». Jamais confondue avec la consommation par m².
+
+**Unité abîmée / « finale » flou** : un mot qui COMMENCE par « kWh » est accepté comme unité d'un total annuel (cas réel Bien'ici : « 7415 » + « kWh/mŸ » + « an ») seulement si le nombre à gauche vaut au moins 1000 et si le mot ne contient pas « an » (« kWh/m²/an », « kWhymŸan » sont des unités PAR m²). Sous 1000, seule l'unité exacte « kWh/an » vaut. « finale » est reconnu de façon floue (`final` ou `f` + 0 à 2 caractères + `nale` : « frnale »). Sur la capture réelle Bien'ici : 7415 lu, fiabilité « repli » (le mot « frnale » est sur une boîte dégénérée, sans ancrage) ; SeLoger et Figaro réels n'affichent aucun total annuel : rien n'est lu.
