@@ -105,7 +105,8 @@ export default async function ShortlistPage({
         candidates={candidates}
         chips={chips}
         totalAddresses={totalAddresses}
-        degradedEnergie={degraded === 'energie'}
+        degradedEnergie={(degraded ?? '').split(',').includes('energie')}
+        degradedNiveaux={(degraded ?? '').split(',').includes('niveaux')}
       />
     </main>
   );

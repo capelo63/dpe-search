@@ -21,10 +21,11 @@ export type ResumeCriteria = {
   annee?: number;
   dateDpe?: string;
   energieFinale?: number;
+  nbNiveaux?: number;
 };
 
 /** Paramètres d'URL autorisés (tout le reste est supprimé). */
-const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd', 'rf'] as const;
+const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd', 'rf', 'rn'] as const;
 
 /** Réponses du parcours (chaînes) — seulement les champs utiles ici. */
 type AnswersLike = {
@@ -37,6 +38,7 @@ type AnswersLike = {
   anneeConstruction: string;
   dateDpe: string;
   energieFinaleKwh?: string;
+  nbNiveaux?: string;
 };
 
 const DEC = /^\d{1,4}(\.\d{1,2})?$/;
@@ -69,6 +71,8 @@ export function criteriaQuery(a: AnswersLike, today = new Date()): string {
   if (a.dateDpe && validIsoDate(a.dateDpe, today)) p.set('rd', a.dateDpe);
   const ef = normalizeEnergieFinale(a.energieFinaleKwh);
   if (ef !== undefined) p.set('rf', String(ef));
+  const nn = (a.nbNiveaux ?? '').trim();
+  if (/^\d{1,2}$/.test(nn) && inRange(Number(nn), 1, 60)) p.set('rn', nn);
   if (a.chercherToutMarseille) p.set('rt', '1');
   else {
     const cps = [...new Set(a.codesPostaux)].filter((cp) => (MARSEILLE_CODES_POSTAUX as readonly string[]).includes(cp));
@@ -126,6 +130,11 @@ export function parseCriteria(params: URLSearchParams, today = new Date()): Resu
     if (ef === undefined) return null;
     out.energieFinale = ef;
   }
+  const rn = params.get('rn');
+  if (rn != null) {
+    if (!/^\d{1,2}$/.test(rn) || !inRange(Number(rn), 1, 60)) return null;
+    out.nbNiveaux = Number(rn);
+  }
   const rt = params.get('rt');
   if (rt != null) {
     if (rt !== '1') return null;
@@ -153,6 +162,7 @@ export function criteriaToAnswers(c: ResumeCriteria): Partial<AnswersLike> {
     anneeConstruction: c.annee != null ? String(c.annee) : '',
     dateDpe: c.dateDpe ?? '',
     energieFinaleKwh: c.energieFinale != null ? String(c.energieFinale) : '',
+    nbNiveaux: c.nbNiveaux != null ? String(c.nbNiveaux) : '',
   };
 }
 

@@ -10,7 +10,7 @@ import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { CANDIDATE_OPTIONAL_COLUMNS, QUERY_OPTIONAL_COLUMNS, isMissingColumnError, stripColumns } from '@/lib/optional-columns';
+import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, isMissingColumnError, missingColumn, stripColumns } from '@/lib/optional-columns';
 
 /**
  * Flow synchrone V0 (budget round-trip cible : ≤4s) : valide la saisie,
@@ -98,6 +98,7 @@ export async function POST(request: Request) {
     etageMin: input.etage ?? null,
     dateDpe: input.dateDpe ?? null,
     energieFinaleKwh: input.energieFinaleKwh ?? null,
+    nbNiveaux: input.nbNiveaux ?? null,
     anneeConstruction: input.anneeConstruction ?? null,
     nbNiveauMax: input.nbNiveauMax ?? null,
     nbLotsMin: input.nbLotsMin ?? null,
@@ -165,6 +166,7 @@ export async function POST(request: Request) {
     anneeConstruction: input.anneeConstruction ?? null,
     dateDpe: input.dateDpe ?? null,
     energieFinaleKwh: input.energieFinaleKwh ?? null,
+    nbNiveaux: input.nbNiveaux ?? null,
     chercherToutMarseille: input.chercherToutMarseille,
     listingUrl: input.listingUrl ?? null,
     listingAgence: input.listingAgence ?? null,
@@ -173,13 +175,19 @@ export async function POST(request: Request) {
 
   // Colonne facultative absente de la base (migration pas encore jouée) : on réessaie sans elle plutôt que de bloquer.
   const degraded: string[] = [];
-  const insertRow = searchQueryToInsertRow(newQuery);
+  let insertRow: Record<string, unknown> = searchQueryToInsertRow(newQuery);
   let { data: queryRow, error: queryError } = await supabase.from('dpe_search_query').insert(insertRow).select('id').single();
-  if (queryError && isMissingColumnError(queryError, QUERY_OPTIONAL_COLUMNS)) {
-    console.error(`[api/queries] colonne facultative absente (${queryError.code}) : ${queryError.message} — nouvel essai sans ${QUERY_OPTIONAL_COLUMNS.join(', ')}`);
-    ({ data: queryRow, error: queryError } = await supabase.from('dpe_search_query').insert(stripColumns(insertRow, QUERY_OPTIONAL_COLUMNS)).select('id').single());
-    if (!queryError) degraded.push('energieFinale');
+  // Une colonne manquante à la fois (PostgREST n'en nomme qu'une) : on retire celle désignée et on réessaie.
+  const dropped: string[] = [];
+  for (let i = 0; i < QUERY_OPTIONAL_COLUMNS.length; i++) {
+    const col = missingColumn(queryError, QUERY_OPTIONAL_COLUMNS);
+    if (!col) break;
+    console.error(`[api/queries] colonne facultative absente (${queryError?.code}) : ${queryError?.message} — nouvel essai sans ${col}`);
+    insertRow = stripColumns(insertRow, [col]);
+    dropped.push(col);
+    ({ data: queryRow, error: queryError } = await supabase.from('dpe_search_query').insert(insertRow).select('id').single());
   }
+  if (!queryError) for (const col of dropped) if (!degraded.includes(DEGRADED_NAME[col])) degraded.push(DEGRADED_NAME[col]);
 
   if (queryError || !queryRow) {
     return NextResponse.json(

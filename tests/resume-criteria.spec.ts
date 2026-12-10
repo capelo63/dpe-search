@@ -136,3 +136,15 @@ test('brouillon sessionStorage : énergie finale hors bornes écartée à la lec
     delete (globalThis as { window?: unknown }).window;
   }
 });
+
+test('rn : nombre de niveaux — aller-retour, bornes 1..60, falsification rejetée', () => {
+  const q = criteriaQuery({ ...A, nbNiveaux: '6' }, TODAY);
+  expect(P(q).get('rn')).toBe('6');
+  const c = parseCriteria(P(q), TODAY)!;
+  expect(c.nbNiveaux).toBe(6);
+  expect(criteriaToAnswers(c).nbNiveaux).toBe('6');
+  expect(P(criteriaQuery(A, TODAY)).has('rn')).toBe(false);
+  for (const v of ['0', '61', 'abc', '5.5', '-2', '']) expect(P(criteriaQuery({ ...A, nbNiveaux: v }, TODAY)).has('rn'), v).toBe(false);
+  for (const v of ['0', '61', 'x', '5.5', '100']) expect(parseCriteria(P(`rc=177&rn=${v}`), TODAY), v).toBeNull();
+  expect(cleanRechercheNext('/recherche?rc=177&rn=6&evil=1')).toBe('/recherche?rc=177&rn=6');
+});

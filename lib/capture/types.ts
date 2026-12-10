@@ -16,6 +16,7 @@ export const FIELDS = [
   'dateDpe',
   'arrondissement',
   'energieFinaleKwh',
+  'nbNiveaux',
 ] as const;
 export type CaptureField = (typeof FIELDS)[number];
 
@@ -37,6 +38,8 @@ export const ExtractedDpeSchema = z
     arrondissement: z.number().int().min(1).max(16).nullable(),
     /** Énergie finale annuelle, kWh/an (« 7 415 kWh/an ») : total, jamais par m². Facultative. */
     energieFinaleKwh: z.number().int().min(ENERGIE_FINALE_MIN).max(ENERGIE_FINALE_MAX).nullable().default(null),
+    /** Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 » → 6, « 4e étage (sur 10) » → 10), 1..60. Facultatif. */
+    nbNiveaux: z.number().int().min(1).max(60).nullable().default(null),
     reliability: z
       .object({
         consoKwh: rel,
@@ -47,6 +50,7 @@ export const ExtractedDpeSchema = z
         dateDpe: rel,
         arrondissement: rel,
         energieFinaleKwh: rel.default('absent'),
+        nbNiveaux: rel.default('absent'),
       })
       .strict(),
   })
