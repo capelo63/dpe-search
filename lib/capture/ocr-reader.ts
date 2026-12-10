@@ -94,7 +94,7 @@ export class OcrReader implements CaptureReader {
         opts.onStage?.('verification');
         const norm = normalizeWords(raw);
         const targets = findRereadTargets(norm);
-        const patches: Record<number, { text?: string; conf?: number; doubt?: boolean }> = {};
+        const patches: Record<number, { text?: string; conf?: number; doubt?: boolean; unread?: boolean }> = {};
         if (targets.length) {
           await w.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '7' as never });
           for (const t of targets) {
@@ -132,6 +132,7 @@ export class OcrReader implements CaptureReader {
             const disagree = votes.length > 1 && !unanimous;
             if (readable && suspicious) patches[t.id] = { text: digits, conf, ...(disagree ? { doubt: true } : {}) };
             else if (differs || (disagree && readable)) patches[t.id] = { doubt: true };
+            else if (!readable && digits === '') patches[t.id] = { unread: true };
             rereadInfos.push({ text: t.text, reread: digits, conf, origConf: Math.round(orig.conf), x: t.x0, y: t.y0, kept: !(readable && suspicious), votes, unanimous });
           }
           await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' as never });

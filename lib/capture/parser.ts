@@ -101,12 +101,20 @@ export function cleanNumber(text: string): Cleaned | null {
   return Number.isNaN(value) ? null : { value, digits: m[1], star };
 }
 
-type Num = { id: number; text: string; value: number; star: boolean; conf: number; doubt: boolean; x0: number; y0: number; x1: number; y1: number; h: number; cx: number; cy: number };
+type Num = { id: number; text: string; value: number; star: boolean; conf: number; doubt: boolean; unread: boolean; x0: number; y0: number; x1: number; y1: number; h: number; cx: number; cy: number };
+
+// Ligne de l'énergie finale : « (énergie finale) » éventuellement abîmé (« frale », « fre, »), mais jamais « énergie primaire ».
+function isFinaleLine(ln: W[]): boolean {
+  const t = norm(ln.map((w) => w.text).join(' '));
+  return /final|f.{0,2}nale|\(\s*energie\b/.test(t) && !/prim/.test(t);
+}
 
 /** Nombres exploitables ; écarte les milliers (« 7 415 »), les montants (« 154 € ») et les doublons parasites. */
 function numberTokens(lines: W[][]): Num[] {
   const out: Num[] = [];
   for (const ln of lines) {
+    // La ligne « 131 kWh/m².an (énergie finale) » porte l'énergie finale par m², jamais la consommation ni le GES.
+    if (isFinaleLine(ln)) continue;
     const info = ln.map((w) => ({ w, c: cleanNumber(w.text) }));
     for (let i = 0; i < ln.length; i++) {
       const { w, c } = info[i];
@@ -119,7 +127,7 @@ function numberTokens(lines: W[][]): Num[] {
       // milliers : « 7 415 » = 7415, jamais 415 ; le premier groupe est exclu aussi
       if (prev?.c && prev.c.digits.length <= 2 && !prev.c.digits.includes('.') && !prev.c.digits.includes(',') && c.digits.length === 3 && w.x0 - prev.w.x1 < 0.8 * w.h) continue;
       if (nextI?.c && c.digits.length <= 2 && nextI.c.digits.length === 3 && nextI.w.x0 - w.x1 < 0.8 * w.h) continue;
-      out.push({ id: w.id, text: w.text, value: c.value, star: c.star, conf: w.conf, doubt: !!w.doubt, x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, h: w.h, cx: w.cx, cy: w.cy });
+      out.push({ id: w.id, text: w.text, value: c.value, star: c.star, conf: w.conf, doubt: !!w.doubt, unread: !!w.unread, x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, h: w.h, cx: w.cx, cy: w.cy });
     }
   }
   return out;
@@ -248,6 +256,13 @@ function medianHeight(words: W[]): number {
   return hs[Math.floor(hs.length / 2)] ?? 0;
 }
 
+/**
+ * Un « gros » chiffre dépasse la médiane des hauteurs de mots d'au moins ce facteur. 1,25 (et non 1,4) : sur une petite
+ * capture agrandie, le texte courant est lui-même grand (médiane haute) et les chiffres des badges ne le dépassent que
+ * de ~1,3 ; deux nombres de même taille, côte à côte, restent un couple consommation / GES.
+ */
+const BIG_PAIR_FACTOR = 1.25;
+
 /** Premier = consommation, second = GES (barre verticale facultative, astérisque ignoré). */
 function bigPairs(lines: W[][], nums: Num[], med: number): Pair[] {
   const byId = new Map(nums.map((n) => [n.id, n]));
@@ -260,7 +275,7 @@ function bigPairs(lines: W[][], nums: Num[], med: number): Pair[] {
       if (ln[j] && BAR_RE.test(ln[j].text)) j++;
       const b = ln[j] ? byId.get(ln[j].id) : undefined;
       if (!b) continue;
-      if (Math.min(a.h, b.h) < 1.4 * med) continue; // « gros » chiffres seulement
+      if (Math.min(a.h, b.h) < BIG_PAIR_FACTOR * med) continue; // « gros » chiffres seulement
       if (b.x0 - a.x1 > 6 * a.h) continue;
       if (!plausible('consoKwh', a.value) || !plausible('gesKg', b.value) || a.value <= b.value) continue;
       out.push({ a, b, size: Math.min(a.h, b.h) });
@@ -307,11 +322,11 @@ export function findRereadTargets(ocr: OcrResult): RereadTarget[] {
 }
 
 /** Remplace le texte de mots relus (même indices que `normalizeWords`). */
-export function applyRereads(ocr: OcrResult, rereads: Record<number, { text?: string; conf?: number; doubt?: boolean }>): OcrResult {
+export function applyRereads(ocr: OcrResult, rereads: Record<number, { text?: string; conf?: number; doubt?: boolean; unread?: boolean }>): OcrResult {
   const words = splitBars(ocr.words).map((w, i) => {
     const r = rereads[i];
     if (!r) return w;
-    return { ...w, text: r.text ?? w.text, conf: r.conf ?? w.conf, doubt: r.doubt ?? w.doubt };
+    return { ...w, text: r.text ?? w.text, conf: r.conf ?? w.conf, doubt: r.doubt ?? w.doubt, unread: r.unread ?? w.unread };
   });
   return { ...ocr, words };
 }
@@ -414,7 +429,7 @@ export function classOf(kind: 'conso' | 'ges', v: number): string {
 type CrossIn = { words: W[]; nums: Num[]; readings: Record<'conso' | 'ges', { value: number; n?: Num; src: string; conf: number; good: boolean; strict: boolean }[]>; med: number };
 type CrossCur = { conso: number | null; ges: number | null; consoRel: Reliability; gesRel: Reliability };
 type CrossDebug = { candidates: ReadingCandidate[]; rule: string };
-type CrossOut = { conso: number | null; ges: number | null; consoRel: Reliability; gesRel: Reliability; whyConso?: string; whyGes?: string; debugConso?: CrossDebug; debugGes?: CrossDebug };
+type CrossOut = { conso: number | null; ges: number | null; consoRel: Reliability; gesRel: Reliability; whyConso?: string; whyGes?: string; debugConso?: CrossDebug; debugGes?: CrossDebug; /** Valeur retenue sans aucune unité lue (« plus grand nombre du panneau ») : seule celle-là peut être refusée sur incohérence. */ unanchored: { conso: boolean; ges: boolean } };
 
 /**
  * Sépare la capture en deux panneaux grâce au titre « Emission de Gaz à Effet de Serre » (son x0 =
@@ -432,7 +447,7 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
   const hasLeftTitle = words.some((w) => /^(performance|diagnostic)/.test(norm(w.text)) && w.x0 < (title?.x0 ?? 0));
   if (!title || !hasLeftTitle) return null;
   const splitX = title.x0;
-  const out: CrossOut = { conso: cur.conso, ges: cur.ges, consoRel: cur.consoRel, gesRel: cur.gesRel };
+  const out: CrossOut = { conso: cur.conso, ges: cur.ges, consoRel: cur.consoRel, gesRel: cur.gesRel, unanchored: { conso: false, ges: false } };
 
   for (const kind of ['conso', 'ges'] as const) {
     const field = kind === 'conso' ? 'consoKwh' : 'gesKg';
@@ -460,7 +475,10 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
 
     // Candidat du panneau : le nombre aux plus grands caractères (flèche), même sans ancre d'unité.
     const known = new Set(readingsK.map((r) => r.n?.id).filter((x) => x != null));
-    const inside = nums.filter((n) => inPanel(n.x0, n.x1) && Number.isInteger(n.value) && String(n.value).length <= 3 && plausible(field, n.value) && n.y0 > title.y1 - 2 && n.h >= 1.25 * med && !known.has(n.id));
+    // Garde-fou : un nombre précédé, sur la même rangée, d'un nombre plus grand de même taille n'est pas la consommation
+    // (c'est le GES de la rangée « 161 | 24* » : sans l'ancre de l'unité, on ne le prend jamais pour la consommation).
+    const hasBiggerPeerLeft = (n: Num) => kind === 'conso' && nums.some((m) => m.id !== n.id && m.x1 <= n.x0 && n.x0 - m.x1 <= 6 * n.h && Math.abs(m.cy - n.cy) < 0.5 * Math.max(m.h, n.h) && Math.min(m.h, n.h) >= 0.85 * Math.max(m.h, n.h) && m.value > n.value && plausible('consoKwh', m.value));
+    const inside = nums.filter((n) => inPanel(n.x0, n.x1) && Number.isInteger(n.value) && String(n.value).length <= 3 && plausible(field, n.value) && n.y0 > title.y1 - 2 && n.h >= 1.25 * med && !known.has(n.id) && !n.unread && !hasBiggerPeerLeft(n));
     inside.sort((a, b) => b.h - a.h);
     const top = inside[0];
     if (top) {
@@ -468,7 +486,7 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
     }
     if (!cands.length) continue;
     const values = new Set(cands.map((c) => c.value));
-    let value = current;
+    let value: number | null = current;
     let rel = currentRel;
     let rule = '';
     if (current == null) {
@@ -492,6 +510,8 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
     }
     // Cohérence de classe : la lettre voisine de la flèche doit contenir la valeur.
     let classNote = '';
+    let refused = false;
+    const unanchoredPick = cands.filter((c) => c.value === value).every((c) => c.anchor === 'aucune');
     const arrow = cands.find((c) => c.n && c.value === value && c.panel === arrowPanel)?.n;
     if (arrow && value != null) {
       const letters = words.filter((w) => /^[A-G]$/.test(w.text) && inPanel(w.x0, w.x1) && w.h >= 1.2 * med && Math.abs(w.cy - arrow.cy) < 0.9 * Math.max(w.h, arrow.h));
@@ -499,14 +519,22 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
       if (letters[0]) {
         const expected = classOf(kind, value);
         if (letters[0].text === expected) classNote = `classe ${expected} cohérente`;
-        else {
+        else if (unanchoredPick) {
+          // Aucune unité lue ET lettre de classe contraire : mieux vaut « non lu » qu'une fausse valeur.
+          classNote = `classe ${letters[0].text} lue près de la flèche mais ${value} relève de la classe ${expected}, et aucune unité n’appuie ce nombre : refusé`;
+          refused = true;
+        } else {
           classNote = `classe ${letters[0].text} lue près de la flèche mais ${value} relève de la classe ${expected} : à vérifier`;
           rel = 'repli';
         }
         rule += ` ; ${classNote}`;
       }
     }
-    for (const c of cands) c.retained = c.value === value;
+    for (const c of cands) c.retained = c.value === value && !refused;
+    if (refused) {
+      value = null;
+      rel = 'absent';
+    } else if (unanchoredPick && value != null) out.unanchored[kind] = true;
     const dbg: CrossDebug = { candidates: cands.map(({ n: _n, ...c }) => c), rule };
     const why = values.size > 1 || current == null || classNote ? rule : undefined;
     if (kind === 'conso') {
@@ -612,7 +640,9 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
 
   // --- 1 ter) Deux panneaux (gauche = consommation, droite = GES) : recoupement des occurrences ---
   const panelInfo = crossCheckPanels({ words, nums, readings, med }, { conso, ges, consoRel: rel.consoKwh, gesRel: rel.gesKg });
+  let unanchored = { conso: false, ges: false };
   if (panelInfo) {
+    unanchored = panelInfo.unanchored;
     conso = panelInfo.conso;
     ges = panelInfo.ges;
     rel.consoKwh = panelInfo.consoRel;
@@ -633,17 +663,27 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
         why.consoKwh += ' ; confirmé par l’encadré (deux gros nombres côte à côte)';
         why.gesKg += ' ; confirmé par l’encadré (deux gros nombres côte à côte)';
       } else {
-        conso = pair.a.value;
-        ges = pair.b.value;
-        rel.consoKwh = rel.gesKg = 'repli';
+        // Un nombre dont la relecture ciblée n'a rien lu (chiffre peut-être avalé par un trait collé : « 61| » pour « 161 »)
+        // n'est jamais adopté sur la seule foi de sa place : « non lu » vaut mieux qu'une fausse valeur.
+        const how = `deux gros nombres côte à côte (${pair.a.value} puis ${pair.b.value}) : le premier est la consommation, le second le GES${none ? '' : ' (corrige la lecture par unité)'}`;
+        const unreadNote = (v: number) => `${how} ; refusé : la relecture du chiffre « ${v} » n’a rien lu (un chiffre a pu être avalé par un trait collé)`;
+        if (pair.a.unread) { conso = null; rel.consoKwh = 'absent'; why.consoKwh = unreadNote(pair.a.value); }
+        else { conso = pair.a.value; rel.consoKwh = 'repli'; why.consoKwh = how; }
+        if (pair.b.unread) { ges = null; rel.gesKg = 'absent'; why.gesKg = unreadNote(pair.b.value); }
+        else { ges = pair.b.value; rel.gesKg = 'repli'; why.gesKg = how; }
         consoGood = gesGood = false;
-        why.consoKwh = why.gesKg = `deux gros nombres côte à côte (${pair.a.value} puis ${pair.b.value}) : le premier est la consommation, le second le GES${none ? '' : ' (corrige la lecture par unité)'}`;
+        unanchored = { conso: false, ges: false };
       }
     }
   }
 
   // --- 2 bis) Cohérence : la consommation doit dépasser le GES ---
-  if (conso != null && ges != null && conso <= ges) {
+  if (conso != null && ges != null && conso <= ges && (unanchored.conso || unanchored.ges)) {
+    // Un nombre sans aucune unité lue, incohérent avec l'autre grandeur : refusé (« non lu » vaut mieux qu'une fausse valeur).
+    const which = unanchored.conso ? 'consoKwh' : 'gesKg';
+    why[which] = `${why[which] ? `${why[which]} ; ` : ''}refusé : sans unité lue, et incohérent avec ${unanchored.conso ? 'le GES' : 'la consommation'} (consommation ≤ GES)`;
+    if (unanchored.conso) { conso = null; rel.consoKwh = 'absent'; } else { ges = null; rel.gesKg = 'absent'; }
+  } else if (conso != null && ges != null && conso <= ges) {
     rel.consoKwh = rel.gesKg = 'repli';
     why.consoKwh = (why.consoKwh ?? '') + ' ; incohérent : consommation ≤ GES';
     why.gesKg = (why.gesKg ?? '') + ' ; incohérent : consommation ≤ GES';

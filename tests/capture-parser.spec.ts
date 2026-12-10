@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseCapture } from '../lib/capture/parser';
+import { workScale } from '../lib/capture/preprocess';
 import { ExtractedDpeSchema } from '../lib/capture/types';
 import type { OcrResult } from '../lib/capture/types';
 
@@ -361,5 +362,95 @@ test.describe('Énergie finale annuelle : unité quelconque, grandeur et context
   test('plusieurs totaux sans « finale » : ambigu → rien', () => {
     const e = parseCapture(ocr(wd('7415', 100, 400, 30), wd('kWh/an', 190, 400, 30), wd('9120', 100, 460, 30), wd('kWh/an', 190, 460, 30)), TODAY).extracted;
     expect(e.energieFinaleKwh).toBeNull();
+  });
+});
+
+// ---------- Petites captures : agrandissement adaptatif et garde-fous de cohérence ----------
+// Capture réelle Bien’ici de classe C (161 kWh/m²/an, 24* kg CO₂/m²/an, « 131 kWh/m².an (énergie finale) »), recadrage de
+// 440 px de large : chiffres des badges de ~14 px. ATTENTION : les fixtures de cette famille viennent d’une RECONSTRUCTION du
+// recadrage (refaite depuis un aperçu), pas du fichier d’origine ; elles sont lues par le vrai OCR du site (Tesseract).
+test.describe('Petites captures : agrandissement adaptatif et garde-fous de cohérence', () => {
+  type Scales = { scales: Record<'x1' | 'x1.5' | 'x2' | 'x3', { pass1: OcrResult; pass2: OcrResult }> };
+  const scales = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/ocr/echelles-bienici-crop2.json'), 'utf8')) as Scales;
+  /** Comme le lecteur : passe 1, puis passe 2 si besoin, meilleur des deux champ par champ. `unread` = jetons que la relecture ciblée n’a rien pu lire. */
+  const readBoth = (k: keyof Scales['scales'], unread: string[] = []) => {
+    const patch = (o: OcrResult) => {
+      const n = normalizeWords(o);
+      const p: Record<number, { unread: boolean }> = {};
+      n.words.forEach((w, i) => { if (unread.includes(w.text)) p[i] = { unread: true }; });
+      return applyRereads(n, p);
+    };
+    const s = scales.scales[k];
+    return mergeParse(parseCapture(patch(s.pass1), TODAY), parseCapture(patch(s.pass2), TODAY)).extracted;
+  };
+
+  test('workScale : ×2 jusqu’à 626 px de large (comportement historique), jusqu’à ×4 pour les images étroites, toujours plafonné', () => {
+    expect(workScale(1126, 418)).toBe(2);
+    expect(workScale(626, 242)).toBe(2);
+    expect(workScale(440, 186)).toBeGreaterThan(2.7);
+    expect(workScale(440, 186)).toBeLessThan(3);
+    expect(workScale(300, 200)).toBe(4);
+    // Plafonds : côté ≤ 4000 px et ≤ 14 Mpx après agrandissement.
+    expect(300 * workScale(300, 6000)).toBeLessThanOrEqual(4000);
+    expect(6000 * workScale(300, 6000)).toBeLessThanOrEqual(4000 + 1);
+    const big = workScale(6000, 6000);
+    expect(6000 * big * 6000 * big).toBeLessThanOrEqual(14_000_000 + 1);
+  });
+
+  test('recadrage lu à ×1, ×1,5, ×2, ×3 : 161 / 24 ou « non lu », jamais 24 (ni 61) pris pour la consommation', () => {
+    for (const k of ['x1', 'x1.5', 'x2', 'x3'] as const) {
+      const e = readBoth(k, ['61|', '61']);
+      expect([161, null], k).toContain(e.consoKwh);
+      expect([24, null], k).toContain(e.gesKg);
+    }
+    expect(readBoth('x2')).toMatchObject({ consoKwh: 161, gesKg: 24 });
+    expect(readBoth('x2').reliability).toMatchObject({ consoKwh: 'repli', gesKg: 'repli' });
+  });
+
+  test('×3 : « 61| » (le 1 de « 161 » avalé par le trait de la case) dont la relecture ne lit rien → consommation non lue, GES 24 conservé', () => {
+    // Sans le signal de relecture, le parseur croirait « 61 » (deux gros nombres côte à côte) : c’est le signal qui le refuse.
+    expect(readBoth('x3')).toMatchObject({ consoKwh: 61, gesKg: 24 });
+    const e = readBoth('x3', ['61']);
+    expect(e.consoKwh).toBeNull();
+    expect(e.reliability.consoKwh).toBe('absent');
+    expect(e.gesKg).toBe(24);
+  });
+
+  test('« 24 » n’est jamais pris pour la consommation quand un nombre plus grand de même taille le précède sur la rangée', () => {
+    const o = scales.scales.x2.pass1;
+    // Un jeton intercalaire empêche la règle « deux gros nombres côte à côte » : seul le garde-fou « voisin plus grand à gauche » reste.
+    const words = o.words.map((w) => (w.text === '|' ? { ...w, text: 'x' } : w));
+    const e = parseCapture({ ...o, words }, TODAY).extracted;
+    expect(e.consoKwh).not.toBe(24);
+    expect(e.consoKwh).toBe(161);
+    expect(e.reliability.consoKwh).toBe('repli');
+  });
+
+  test('nombre sans unité lue, classe voisine incompatible : refusé ; classe compatible : proposé « à vérifier »', () => {
+    const o = scales.scales.x2.pass1;
+    // On ne garde que « 24* » (plus de 161 ni de barre) et on pose une lettre de classe à la hauteur du nombre.
+    const base = o.words.filter((w) => !['161', '|'].includes(w.text));
+    const letter = (t: string) => ({ text: t, x0: 20, y0: 318, x1: 60, y1: 378, conf: 90 });
+    const withC = parseCapture({ ...o, words: [...base, letter('C')] }, TODAY);
+    expect(withC.extracted.consoKwh).toBeNull(); // 24 = classe A, la lettre lue est C
+    expect(withC.extracted.reliability.consoKwh).toBe('absent');
+    expect(withC.decisions.find((d) => d.field === 'consoKwh')!.why).toMatch(/refusé/);
+    const withA = parseCapture({ ...o, words: [...base, letter('A')] }, TODAY);
+    expect(withA.extracted.consoKwh).toBe(24);
+    expect(withA.extracted.reliability.consoKwh).toBe('repli');
+  });
+
+  test('« 131 » de la ligne « (énergie finale) » (énergie finale par m²) n’est jamais la consommation ni le GES', () => {
+    const o = scales.scales.x2.pass1;
+    const words = o.words.filter((w) => !['161', '|', '24*'].includes(w.text));
+    const e = parseCapture({ ...o, words }, TODAY).extracted;
+    expect(e.consoKwh).not.toBe(131);
+    expect(e.gesKg).not.toBe(131);
+    // Et la règle ne gêne pas « (énergie primaire) » : la consommation de SeLoger reste lue.
+    expect(run('real-seloger')).toMatchObject({ consoKwh: 172, gesKg: 26 });
+  });
+
+  test('fixture « real-bienici-crop2 » (reconstruction lue à ×2) : 161 / 24, énergie finale non lue', () => {
+    expect(run('real-bienici-crop2')).toMatchObject({ consoKwh: 161, gesKg: 24, energieFinaleKwh: null });
   });
 });

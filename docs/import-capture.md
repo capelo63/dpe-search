@@ -106,3 +106,25 @@ Fixtures : `real-figaro-ges25` (cas GES 25 → 29, **reconstruite** à partir de
 Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers (« 7 » « 415 ») ; plausible 200–100 000. Fiabilité « ancre » si « finale » est sur la ligne ou la ligne au-dessus, « repli » (à vérifier) pour un total isolé, absente si plusieurs totaux sans « finale ». Jamais confondue avec la consommation par m².
 
 **Énergie finale : l'unité ne distingue pas un total d'une conso par m².** Sur une vraie capture (recadrage serré de l'étiquette Bien'ici), le DPE imprime « 7415 kWh/m².an (énergie finale) » sous le badge : même forme d'unité que la conso. Le parseur accepte donc un nombre de 4 à 5 chiffres (≥ 1000, une conso par m² n'y arrive jamais) suivi d'un mot qui COMMENCE par « kWh », quelle que soit la forme de l'unité (« kWh/an », « kWh/m².an », « kWh/m²/an », abîmée : « kWh/mŸan »), sur la même ligne, éventuellement en groupes de milliers. « ancre » si « finale » (flou : « frnale ») est sur la ligne ou la ligne juste au-dessus, « repli » (à vérifier) sinon, rien s'il y a plusieurs totaux sans « finale ». Garde-fous : jamais un montant (« 802 € » : pas de « kWh » collé) ; jamais un nombre de la ligne des badges (même ligne qu'une unité « kg » : candidat conso/GES, ex. « 5000 kWh/m²/an 999 kg CO₂/m²/an »). Captures réelles : Bien'ici recadrée → 7415 « ancre » ; Bien'ici complète → 7415 « repli » ; SeLoger et Figaro réels (aucun total annuel) → rien. Conso, GES et leurs fiabilités sont strictement inchangés sur les 16 fixtures (comparaison avant/après).
+
+## Petites captures : agrandissement adaptatif et « non lu » plutôt qu'une fausse valeur
+
+- **Agrandissement** (`workScale` dans `lib/capture/preprocess.ts`) : Tesseract lit mal des chiffres de moins de ~40 px. Les
+  chiffres des badges mesurent ~3,2 % de la largeur de l'image (cas le plus petit observé) ; le facteur est donc
+  `40 / (0,032 × largeur)`, borné à **×2 minimum** (comportement historique : une image de 626 px et plus reste à ×2),
+  **×4 maximum**, et toujours dans le plafond (côté ≤ 4000 px, ≤ 14 Mpx). 440 px de large → ×2,84 ; 300 px → ×4.
+  C'est une estimation par la largeur, pas une mesure de la hauteur des chiffres.
+- **Deux gros nombres côte à côte** : « gros » = au moins 1,25 × la médiane des hauteurs de mots (1,4 avant : sur une petite
+  capture agrandie, le texte courant est lui-même grand et les badges ne le dépassent que de ~1,3).
+- **Refus plutôt que fausse valeur** — un nombre retenu *sans aucune unité lue* est refusé (« non lu », fiabilité « absent »,
+  raison affichée dans le diagnostic) quand :
+  1. la lettre de classe lue près de la flèche contredit sa classe (grille actuelle, `classOf`, mêmes seuils que
+     `lib/dpe-labels.ts` : conso A ≤ 70, B ≤ 110, C ≤ 180, D ≤ 250, E ≤ 330, F ≤ 420 ; GES A ≤ 6, B ≤ 11, C ≤ 30, D ≤ 50,
+     E ≤ 70, F ≤ 100) ;
+  2. il est incohérent avec l'autre grandeur (consommation ≤ GES) ;
+  3. un nombre plus grand, de même taille, le précède sur la rangée (« 161 | 24* » : 24 est le GES) ;
+  4. la relecture ciblée n'a rien pu lire dans sa boîte (`unread`) : un chiffre a pu être avalé par un trait collé
+     (« 61| » pour « 161 »).
+- La ligne « (énergie finale) » (énergie finale **par m²**, ex. « 131 kWh/m².an ») n'est jamais candidate conso/GES ;
+  « (énergie primaire) » n'est pas concernée.
+- Non traité (chiffré dans la PR) : découpe de l'encadré des badges puis relecture de chaque cellule.
