@@ -172,3 +172,7 @@ Avant : la capture n'ouvrait le récap que si la consommation ou le GES était l
 ## Nombre de niveaux de l'immeuble
 
 Champ facultatif `nbNiveaux` (total des niveaux, 1..60) lu par `parseNiveaux` : « Étage 5/6 » → 6 **ancre** ; « 4e étage (sur 10) » → 10 **repli** (à vérifier) ; incohérent (N < étage) ignoré. Captures réelles : SeLoger (étage 5, 6 niveaux, ancre), Bien'ici page (0/5, ancre), Bien'ici pages complètes (« 4e étage (sur 10) » → étage 4, 10 niveaux, repli). Détails côté critère : `docs/ui-notes.md`.
+
+## Arrondissement ambigu : message dédié
+
+Quand la page cite plusieurs arrondissements (fil d'Ariane « 4e (13004) » et titre « MARSEILLE 5E »), `parseArrondissement` renvoie aussi la liste (`arrondissementsCites`, ≥ 2, ordre croissant ; vide sinon ; conservée à la fusion des deux passes, l'ambiguïté vue par une seule passe l'emporte). Elle voyage dans le brouillon (`capture.arrondissementsCites`, assainie à la lecture) jusqu'au récap, qui affiche « La page cite deux arrondissements (4e et 5e) : vérifie lequel est le bon. » (« plusieurs » à partir de trois) au lieu de « valeur déduite de la position des chiffres… ». Le bandeau « à vérifier » ne cite plus l'arrondissement dans ce cas ; le message disparaît dès que l'arrondissement est modifié.

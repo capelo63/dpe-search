@@ -18,5 +18,5 @@ export function extractedToDraft(e: ExtractedDpe): RechercheDraft {
   };
   const q = [parsed.conso, parsed.ges, parsed.etage, parsed.arrondissement];
   parsed.confidence = q.filter((v) => v != null).length / q.length;
-  return { raw: '', parsed, capture: { reliability: e.reliability } };
+  return { raw: '', parsed, capture: { reliability: e.reliability, ...((e.arrondissementsCites?.length ?? 0) >= 2 ? { arrondissementsCites: e.arrondissementsCites } : {}) } };
 }

@@ -11,7 +11,7 @@ export type RechercheDraft = {
    * Présent seulement pour un import par capture : fiabilité de chaque valeur
    * (jamais l'image elle-même). Absent = brouillon issu du texte collé.
    */
-  capture?: { reliability: Record<CaptureField, Reliability> };
+  capture?: { reliability: Record<CaptureField, Reliability>; /** Arrondissements cités quand la page en cite plusieurs (message dédié). */ arrondissementsCites?: number[] };
   /**
    * Posé quand la connexion est exigée au lancement de la recherche : toutes les réponses du parcours,
    * pour reprendre à l'écran de lancement après connexion sans rien ressaisir.
@@ -49,6 +49,12 @@ export function readAndClearRechercheDraft(): RechercheDraft | null {
     if (draft.parsed && draft.parsed.nbNiveaux !== undefined) {
       const n = draft.parsed.nbNiveaux;
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 60) delete draft.parsed.nbNiveaux;
+    }
+    if (draft.capture) {
+      const c = draft.capture.arrondissementsCites;
+      const ok = Array.isArray(c) ? c.filter((n) => Number.isInteger(n) && n >= 1 && n <= 16).slice(0, 8) : [];
+      if (ok.length >= 2) draft.capture.arrondissementsCites = ok;
+      else delete draft.capture.arrondissementsCites;
     }
     const a = draft.resume?.answers;
     if (a && 'energieFinaleKwh' in a) a.energieFinaleKwh = normalizeEnergieFinale(a.energieFinaleKwh)?.toString() ?? '';

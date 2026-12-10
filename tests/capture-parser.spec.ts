@@ -83,7 +83,7 @@ test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
     expect(ExtractedDpeSchema.safeParse(e).success).toBe(true);
     expect(ExtractedDpeSchema.safeParse({ ...e, texte: 'annonce' }).success).toBe(false);
     expect(Object.keys(e).sort()).toEqual(
-      ['anneeConstruction', 'arrondissement', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'nbNiveaux', 'reliability', 'surface'].sort()
+      ['anneeConstruction', 'arrondissement', 'arrondissementsCites', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'nbNiveaux', 'reliability', 'surface'].sort()
     );
   });
 });
@@ -506,6 +506,20 @@ test.describe('Page d’annonce entière : zone « DIAGNOSTIC DE PERFORMANCE ÉN
     const m = mergeParse(p2, p1);
     expect(m.extracted.reliability.arrondissement).toBe('repli');
     expect(mergeParse(p1, p2).extracted.reliability.arrondissement).toBe('repli');
+  });
+
+  test('arrondissements cités : la liste (4 et 5) est exposée quand la page se contredit ; vide sinon ; conservée à la fusion', () => {
+    const o = load('real-bienici-page-haut');
+    const p1 = parseCapture(o, TODAY);
+    expect(p1.extracted.reliability.arrondissement).toBe('repli');
+    expect(p1.extracted.arrondissementsCites).toEqual([4, 5]);
+    // L'autre passe n'a lu que « 5e » : sa lecture est sans ambiguïté, mais celle de la passe 1 l'emporte à la fusion.
+    const p2 = parseCapture({ ...o, words: o.words.filter((w) => !/^(MARSEILLE|5E)$/.test(w.text)) }, TODAY);
+    expect(p2.extracted.arrondissementsCites).toEqual([]);
+    expect(mergeParse(p2, p1).extracted.arrondissementsCites).toEqual([4, 5]);
+    expect(mergeParse(p1, p2).extracted.arrondissementsCites).toEqual([4, 5]);
+    // Une seule mention : aucune liste.
+    expect(parseCapture(load('real-bienici-page-diag'), TODAY).extracted.arrondissementsCites).toEqual([]);
   });
 
   test('l’adresse postale de l’agence (« 24 rue … 13007 Marseille 7e ») n’est pas un arrondissement du bien', () => {

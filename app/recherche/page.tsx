@@ -171,6 +171,7 @@ function RechercheWizard() {
   const draftReadRef = useRef(false);
   // Import par capture : fiabilité de chaque valeur lue + aperçu local (en mémoire).
   const [captureRel, setCaptureRel] = useState<Record<CaptureField, Reliability> | null>(null);
+  const [captureCites, setCaptureCites] = useState<number[]>([]); // arrondissements cités par la page (≥ 2) : message dédié
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [prefilling, setPrefilling] = useState(!!queryIdParam);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -234,7 +235,10 @@ function RechercheWizard() {
         autoResumeRef.current = true;
         setAutoResume(true);
       }
-      if (draft.capture) setCaptureRel(draft.capture.reliability);
+      if (draft.capture) {
+        setCaptureRel(draft.capture.reliability);
+        setCaptureCites(draft.capture.arrondissementsCites ?? []);
+      }
     } else if (draft) {
       setAnswers((prev) => ({
         ...prev,
@@ -251,6 +255,7 @@ function RechercheWizard() {
       setHasDraft(draft.parsed.confidence > 0);
       if (draft.capture) {
         setCaptureRel(draft.capture.reliability);
+        setCaptureCites(draft.capture.arrondissementsCites ?? []);
         setPreviewUrl(getCapturePreview());
       }
     }
@@ -417,7 +422,7 @@ function RechercheWizard() {
             nbNiveaux: answers.nbNiveaux !== '' ? Number(answers.nbNiveaux) : undefined,
             confidence: 1,
           },
-          capture: captureRel ? { reliability: captureRel } : undefined,
+          capture: captureRel ? { reliability: captureRel, ...(captureCites.length >= 2 ? { arrondissementsCites: captureCites } : {}) } : undefined,
           resume: { answers: { ...answers } },
         });
         // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
@@ -514,7 +519,7 @@ function RechercheWizard() {
           <RecapStep
             answers={answers}
             set={set}
-            capture={captureRel ? { reliability: captureRel, previewUrl } : undefined}
+            capture={captureRel ? { reliability: captureRel, previewUrl, arrondissementsCites: captureCites } : undefined}
             onRedo={() => {
               clearCapturePreview();
               router.push('/');
@@ -785,7 +790,7 @@ function QuestionLayout({
   );
 }
 
-type CaptureRecap = { reliability: Record<CaptureField, Reliability>; previewUrl: string | null };
+type CaptureRecap = { reliability: Record<CaptureField, Reliability>; previewUrl: string | null; arrondissementsCites?: number[] };
 
 function RecapStep({
   answers,
@@ -944,7 +949,10 @@ function CaptureRecapView({
   const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement', energieFinaleKwh: 'energie', nbNiveaux: 'niveaux' };
   const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
   const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
-  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f])).map((f) => C.fieldLabels[f]);
+  // Arrondissement ambigu (la page en cite plusieurs) : message dédié, pas « valeur déduite de la position des chiffres ».
+  const cites = capture.arrondissementsCites ?? [];
+  const ambiguousArr = cites.length >= 2 && capture.reliability.arrondissement === 'repli' && !edited.has('arrondissement');
+  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && !(f === 'arrondissement' && cites.length >= 2)).map((f) => C.fieldLabels[f]);
   const hasCheck = checkFields.length > 0;
 
   return (
@@ -973,6 +981,11 @@ function CaptureRecapView({
         {row('conso', 'consoKwh', 'Consommation', 'kWh/m²/an', answers.conso, (v) => set('conso', v))}
         {row('ges', 'gesKg', 'Émissions GES', 'kg CO₂/m²/an', answers.ges, (v) => set('ges', v))}
         {arrondissementRow}
+        {ambiguousArr && (
+          <p data-testid="recap-arrondissement-ambigu" className="rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">
+            {C.ambiguousArrondissement(cites)}
+          </p>
+        )}
         {readOptional.map((o) => o.node())}
       </div>
 

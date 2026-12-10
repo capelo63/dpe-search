@@ -37,6 +37,8 @@ export const ExtractedDpeSchema = z
     /** 1..16 */
     arrondissement: z.number().int().min(1).max(16).nullable(),
     /** Énergie finale annuelle, kWh/an (« 7 415 kWh/an ») : total, jamais par m². Facultative. */
+    /** Arrondissements cités par la page quand ils DIFFÈRENT (≥ 2, ordre croissant) ; vide sinon. */
+    arrondissementsCites: z.array(z.number().int().min(1).max(16)).max(8).default([]),
     energieFinaleKwh: z.number().int().min(ENERGIE_FINALE_MIN).max(ENERGIE_FINALE_MAX).nullable().default(null),
     /** Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 » → 6, « 4e étage (sur 10) » → 10), 1..60. Facultatif. */
     nbNiveaux: z.number().int().min(1).max(60).nullable().default(null),

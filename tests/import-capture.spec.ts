@@ -345,6 +345,41 @@ for (const width of [375, 530]) {
   });
 }
 
+test('arrondissement ambigu (4e et 5e cités) : message dédié, pas « valeur déduite de la position des chiffres »', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 161, ges: 24, arrondissement: '13004', confidence: 0.75 },
+    capture: { reliability: { ...REL_OK, arrondissement: 'repli' }, arrondissementsCites: [4, 5] },
+  });
+  await page.waitForURL(/step=recap/);
+  await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite deux arrondissements (4e et 5e) : vérifie lequel est le bon.');
+  await expect(page.getByTestId('recap-check-help')).toHaveCount(0); // seul l'arrondissement est « à vérifier »
+  // Le message est collé à la ligne Arrondissement (juste en dessous, avant les autres champs), pas relégué sous la liste.
+  const rowBox = (await page.getByTestId('recap-arrondissement').boundingBox())!;
+  const msgBox = (await page.getByTestId('recap-arrondissement-ambigu').boundingBox())!;
+  expect(msgBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
+  expect(msgBox.y - (rowBox.y + rowBox.height)).toBeLessThan(24);
+  // Le sélecteur reste modifiable (clic réel au centre, pas seulement selectOption) et le message disparaît.
+  const sel = page.locator('#recap-arrondissement');
+  const b = (await sel.boundingBox())!;
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [b.x + b.width / 2, b.y + b.height / 2])).toBe('recap-arrondissement');
+  await sel.selectOption('5');
+  await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveCount(0);
+});
+
+test('arrondissement ambigu + autre champ « à vérifier » : message dédié ET bandeau sans l’arrondissement', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 148, ges: 32, arrondissement: '13001', confidence: 0.75 },
+    capture: { reliability: { ...REL_OK, consoKwh: 'repli', arrondissement: 'repli' }, arrondissementsCites: [1, 4, 5] },
+  });
+  await page.waitForURL(/step=recap/);
+  await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite plusieurs arrondissements (1er, 4e et 5e) : vérifie lequel est le bon.');
+  const help = page.getByTestId('recap-check-help');
+  await expect(help).toContainText('Consommation');
+  await expect(help).not.toContainText('Arrondissement');
+});
+
 test('fichier non image (type MIME trompeur) : refusé par les octets magiques', async ({ page }) => {
   await injectReader(page, extracted());
   await page.goto('/');
