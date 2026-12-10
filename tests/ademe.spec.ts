@@ -124,6 +124,11 @@ test.describe('portée du DPE (immeuble / logement)', () => {
     expect(normalizeAdemeLine({ ...base, surface_habitable_logement: 63.1, surface_habitable_immeuble: 10257 }).portee).toBe('logement');
     expect(normalizeAdemeLine({ ...base, surface_habitable_logement: 63.1, surface_habitable_immeuble: 10257 }).surfaceHabitable).toBe(63.1);
   });
+  test('DPE d’immeuble portant aussi une surface de logement (29 lignes réelles) : la surface retenue est celle de l’immeuble', () => {
+    const m = normalizeAdemeLine({ ...base, type_batiment: 'immeuble', surface_habitable_logement: 40, surface_habitable_immeuble: 900 });
+    expect(m.portee).toBe('immeuble');
+    expect(m.surfaceHabitable).toBe(900);
+  });
   test('logement : une surface > 500 m² reste rejetée (aberration)', () => {
     expect(normalizeAdemeLine({ ...base, type_batiment: 'appartement', surface_habitable_logement: 900 }).surfaceHabitable).toBeNull();
   });

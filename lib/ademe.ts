@@ -169,7 +169,10 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
   const lon = lonStr ? Number(lonStr) : NaN;
   const portee = detectPortee(line);
   const surfaceHabitable = sanitizeSurfaceHabitable(
-    line.surface_habitable_logement ?? line.surface_habitable_immeuble ?? null,
+    // DPE d'immeuble : la surface affichée est celle de l'immeuble (29 lignes réelles à Marseille portent aussi une surface de logement).
+    portee === 'immeuble'
+      ? line.surface_habitable_immeuble ?? line.surface_habitable_logement ?? null
+      : line.surface_habitable_logement ?? line.surface_habitable_immeuble ?? null,
     line.numero_dpe,
     portee
   );
