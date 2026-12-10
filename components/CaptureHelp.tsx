@@ -30,6 +30,14 @@ export function CaptureHelp() {
         <text x="310" y="92" fontSize="10" textAnchor="middle" fill="#52606d">3</text>
       </svg>
       <p className="mt-4">{COPY.capture.help}</p>
+      <p className="mt-3 font-medium text-ink">{COPY.capture.helpPortalsTitle}</p>
+      <ul className="mt-1 list-disc space-y-1 pl-5" data-testid="capture-help-portals">
+        {COPY.capture.helpPortals.map((p) => (
+          <li key={p.site}>
+            <strong>{p.site}</strong> : {p.steps}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
