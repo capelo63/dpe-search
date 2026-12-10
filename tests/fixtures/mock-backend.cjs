@@ -285,6 +285,8 @@ http
     if (p === '/rest/v1/dpe_search_query') {
       if (req.method === 'POST') {
         const row = await readBody(req);
+        // Simulation d'une migration non jouée : colonne facultative inconnue (PostgREST PGRST204) quand la recherche porte ce marqueur.
+        if (row && row.notes === '__colonne-energie-absente__' && 'energie_finale_kwh' in row) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'energie_finale_kwh' column of 'dpe_search_query' in the schema cache" });
         const id = `q-created-${++seq}`;
         store.dpe_search_query.set(id, { ...query(id), ...row, id });
         return send(res, 201, { id });
@@ -297,6 +299,10 @@ http
     if (p === '/rest/v1/dpe_candidate') {
       if (req.method === 'POST') {
         const rows = await readBody(req);
+        // Même simulation côté candidats : `ademe_conso_ef` inconnue pour les recherches marquées.
+        const first = Array.isArray(rows) ? rows[0] : rows;
+        const marked = store.dpe_search_query.get(first?.query_id)?.notes === '__colonne-ef-absente__';
+        if (marked && (Array.isArray(rows) ? rows : [rows]).some((r) => 'ademe_conso_ef' in r)) return send(res, 400, { code: '42703', details: null, hint: null, message: 'column "ademe_conso_ef" of relation "dpe_candidate" does not exist' });
         (Array.isArray(rows) ? rows : [rows]).forEach((r, i) => store.dpe_candidate.push({ ...cand(r.query_id, i), ...r, id: `${r.query_id}-c${store.dpe_candidate.length}`, created_at: new Date(Date.now() + store.dpe_candidate.length).toISOString() }));
         return send(res, 201);
       }

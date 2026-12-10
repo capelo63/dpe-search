@@ -10,6 +10,7 @@ import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { CANDIDATE_OPTIONAL_COLUMNS, QUERY_OPTIONAL_COLUMNS, isMissingColumnError, stripColumns } from '@/lib/optional-columns';
 
 /**
  * Flow synchrone V0 (budget round-trip cible : ≤4s) : valide la saisie,
@@ -170,11 +171,15 @@ export async function POST(request: Request) {
     notes: input.notes ?? null,
   };
 
-  const { data: queryRow, error: queryError } = await supabase
-    .from('dpe_search_query')
-    .insert(searchQueryToInsertRow(newQuery))
-    .select('id')
-    .single();
+  // Colonne facultative absente de la base (migration pas encore jouée) : on réessaie sans elle plutôt que de bloquer.
+  const degraded: string[] = [];
+  const insertRow = searchQueryToInsertRow(newQuery);
+  let { data: queryRow, error: queryError } = await supabase.from('dpe_search_query').insert(insertRow).select('id').single();
+  if (queryError && isMissingColumnError(queryError, QUERY_OPTIONAL_COLUMNS)) {
+    console.error(`[api/queries] colonne facultative absente (${queryError.code}) : ${queryError.message} — nouvel essai sans ${QUERY_OPTIONAL_COLUMNS.join(', ')}`);
+    ({ data: queryRow, error: queryError } = await supabase.from('dpe_search_query').insert(stripColumns(insertRow, QUERY_OPTIONAL_COLUMNS)).select('id').single());
+    if (!queryError) degraded.push('energieFinale');
+  }
 
   if (queryError || !queryRow) {
     return NextResponse.json(
@@ -199,7 +204,12 @@ export async function POST(request: Request) {
   if (keptCandidates.length > 0) {
     const candidateRows = keptCandidates.map((candidate) => candidateToInsertRow(candidate));
 
-    const { error: candidatesError } = await supabase.from('dpe_candidate').insert(candidateRows);
+    let { error: candidatesError } = await supabase.from('dpe_candidate').insert(candidateRows);
+    if (candidatesError && isMissingColumnError(candidatesError, CANDIDATE_OPTIONAL_COLUMNS)) {
+      console.error(`[api/queries] colonne facultative absente (${candidatesError.code}) : ${candidatesError.message} — nouvel essai sans ${CANDIDATE_OPTIONAL_COLUMNS.join(', ')}`);
+      ({ error: candidatesError } = await supabase.from('dpe_candidate').insert(candidateRows.map((r) => stripColumns(r, CANDIDATE_OPTIONAL_COLUMNS))));
+      if (!candidatesError && !degraded.includes('energieFinale')) degraded.push('energieFinale');
+    }
     if (candidatesError) {
       return NextResponse.json(
         { error: `Enregistrement des candidats impossible : ${candidatesError.message}` },
@@ -214,7 +224,7 @@ export async function POST(request: Request) {
   // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
   // `totalAddresses` : adresses trouvées avant la limite des 100 meilleures.
   return NextResponse.json(
-    { queryId, candidateCount: keptCandidates.length, totalAddresses, bdnbFailures: bdnbStats.failed },
+    { queryId, candidateCount: keptCandidates.length, totalAddresses, bdnbFailures: bdnbStats.failed, ...(degraded.length ? { degraded } : {}) },
     { status: 201 }
   );
 }

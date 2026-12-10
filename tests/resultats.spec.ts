@@ -651,6 +651,27 @@ test('date introuvable : « Aucun DPE de cette date n’est dans la base ADEME �
   await expect(page.locator('[data-testid="result-card"]').first()).toBeVisible();
 });
 
+// Colonne facultative absente de la base (migration non jouée) : la recherche aboutit quand même, `degraded` le dit.
+for (const [marqueur, cote] of [['__colonne-energie-absente__', 'recherche (energie_finale_kwh)'], ['__colonne-ef-absente__', 'candidats (ademe_conso_ef)']] as const) {
+  test(`colonne facultative absente côté ${cote} : 201, degraded, résultats et note discrète`, async ({ page }) => {
+    const { status, body } = await createQuery(page, { ...BIENICI_REEL, energieFinaleKwh: 7415, notes: marqueur });
+    expect(status).toBe(201);
+    expect(body.degraded).toEqual(['energieFinale']);
+    expect(body.candidateCount).toBeGreaterThan(0);
+    await page.goto(`/shortlist/${body.queryId}?degraded=energie`);
+    await expect(page.getByTestId('degraded-notice')).toHaveText("L'énergie finale n'a pas pu être prise en compte pour cette recherche : ce critère n'est pas vérifié.");
+    await expect(page.locator('[data-testid="result-card"]').first()).toBeVisible();
+  });
+}
+
+test('sans colonne manquante : pas de « degraded », pas de note', async ({ page }) => {
+  const { status, body } = await createQuery(page, { ...BIENICI_REEL, energieFinaleKwh: 7415 });
+  expect(status).toBe(201);
+  expect(body.degraded).toBeUndefined();
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.getByTestId('degraded-notice')).toHaveCount(0);
+});
+
 // --- Énergie finale (kWh/an) : critère « confirmé » facultatif, jamais « contredit » ---
 // Duclaux : EF ADEME 7415,4 contre 7415 saisi (annonce tronquée), date confirmée, conso/GES confirmées, année 1920 contre 1950
 // (seule divergence) : avec l'EF, la levée du plafond « année seule » le rend « Très probable » ; sans l'EF, « Possible ».
