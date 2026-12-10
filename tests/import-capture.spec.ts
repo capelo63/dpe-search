@@ -609,3 +609,31 @@ for (const quality of ['low', 'medium', 'high'] as const) {
     await expect(page.locator('#recap-ges')).toHaveValue('24');
   });
 }
+
+// Le sélecteur d'arrondissement est contrôlé par l'état du parcours : la valeur choisie ne doit jamais être réécrite par la
+// valeur lue sur la capture lors d'un re-rendu (autre champ modifié, attente), ambigu ou non.
+for (const cites of [[4, 5], undefined] as const) {
+  test(`récap : le sélecteur d'arrondissement reste modifiable et stable après re-rendus (${cites ? 'ambigu' : 'non ambigu'})`, async ({ page }) => {
+    await seedDraft(page, {
+      raw: '',
+      parsed: { conso: 161, ges: 24, arrondissement: '13004', confidence: 0.75 },
+      capture: { reliability: { ...REL_OK, arrondissement: 'repli' }, ...(cites ? { arrondissementsCites: cites } : {}) },
+    });
+    await page.waitForURL(/step=recap/);
+    const sel = page.locator('#recap-arrondissement');
+    await expect(sel).toBeEnabled();
+    await expect(sel).toHaveValue('4');
+    await sel.selectOption('5');
+    await page.locator('#recap-conso').fill('150');
+    await page.locator('#recap-ges').fill('30');
+    await page.waitForTimeout(600);
+    await expect(sel).toHaveValue('5');
+    await sel.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(sel).toHaveValue('6');
+    await sel.selectOption('');
+    await expect(sel).toHaveValue('');
+    await sel.selectOption('13');
+    await expect(sel).toHaveValue('13');
+  });
+}
