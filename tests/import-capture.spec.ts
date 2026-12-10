@@ -238,6 +238,9 @@ test('récap partiel : conso et GES non lus mais étage et arrondissement lus �
   await expect(page.getByTestId('recap-missing-figures')).toHaveText(
     "Je n'ai pas pu lire la consommation ni les émissions de GES sur ta capture : saisis-les ci-dessous (elles figurent dans la fenêtre « Performance énergétique » de l'annonce)."
   );
+  // Le bandeau remplace « non lu — on te le demandera ensuite » sous la consommation et le GES (pas sous l'arrondissement).
+  await expect(page.getByTestId('recap-conso')).not.toContainText('on te le demandera ensuite');
+  await expect(page.getByTestId('recap-ges')).not.toContainText('on te le demandera ensuite');
   await expect(page.locator('#recap-etage')).toHaveValue('4');
   await expect(page.locator('#recap-conso')).toHaveValue('');
   await page.locator('#recap-conso').fill('161');
@@ -254,7 +257,52 @@ test('récap partiel : seul le GES manque → message ciblé ; rien de lu → to
   await page.waitForURL(/step=recap/);
   await expect(page.getByTestId('recap-missing-figures')).toContainText('les émissions de GES');
   await expect(page.getByTestId('recap-missing-figures')).not.toContainText('consommation');
+  await expect(page.getByTestId('recap-ges')).not.toContainText('on te le demandera ensuite');
+  await expect(page.getByTestId('recap-arrondissement')).toContainText('on te le demandera ensuite'); // l'arrondissement non lu garde sa mention
 });
+
+test('récap : « Énergie finale totale annuelle » avec unité et exemple', async ({ page }) => {
+  await seedDraft(page, {
+    raw: '',
+    parsed: { conso: 148, ges: 32, energieFinaleKwh: 7415, confidence: 0.5 },
+    capture: { reliability: { ...REL_OK, energieFinaleKwh: 'ancre' } },
+  });
+  await page.waitForURL(/step=recap/);
+  const row = page.getByTestId('recap-energie');
+  await expect(row).toContainText('Énergie finale totale annuelle');
+  await expect(row).toContainText('kWh/an (ex. 7 415, le total du logement, pas par m²)');
+  await expect(page.locator('#recap-energie')).toHaveValue('7415');
+});
+
+// Champ « Date du DPE » : l'année ne doit pas être coupée par l'icône calendrier sur petit écran.
+for (const width of [375, 530]) {
+  test(`récap : champ « Date du DPE » entièrement visible à ${width} px (année non coupée)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await seedDraft(page, {
+      raw: '',
+      parsed: { conso: 148, ges: 32, dateDpe: '2026-09-24', confidence: 0.5 },
+      capture: { reliability: { ...REL_OK, dateDpe: 'ancre' } },
+    });
+    await page.waitForURL(/step=recap/);
+    const date = page.locator('#recap-date');
+    await expect(date).toBeVisible();
+    await expect(date).toHaveValue('2026-09-24');
+    // Largeur nécessaire = texte le plus large d'une date (« 09/30/2026 », chiffres larges) + marges + icône calendrier (~32 px).
+    const m = await date.evaluate((el) => {
+      const i = el as HTMLInputElement;
+      const r = i.getBoundingClientRect();
+      const cs = getComputedStyle(i);
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const text = Math.max(ctx.measureText('09/30/2026').width, ctx.measureText('30/09/2026').width);
+      const needed = text + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 32 + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+      return { needed, width: r.width, left: r.left, right: r.right, vw: window.innerWidth };
+    });
+    expect(m.width, `champ trop étroit pour la date complète (${JSON.stringify(m)})`).toBeGreaterThanOrEqual(m.needed);
+    expect(m.left).toBeGreaterThanOrEqual(0);
+    expect(m.right).toBeLessThanOrEqual(m.vw);
+  });
+}
 
 test('fichier non image (type MIME trompeur) : refusé par les octets magiques', async ({ page }) => {
   await injectReader(page, extracted());
@@ -431,6 +479,8 @@ test('récap : titre sans « ? » orphelin, aide « à vérifier », date en sé
   });
   await page.waitForURL(/step=recap/);
   await expect(page.getByTestId('recap-check-help')).toContainText('à vérifier');
+  await expect(page.getByTestId('recap-check-help')).toContainText('Consommation, Émissions GES'); // cite ses champs
+  await expect(page.getByTestId('recap-check-help')).not.toContainText('Date du DPE'); // lue avec unité : pas « à vérifier »
   await expect(page.locator('#recap-date')).toHaveAttribute('type', 'date');
   await expect(page.locator('#recap-date')).toHaveValue('2026-05-19');
   const h1 = await page.getByRole('heading', { level: 1 }).innerText();

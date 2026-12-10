@@ -103,18 +103,6 @@ export function ShortlistView({
     groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === key)));
   const noDateMatch = Boolean(effectiveQuery.dateDpe) && groups.length > 0 && !hasConfirmed('date');
   const noSurfaceMatch = surfaceReference != null && groups.length > 0 && !hasConfirmed('surface');
-  // Surface « proche » la plus proche de celle saisie (écart relatif minimal) : nommée dans le bandeau.
-  const nearestSurface = useMemo(() => {
-    let best: { gap: number; value: number } | null = null;
-    for (const g of groups) {
-      for (const m of g.members) {
-        if (m.surfaceHabitable == null || m.surfaceGap == null) continue;
-        if (!m.criteria.some((c) => c.key === 'surface' && c.near)) continue;
-        if (!best || m.surfaceGap < best.gap) best = { gap: m.surfaceGap, value: m.surfaceHabitable };
-      }
-    }
-    return best?.value ?? null;
-  }, [groups]);
   const BDNB_KEYS = ['annee', 'niveaux', 'lots'];
   const bdnbUnavailable = groups.some((g) =>
     g.members.some((m) => m.unverified.some((c) => BDNB_KEYS.includes(c.key)))
@@ -124,6 +112,8 @@ export function ShortlistView({
   // celui de `groups`.
   // Aucune adresse « Très probable » ni « Possible » : le titre dit qu'on n'a pas trouvé le bien, et le
   // sous-titre nomme les critères qu'aucune adresse affichée ne satisfait (contredits pour chacune).
+  // Surface du DPE de la MEILLEURE adresse affichée (la première de la liste) : nommée dans le bandeau gris.
+  const bestSurface = ranked[0]?.primary.surfaceHabitable ?? null;
   const noneFound = ranked.length > 0 && ranked.every((g) => g.primary.level === 'peu_probable');
   // La surface passe en premier : si elle écarte les adresses (aucune ne la confirme et au moins une la
   // contredit), on ne parle pas de la date — comparer une date à des logements déjà écartés par leur surface
@@ -273,17 +263,28 @@ export function ShortlistView({
         </div>
       )}
 
-      {/* Quand tous les candidats sont « Peu probable », le sous-titre dit déjà ce qui ne correspond pas. */}
-      {!noneFound && (noDateMatch || noSurfaceMatch) && (
+      {/* Date : toujours dite (avec le bouton qui la retire), même quand tous les candidats sont « Peu probable » ;
+          surface : seulement si le sous-titre ne dit pas déjà ce qui ne correspond pas. */}
+      {(noDateMatch || (!noneFound && noSurfaceMatch)) && (
         <div
           role="status"
           data-testid="no-match-notice"
           className="rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink"
         >
-          {noDateMatch && <p>{COPY.results.noDateMatch}</p>}
-          {noSurfaceMatch && (
-            <p>{nearestSurface != null ? COPY.results.noSurfaceMatchNearest(fmt(nearestSurface)) : COPY.results.noSurfaceMatch}</p>
+          {noDateMatch && (
+            <div className="flex flex-wrap items-center gap-3">
+              <p>{COPY.results.noDateMatch}</p>
+              <button
+                type="button"
+                data-testid="relaunch-without-date"
+                onClick={() => setFilters((f) => ({ ...f, dateDpe: '' }))}
+                className="inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
+              >
+                {COPY.results.relaunchWithoutDate}
+              </button>
+            </div>
           )}
+          {!noneFound && noSurfaceMatch && <p>{bestSurface != null ? COPY.results.noSurfaceMatchBest(fmt(bestSurface)) : COPY.results.noSurfaceMatch}</p>}
         </div>
       )}
 

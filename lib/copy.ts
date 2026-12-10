@@ -78,7 +78,21 @@ export const COPY = {
     missingFiguresConso: "Je n'ai pas pu lire la consommation sur ta capture : saisis-la ci-dessous (elle figure dans la fenêtre « Performance énergétique » de l'annonce).",
     missingFiguresGes: "Je n'ai pas pu lire les émissions de GES sur ta capture : saisis-les ci-dessous (elles figurent dans la fenêtre « Performance énergétique » de l'annonce).",
     unreadHint: 'non lu — on te le demandera ensuite',
-    checkHelp: "« à vérifier » : valeur déduite de la position des chiffres sur la capture, sans unité clairement lue. Compare-la avec l'annonce avant de continuer.",
+    checkHelp: (fields: string[]) =>
+      `« à vérifier » : ${fields.join(', ')}. ${fields.length > 1 ? 'Valeurs déduites' : 'Valeur déduite'} de la position des chiffres sur la capture, sans unité clairement lue. Compare-${fields.length > 1 ? 'les' : 'la'} avec l'annonce avant de continuer.`,
+    energieFinaleLabel: 'Énergie finale totale annuelle',
+    energieFinaleExample: 'kWh/an (ex. 7 415, le total du logement, pas par m²)',
+    energieFinaleDetailLabel: 'Énergie finale totale annuelle, en kWh/an (facultatif)',
+    fieldLabels: {
+      consoKwh: 'Consommation',
+      gesKg: 'Émissions GES',
+      surface: 'Surface',
+      etage: 'Étage',
+      anneeConstruction: 'Année de construction',
+      dateDpe: 'Date du DPE',
+      arrondissement: 'Arrondissement',
+      energieFinaleKwh: 'Énergie finale totale annuelle',
+    },
     refineTitle: 'Pour affiner (facultatif)',
     refineHint: "Non lus sur la capture. Remplis ce que tu sais : plus il y a de critères, plus les adresses sont départagées.",
     previewAlt: 'Aperçu local de ta capture (reste sur cet appareil)',
@@ -129,10 +143,11 @@ export const COPY = {
     notFoundTitle: "On n'a pas trouvé le bien.",
     // Annonces dont la date ou la surface saisie ne correspond à aucun
     // logement : dit avant d'afficher d'éventuels candidats « Peu probable ».
-    noDateMatch: 'Aucun logement ne correspond à cette date.',
+    noDateMatch: "Aucun DPE de cette date n'est dans la base ADEME.",
+    relaunchWithoutDate: 'Relancer sans la date',
     noSurfaceMatch: 'Aucun logement ne correspond à cette surface (±2 %).',
     // Au moins une adresse a une surface « proche » (2 à 8 %) : on nomme la plus proche.
-    noSurfaceMatchNearest: (surface: string) => `Aucun logement ne correspond exactement à cette surface (±2 %). Le plus proche : ${surface} m² dans le DPE.`,
+    noSurfaceMatchBest: (surface: string) => `Aucun logement ne correspond exactement à cette surface (±2 %). Sur la meilleure adresse : ${surface} m² dans le DPE.`,
     unlikelyOnly: 'Les adresses ci-dessous sont peu probables : un critère saisi ne correspond pas.',
     // Données bâtiment (BDNB) indisponibles pour certains candidats (timeout,
     // bâtiment non apparié…) : les critères concernés restent « non vérifiés ».
