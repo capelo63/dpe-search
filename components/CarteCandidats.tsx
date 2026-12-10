@@ -162,11 +162,10 @@ export function CarteCandidats({
       }
     }
 
-    if (map.isStyleLoaded()) {
-      render();
-    } else {
-      map.once('load', render);
-    }
+    // Les marqueurs (éléments DOM) et le cadrage de la caméra ne dépendent pas du chargement du style ni des tuiles :
+    // on n'attend PAS l'événement « load » (il attend les tuiles IGN du réseau — 1 à 4 s selon la latence, ce qui rendait
+    // l'affichage des repères, et le test des marqueurs, tributaires du réseau).
+    render();
   }, [candidates]);
 
   // "Voir sur la carte" (ResultCard) -> centre la caméra sur le marker et

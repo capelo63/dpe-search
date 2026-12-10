@@ -461,6 +461,16 @@ test('adresse sans numéro : titre « (numéro non précisé) », aide, marqueur
   await expect(page.locator('.dpe-pin')).toHaveCount(2);
 });
 
+test('carte : les repères s’affichent même si les tuiles IGN n’arrivent jamais (aucune dépendance au réseau)', async ({ page }) => {
+  // Cause racine du test instable précédent : les repères n'étaient posés qu'à l'événement « load » de la carte, qui attend
+  // les tuiles (1 à 4 s de réseau réel). Ici les tuiles restent bloquées : les repères doivent être là quand même.
+  await page.route('https://data.geopf.fr/**', () => new Promise(() => {}));
+  const { body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.locator('.dpe-pin')).toHaveCount(2, { timeout: 5000 });
+  await expect(page.locator('.dpe-pin[data-approx="true"]')).toHaveCount(1);
+});
+
 test('légende de la carte : décrit les styles réels, ouverte sur grand écran, repliable sur mobile', async ({ page }) => {
   const { body } = await createQuery(page, { consoEp: 170, emissionGes: 24, ...SURFACE_55 });
 
