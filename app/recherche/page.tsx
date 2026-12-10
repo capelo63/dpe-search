@@ -981,14 +981,13 @@ function CaptureRecapView({
         {row('conso', 'consoKwh', 'Consommation', 'kWh/m²/an', answers.conso, (v) => set('conso', v))}
         {row('ges', 'gesKg', 'Émissions GES', 'kg CO₂/m²/an', answers.ges, (v) => set('ges', v))}
         {arrondissementRow}
+        {ambiguousArr && (
+          <p data-testid="recap-arrondissement-ambigu" className="rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">
+            {C.ambiguousArrondissement(cites)}
+          </p>
+        )}
         {readOptional.map((o) => o.node())}
       </div>
-
-      {ambiguousArr && (
-        <p data-testid="recap-arrondissement-ambigu" className="mt-4 rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">
-          {C.ambiguousArrondissement(cites)}
-        </p>
-      )}
 
       {hasCheck && (
         <p data-testid="recap-check-help" className="mt-4 rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">

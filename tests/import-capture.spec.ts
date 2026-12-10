@@ -354,7 +354,16 @@ test('arrondissement ambigu (4e et 5e cités) : message dédié, pas « valeur d
   await page.waitForURL(/step=recap/);
   await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite deux arrondissements (4e et 5e) : vérifie lequel est le bon.');
   await expect(page.getByTestId('recap-check-help')).toHaveCount(0); // seul l'arrondissement est « à vérifier »
-  await page.locator('#recap-arrondissement').selectOption('5');
+  // Le message est collé à la ligne Arrondissement (juste en dessous, avant les autres champs), pas relégué sous la liste.
+  const rowBox = (await page.getByTestId('recap-arrondissement').boundingBox())!;
+  const msgBox = (await page.getByTestId('recap-arrondissement-ambigu').boundingBox())!;
+  expect(msgBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
+  expect(msgBox.y - (rowBox.y + rowBox.height)).toBeLessThan(24);
+  // Le sélecteur reste modifiable (clic réel au centre, pas seulement selectOption) et le message disparaît.
+  const sel = page.locator('#recap-arrondissement');
+  const b = (await sel.boundingBox())!;
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [b.x + b.width / 2, b.y + b.height / 2])).toBe('recap-arrondissement');
+  await sel.selectOption('5');
   await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveCount(0);
 });
 
