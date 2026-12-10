@@ -858,6 +858,8 @@ function CaptureRecapView({
     return <Chip variant="neutral">{C.badgeRead}</Chip>;
   }
 
+  // Bandeau « Je n'ai pas pu lire la consommation / le GES » affiché : il remplace la ligne « non lu — on te le demandera ensuite ».
+  const figuresBanner = (capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '') || (capture.reliability.gesKg === 'absent' && answers.ges.trim() === '');
   const row = (id: string, field: CaptureField, label: string, unit: string, value: string, onChange: (v: string) => void, inputMode: 'decimal' | 'numeric' | 'text' = 'decimal') => (
     <div key={id} className="flex flex-wrap items-center gap-3" data-testid={`recap-${id}`} data-reliability={capture.reliability[field]}>
       <label htmlFor={`recap-${id}`} className="w-40 text-sm font-bold text-ink">
@@ -865,7 +867,7 @@ function CaptureRecapView({
       </label>
       <input
         id={`recap-${id}`}
-        className="input w-32"
+        className={`input ${id === 'date' ? 'w-44' : 'w-32'}`} // la date (jj/mm/aaaa + icône calendrier) a besoin de ~155 px
         type={id === 'date' ? 'date' : 'text'}
         inputMode={id === 'date' ? undefined : inputMode}
         value={value}
@@ -876,7 +878,7 @@ function CaptureRecapView({
       />
       {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
       <Badge id={id} field={field} />
-      {capture.reliability[field] === 'absent' && !edited.has(id) && (field === 'consoKwh' || field === 'gesKg' || field === 'arrondissement') && (
+      {capture.reliability[field] === 'absent' && !edited.has(id) && (((field === 'consoKwh' || field === 'gesKg') && !figuresBanner) || field === 'arrondissement') && (
         <span className="text-xs text-muted-foreground">{C.unreadHint}</span>
       )}
     </div>
