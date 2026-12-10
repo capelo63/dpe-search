@@ -35,10 +35,10 @@ export default async function ShortlistPage({
   searchParams,
 }: {
   params: Promise<{ queryId: string }>;
-  searchParams: Promise<{ total?: string }>;
+  searchParams: Promise<{ total?: string; degraded?: string }>;
 }) {
   const { queryId } = await params;
-  const { total } = await searchParams;
+  const { total, degraded } = await searchParams;
   const supabase = await getSupabaseServerClient();
 
   const { data: queryRow, error: queryError } = await supabase
@@ -105,6 +105,7 @@ export default async function ShortlistPage({
         candidates={candidates}
         chips={chips}
         totalAddresses={totalAddresses}
+        degradedEnergie={degraded === 'energie'}
       />
     </main>
   );

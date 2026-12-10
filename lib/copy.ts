@@ -143,6 +143,7 @@ export const COPY = {
     notFoundTitle: "On n'a pas trouvé le bien.",
     // Annonces dont la date ou la surface saisie ne correspond à aucun
     // logement : dit avant d'afficher d'éventuels candidats « Peu probable ».
+    degradedEnergie: "L'énergie finale n'a pas pu être prise en compte pour cette recherche : ce critère n'est pas vérifié.",
     noDateMatch: "Aucun DPE de cette date n'est dans la base ADEME.",
     relaunchWithoutDate: 'Relancer sans la date',
     noSurfaceMatch: 'Aucun logement ne correspond à cette surface (±2 %).',

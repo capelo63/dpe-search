@@ -433,7 +433,11 @@ function RechercheWizard() {
           /* sessionStorage indisponible : pas de bandeau, rien de bloquant */
         }
       }
-      router.push(`/shortlist/${body.queryId}${Number.isFinite(total) && total > MAX_ADDRESSES ? `?total=${total}` : ''}`);
+      const shortlistParams = new URLSearchParams();
+      if (Number.isFinite(total) && total > MAX_ADDRESSES) shortlistParams.set('total', String(total));
+      if (Array.isArray(body.degraded) && body.degraded.includes('energieFinale')) shortlistParams.set('degraded', 'energie');
+      const qs = shortlistParams.toString();
+      router.push(`/shortlist/${body.queryId}${qs ? `?${qs}` : ''}`);
     } catch (err) {
       if (autoResumeRef.current) return failResume((err as Error).message);
       setSubmitError((err as Error).message);

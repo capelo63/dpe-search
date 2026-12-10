@@ -17,6 +17,7 @@ export function ShortlistView({
   candidates: initialCandidates,
   chips,
   totalAddresses = null,
+  degradedEnergie = false,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -24,6 +25,8 @@ export function ShortlistView({
   chips: React.ReactNode;
   /** Adresses trouvées avant la limite des 100 meilleures (`null` : limite non atteinte). */
   totalAddresses?: number | null;
+  /** L'énergie finale n'a pas pu être enregistrée (colonne facultative absente de la base) : critère non vérifié. */
+  degradedEnergie?: boolean;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -234,6 +237,11 @@ export function ShortlistView({
       {totalAddresses != null && (
         <p data-testid="limit-notice" className="mt-1 text-sm font-bold text-ink-secondary">
           {COPY.results.bestAddresses(new Set(candidates.map((c) => groupKey(c))).size, totalAddresses)}
+        </p>
+      )}
+      {degradedEnergie && (
+        <p data-testid="degraded-notice" role="status" className="mt-1 text-sm text-muted-foreground">
+          {COPY.results.degradedEnergie}
         </p>
       )}
       {chips}

@@ -275,3 +275,7 @@ where table_schema = 'public' and table_name like 'dpe_%';
 ```
 
 → `Success. No rows returned`. RAS, la migration peut être jouée telle quelle.
+
+## Colonnes facultatives (repli d'insertion) — `POST /api/queries`
+
+`dpe_search_query.energie_finale_kwh` et `dpe_candidate.ademe_conso_ef` viennent de migrations récentes. Si une migration n'a pas été jouée, l'insertion échoue (Postgres `42703` / PostgREST `PGRST204`) et bloquait toute la recherche. `lib/optional-columns.ts` liste ces colonnes (`QUERY_OPTIONAL_COLUMNS`, `CANDIDATE_OPTIONAL_COLUMNS`) ; sur une telle erreur — désignant une de ces colonnes, jamais une autre —, la route réessaie l'insertion **sans elles**, journalise côté serveur et renvoie `degraded: ['energieFinale']` (201). Le client ajoute `?degraded=energie` à l'URL des résultats : la page affiche une note discrète (« L'énergie finale n'a pas pu être prise en compte… ») ; le critère est « non vérifié ». Toute autre erreur reste une 500.
