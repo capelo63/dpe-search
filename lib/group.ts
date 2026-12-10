@@ -87,13 +87,14 @@ export const MAX_TOP_ADDRESSES = 3;
  * date de l'annonce réduit la liste.
  */
 export function applyUniquenessRule(groups: CandidateGroup[]): { groups: CandidateGroup[]; demoted: boolean } {
-  const top = groups.filter((g) => g.primary.level === 'tres_probable').length;
+  // Les DPE d'immeuble sont hors règle : ni comptés, ni rétrogradés (ils ne disent pas quel appartement est le bon).
+  const top = groups.filter((g) => g.primary.level === 'tres_probable' && !g.primary.immeuble).length;
   if (top <= MAX_TOP_ADDRESSES) return { groups, demoted: false };
   const demote = (c: ScoredCandidate): ScoredCandidate => (c.level === 'tres_probable' ? { ...c, level: 'possible' } : c);
   return {
     demoted: true,
     groups: groups.map((g) =>
-      g.primary.level === 'tres_probable'
+      g.primary.level === 'tres_probable' && !g.primary.immeuble
         ? { ...g, primary: demote(g.primary), members: g.members.map(demote) }
         : g
     ),

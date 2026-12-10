@@ -5,9 +5,9 @@
 /** Colonnes facultatives de `dpe_search_query`. */
 export const QUERY_OPTIONAL_COLUMNS = ['energie_finale_kwh', 'nb_niveaux'] as const;
 /** Nom (côté `degraded` de l'API) du critère perdu quand la colonne est absente. */
-export const DEGRADED_NAME: Record<string, string> = { energie_finale_kwh: 'energieFinale', ademe_conso_ef: 'energieFinale', nb_niveaux: 'nbNiveaux' };
+export const DEGRADED_NAME: Record<string, string> = { energie_finale_kwh: 'energieFinale', ademe_conso_ef: 'energieFinale', nb_niveaux: 'nbNiveaux', ademe_portee: 'portee' };
 /** Colonnes facultatives de `dpe_candidate`. */
-export const CANDIDATE_OPTIONAL_COLUMNS = ['ademe_conso_ef'] as const;
+export const CANDIDATE_OPTIONAL_COLUMNS = ['ademe_conso_ef', 'ademe_portee'] as const;
 
 /** Postgres 42703 (undefined_column) ou PostgREST PGRST204 (colonne absente du cache de schéma). */
 export function isMissingColumnError(err: { code?: string | null; message?: string | null } | null | undefined, columns: readonly string[]): boolean {

@@ -82,6 +82,15 @@ export function ResultCard({
         </span>
       </div>
 
+      {candidate.ademePortee === 'immeuble' && (
+        <div data-testid="immeuble-notice" className="mt-3 text-sm text-muted-foreground">
+          <span data-testid="immeuble-badge" className="mr-2 inline-block rounded-full bg-highlight px-2.5 py-0.5 text-xs font-bold text-ink">
+            {COPY.results.immeubleBadge}
+          </span>
+          {COPY.results.immeubleHelp}
+        </div>
+      )}
+
       {noNumber && (
         <p data-testid="no-number-help" className="mt-3 text-sm text-muted-foreground">
           {COPY.results.noNumberHelp}

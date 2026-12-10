@@ -90,6 +90,9 @@ export type Candidate = {
   etageAdeme: number | null;
   // Énergie finale annuelle du DPE (conso_5_usages_ef, kWh/an) : critère de classement.
   consoEfAdeme: number | null;
+  // Portée du DPE ADEME : « immeuble » = diagnostic de l'immeuble entier (surface non comparable à celle de l'annonce) ;
+  // null = anciens candidats (colonne facultative absente), traités comme un logement.
+  ademePortee: 'immeuble' | 'logement' | null;
   // Année / période de construction déclarées dans le DPE (secours BDNB).
   anneeConstructionAdeme: number | null;
   periodeConstruction: string | null;

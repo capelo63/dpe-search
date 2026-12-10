@@ -105,3 +105,44 @@ test('requête ADEME : une seule requête en fenêtre de lecture [n − 0,5 ; n 
     globalThis.fetch = realFetch;
   }
 });
+
+// --- Portée du DPE : immeuble entier ou logement ---
+test.describe('portée du DPE (immeuble / logement)', () => {
+  test('type_batiment « immeuble » (toute casse) → immeuble ; surface de l’immeuble acceptée au-delà de 500 m²', () => {
+    for (const t of ['immeuble', 'Immeuble', 'IMMEUBLE collectif']) {
+      const m = normalizeAdemeLine({ ...base, type_batiment: t, surface_habitable_logement: undefined, surface_habitable_immeuble: 1800 });
+      expect(m.portee, t).toBe('immeuble');
+      expect(m.surfaceHabitable, t).toBe(1800);
+    }
+  });
+  test('seule la surface de l’immeuble renseignée (sans type) → immeuble', () => {
+    expect(normalizeAdemeLine({ ...base, surface_habitable_logement: undefined, surface_habitable_immeuble: 480 }).portee).toBe('immeuble');
+  });
+  test('appartement / maison, ou surface du logement présente → logement (même avec une surface d’immeuble en plus)', () => {
+    expect(normalizeAdemeLine({ ...base, type_batiment: 'appartement', surface_habitable_logement: 63.1 }).portee).toBe('logement');
+    expect(normalizeAdemeLine({ ...base, type_batiment: 'maison', surface_habitable_logement: 90 }).portee).toBe('logement');
+    expect(normalizeAdemeLine({ ...base, surface_habitable_logement: 63.1, surface_habitable_immeuble: 10257 }).portee).toBe('logement');
+    expect(normalizeAdemeLine({ ...base, surface_habitable_logement: 63.1, surface_habitable_immeuble: 10257 }).surfaceHabitable).toBe(63.1);
+  });
+  test('DPE d’immeuble portant aussi une surface de logement (29 lignes réelles) : la surface retenue est celle de l’immeuble', () => {
+    const m = normalizeAdemeLine({ ...base, type_batiment: 'immeuble', surface_habitable_logement: 40, surface_habitable_immeuble: 900 });
+    expect(m.portee).toBe('immeuble');
+    expect(m.surfaceHabitable).toBe(900);
+  });
+  test('logement : une surface > 500 m² reste rejetée (aberration)', () => {
+    expect(normalizeAdemeLine({ ...base, type_batiment: 'appartement', surface_habitable_logement: 900 }).surfaceHabitable).toBeNull();
+  });
+});
+
+test('dates futures ou sentinelles (« 9999-12-31 », visites 2027+) ignorées ; aujourd’hui et passé conservés', () => {
+  const today = new Date('2026-12-10T12:00:00Z');
+  expect(sanitizeAdemeDate('9999-12-31', today)).toBeNull();
+  expect(sanitizeAdemeDate('2027-01-01', today)).toBeNull();
+  expect(sanitizeAdemeDate('2026-12-12', today)).toBeNull();
+  expect(sanitizeAdemeDate('2026-12-10', today)).toBe('2026-12-10');
+  expect(sanitizeAdemeDate('2026-12-11', today)).toBe('2026-12-11'); // un jour de marge (fuseau)
+  expect(sanitizeAdemeDate('2021-07-01', today)).toBe('2021-07-01');
+  const m = normalizeAdemeLine({ ...base, date_visite_diagnostiqueur: '9999-12-31', date_etablissement_dpe: '2026-05-19' });
+  expect(m.dateVisiteDiagnostiqueur).toBeNull();
+  expect(m.dateEtablissementDpe).toBe('2026-05-19');
+});

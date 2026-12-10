@@ -35,7 +35,7 @@ export type ConfidenceLevel = 'tres_probable' | 'possible' | 'peu_probable';
  * (absent ou numéroté autrement dans bien des DPE).
  */
 export type EtageIndicator = {
-  status: 'confirmed' | 'absent' | 'different';
+  status: 'confirmed' | 'absent' | 'different' | 'non_comparable';
   label: string;
 };
 
@@ -50,6 +50,8 @@ export type CandidateScore = {
   etage: EtageIndicator | null;
   /** Écart relatif de surface par rapport à la surface saisie (0 = identique), `null` si inconnu. */
   surfaceGap: number | null;
+  /** DPE de l'immeuble entier : classé après les logements, hors règle d'unicité (cf. lib/group.ts). */
+  immeuble: boolean;
 };
 
 export type ScoredCandidate = Candidate & CandidateScore;
@@ -92,6 +94,8 @@ export type ScorableCandidate = Pick<
 > & {
   /** Énergie finale annuelle du DPE (conso_5_usages_ef, kWh/an) ; absente des anciens candidats. */
   consoEfAdeme?: number | null;
+  /** Portée du DPE ADEME ; absente / null pour les anciens candidats (traités comme un logement). */
+  ademePortee?: 'immeuble' | 'logement' | null;
 };
 
 /** Surface confirmée si l'écart relatif ne dépasse pas ±2 %. */
@@ -189,13 +193,17 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
   else if (confirmed.some((c) => c.discriminating)) level = 'tres_probable';
   else level = 'possible';
 
+  // Un DPE d'immeuble ne dit pas quel appartement est le bon : jamais « Très probable » sans date confirmée.
+  const immeuble = candidate.ademePortee === 'immeuble';
+  if (immeuble && level === 'tres_probable' && !confirmed.some((c) => c.key === 'date')) level = 'possible';
+
   const target = surfaceTarget(query);
   const surfaceGap =
-    target != null && candidate.surfaceHabitable != null
+    target != null && candidate.surfaceHabitable != null && !immeuble
       ? Math.abs(candidate.surfaceHabitable - target) / target
       : null;
 
-  return { criteria, confirmed, contradicted, unverified, level, etage: etageIndicator(query, candidate), surfaceGap };
+  return { criteria, confirmed, contradicted, unverified, level, etage: etageIndicator(query, candidate), surfaceGap, immeuble };
 }
 
 /**
@@ -217,6 +225,7 @@ export function compareRelevance(a: CandidateScore, b: CandidateScore): number {
   const pa = contradictionPenalty(a);
   const pb = contradictionPenalty(b);
   if (pa !== pb) return pa - pb;
+  if (a.immeuble !== b.immeuble) return a.immeuble ? 1 : -1; // un DPE d'immeuble passe toujours après les logements (à contradictions égales)
   if (a.confirmed.length !== b.confirmed.length) return b.confirmed.length - a.confirmed.length;
   if (a.surfaceGap == null && b.surfaceGap == null) return 0;
   if (a.surfaceGap == null) return 1;
@@ -256,6 +265,7 @@ export function comparePreRank(a: CandidateScore, b: CandidateScore): number {
   const pa = contradictionPenalty(a);
   const pb = contradictionPenalty(b);
   if (pa !== pb) return pa - pb;
+  if (a.immeuble !== b.immeuble) return a.immeuble ? 1 : -1;
   const wa = evidenceWeight(a);
   const wb = evidenceWeight(b);
   if (wa !== wb) return wb - wa;
@@ -304,6 +314,8 @@ function etageText(n: number): string {
  */
 export function etageIndicator(query: ScoringQuery, c: ScorableCandidate): EtageIndicator | null {
   if (query.etageMin == null) return null;
+  // Un DPE d'immeuble n'a pas d'étage (le « 0 » éventuel n'est qu'une valeur par défaut) : jamais « différent » ni « non renseigné ».
+  if (c.ademePortee === 'immeuble') return { status: 'non_comparable', label: "Étage : non comparable (DPE d'immeuble)" };
   if (c.etageAdeme == null) return { status: 'absent', label: 'Étage non renseigné' };
   if (c.etageAdeme === query.etageMin) return { status: 'confirmed', label: `${etageText(query.etageMin)} confirmé` };
   return { status: 'different', label: `Étage différent (le DPE indique ${c.etageAdeme})` };
@@ -313,6 +325,11 @@ function surfaceCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion 
   const target = surfaceTarget(query);
   if (target == null) return null;
   const label = `Surface ${fmt(target)} m² (±${SURFACE_CONFIRM_TOLERANCE * 100} %)`;
+  // DPE de l'immeuble entier : sa surface n'est pas celle d'un logement, elle ne se compare pas à l'annonce (ni confirmée ni contredite).
+  if (c.ademePortee === 'immeuble') {
+    const l = c.surfaceHabitable != null ? `Surface : DPE de l'immeuble entier (${fmt(c.surfaceHabitable)} m²), non comparable` : "Surface : DPE de l'immeuble entier, non comparable";
+    return { key: 'surface', label: l, status: 'unverified', discriminating: true };
+  }
   if (c.surfaceHabitable == null) return { key: 'surface', label, status: 'unverified', discriminating: true };
   const gap = Math.abs(c.surfaceHabitable - target) / target;
   // Trois bandes : ≤ 2 % confirmée ; 2 à 8 % « proche » (ni confirmée ni contredite) ; > 8 % contredite.

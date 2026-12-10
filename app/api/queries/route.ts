@@ -10,7 +10,7 @@ import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, isMissingColumnError, missingColumn, stripColumns } from '@/lib/optional-columns';
+import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, missingColumn, stripColumns } from '@/lib/optional-columns';
 
 /**
  * Flow synchrone V0 (budget round-trip cible : ≤4s) : valide la saisie,
@@ -212,12 +212,18 @@ export async function POST(request: Request) {
   if (keptCandidates.length > 0) {
     const candidateRows = keptCandidates.map((candidate) => candidateToInsertRow(candidate));
 
-    let { error: candidatesError } = await supabase.from('dpe_candidate').insert(candidateRows);
-    if (candidatesError && isMissingColumnError(candidatesError, CANDIDATE_OPTIONAL_COLUMNS)) {
-      console.error(`[api/queries] colonne facultative absente (${candidatesError.code}) : ${candidatesError.message} — nouvel essai sans ${CANDIDATE_OPTIONAL_COLUMNS.join(', ')}`);
-      ({ error: candidatesError } = await supabase.from('dpe_candidate').insert(candidateRows.map((r) => stripColumns(r, CANDIDATE_OPTIONAL_COLUMNS))));
-      if (!candidatesError && !degraded.includes('energieFinale')) degraded.push('energieFinale');
+    let rowsToInsert: Record<string, unknown>[] = candidateRows;
+    let { error: candidatesError } = await supabase.from('dpe_candidate').insert(rowsToInsert);
+    const droppedCandidateCols: string[] = [];
+    for (let i = 0; i < CANDIDATE_OPTIONAL_COLUMNS.length; i++) {
+      const col = missingColumn(candidatesError, CANDIDATE_OPTIONAL_COLUMNS);
+      if (!col) break;
+      console.error(`[api/queries] colonne facultative absente (${candidatesError?.code}) : ${candidatesError?.message} — nouvel essai sans ${col}`);
+      rowsToInsert = rowsToInsert.map((r) => stripColumns(r, [col]));
+      droppedCandidateCols.push(col);
+      ({ error: candidatesError } = await supabase.from('dpe_candidate').insert(rowsToInsert));
     }
+    if (!candidatesError) for (const col of droppedCandidateCols) if (!degraded.includes(DEGRADED_NAME[col])) degraded.push(DEGRADED_NAME[col]);
     if (candidatesError) {
       return NextResponse.json(
         { error: `Enregistrement des candidats impossible : ${candidatesError.message}` },
@@ -261,6 +267,7 @@ function buildCandidate(
     dateReceptionDpe: m.dateReceptionDpe,
     etageAdeme: m.numeroEtageAppartement,
     consoEfAdeme: m.consoEf,
+    ademePortee: m.portee,
     anneeConstructionAdeme: m.anneeConstruction,
     periodeConstruction: m.periodeConstruction,
     bdnbAnneeConstruction: enrichment?.anneeConstruction ?? null,

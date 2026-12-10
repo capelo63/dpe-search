@@ -686,6 +686,65 @@ test('nbNiveaux enregistré : refusé hors 1..60, accepté sinon (pastille « N 
   await expect(page.locator('[data-testid="result-card"]').first()).toContainText("Niveaux : 6 dans l'annonce, non renseigné dans la BDNB");
 });
 
+// --- DPE d'immeuble entier ---
+const IMMEUBLE = { consoEp: 150, emissionGes: 33, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15, anneeConstruction: 1950 };
+
+test('DPE d’immeuble : badge + phrase, surface « DPE de l’immeuble entier (480 m²) » non vérifiée (jamais contredite), « Possible » ; le logement voisin reste « Très probable » et passe devant', async ({ page }) => {
+  const { status, body } = await createQuery(page, IMMEUBLE);
+  expect(status).toBe(201);
+  expect(body.degraded).toBeUndefined();
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  const imm = cards.filter({ hasText: 'Rue De L Immeuble' }).filter({ hasNotText: 'zero' });
+  const logement = cards.filter({ hasText: 'Rue Du Logement' });
+  await expect(imm.getByTestId('immeuble-badge')).toHaveText("DPE d'immeuble");
+  await expect(imm.getByTestId('immeuble-notice')).toContainText("Ce diagnostic concerne l'immeuble entier : il ne dit pas quel appartement est le bon.");
+  await expect(imm).toContainText("Surface : DPE de l'immeuble entier (480 m²), non comparable");
+  await expect(imm).not.toContainText('Contredit');
+  await expect(imm.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
+  await expect(logement.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(logement.getByTestId('immeuble-badge')).toHaveCount(0);
+  // Classé après les logements : le logement confirmé passe avant les immeubles.
+  await expect(cards.nth(0)).toContainText('Rue du Logement');
+});
+
+test('DPE d’immeuble avec étage 0 dans les données : « Étage : non comparable (DPE d’immeuble) », comme sans étage ; le logement reste « Étage différent (le DPE indique 0) »', async ({ page }) => {
+  const { body } = await createQuery(page, { ...IMMEUBLE, etage: 5 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  const sansEtage = cards.filter({ hasText: 'Rue De L Immeuble' }).filter({ hasNotText: 'zero' });
+  const etageZero = cards.filter({ hasText: 'Rue De L Immeuble Zero' });
+  for (const c of [sansEtage, etageZero]) {
+    await expect(c.getByTestId('etage-indicator')).toHaveText("Étage : non comparable (DPE d'immeuble)");
+    await expect(c.getByTestId('etage-indicator')).toHaveAttribute('data-status', 'non_comparable');
+    await expect(c).not.toContainText('Étage différent');
+    await expect(c).not.toContainText('Étage non renseigné');
+  }
+  await expect(etageZero).toContainText("Surface : DPE de l'immeuble entier (2859,3 m²), non comparable");
+  await expect(cards.filter({ hasText: 'Rue Du Logement' }).getByTestId('etage-indicator')).toHaveText('Étage différent (le DPE indique 0)');
+  // Les deux immeubles ont le même niveau, que le DPE indique un étage 0 ou rien.
+  await expect(etageZero.locator('[data-testid="confidence-badge"]')).toHaveText(await sansEtage.locator('[data-testid="confidence-badge"]').innerText());
+});
+
+test('colonne ademe_portee absente (migration non jouée) : 201, degraded [portee], note dédiée, résultats affichés', async ({ page }) => {
+  const { status, body } = await createQuery(page, { ...IMMEUBLE, notes: '__colonne-portee-absente__' });
+  expect(status).toBe(201);
+  expect(body.degraded).toEqual(['portee']);
+  await page.goto(`/shortlist/${body.queryId}?degraded=portee`);
+  await expect(page.getByTestId('degraded-notice-portee')).toContainText("Le type de DPE (logement ou immeuble entier) n'a pas pu être enregistré");
+  await expect(page.locator('[data-testid="result-card"]').first()).toBeVisible();
+});
+
+// Pastille « N niveau(x) » : singulier à 1.
+for (const [n, texte] of [[1, '1 niveau'], [2, '2 niveaux']] as const) {
+  test(`pastille de la rangée de critères : « ${texte} »`, async ({ page }) => {
+    const { body } = await createQuery(page, { ...BIENICI_REEL, nbNiveaux: n });
+    await page.goto(`/shortlist/${body.queryId}`);
+    await expect(page.getByText(texte, { exact: true })).toBeVisible();
+    if (n === 1) await expect(page.getByText('1 niveaux', { exact: true })).toHaveCount(0);
+  });
+}
+
 test('sans colonne manquante : pas de « degraded », pas de note', async ({ page }) => {
   const { status, body } = await createQuery(page, { ...BIENICI_REEL, energieFinaleKwh: 7415 });
   expect(status).toBe(201);

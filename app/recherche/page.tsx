@@ -447,7 +447,7 @@ function RechercheWizard() {
       const shortlistParams = new URLSearchParams();
       if (Number.isFinite(total) && total > MAX_ADDRESSES) shortlistParams.set('total', String(total));
       if (Array.isArray(body.degraded)) {
-        const lost = [body.degraded.includes('energieFinale') && 'energie', body.degraded.includes('nbNiveaux') && 'niveaux'].filter(Boolean);
+        const lost = [body.degraded.includes('energieFinale') && 'energie', body.degraded.includes('nbNiveaux') && 'niveaux', body.degraded.includes('portee') && 'portee'].filter(Boolean);
         if (lost.length) shortlistParams.set('degraded', lost.join(','));
       }
       const qs = shortlistParams.toString();
