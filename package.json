@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "next lint",
     "e2e-test": "tsx scripts/e2e-test.ts",
-    "test:playwright": "playwright test --trace off"
+    "test:playwright": "playwright test --trace off && sh scripts/restore-generated.sh",
+    "prepare": "test -e .git && git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.6",
