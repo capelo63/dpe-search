@@ -95,6 +95,11 @@ export function hasDiagnosticFigures(e: ExtractedDpe): boolean {
   return e.consoKwh != null || e.gesKg != null;
 }
 
+/** Au moins un champ lu (même sans conso ni GES) : le récap s'ouvre, les chiffres manquants seront demandés. */
+export function hasAnyField(e: ExtractedDpe): boolean {
+  return [e.consoKwh, e.gesKg, e.surface, e.etage, e.anneeConstruction, e.dateDpe, e.arrondissement, e.energieFinaleKwh].some((v) => v != null);
+}
+
 /** Options d'une lecture : annulation (« Changer d'image ») et étapes pour l'affichage. */
 export type ReadOptions = {
   signal?: AbortSignal;

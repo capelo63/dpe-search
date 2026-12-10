@@ -163,3 +163,7 @@ Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers
 - Un nombre pris dans une ligne de texte (≥ 2 mots) n'est jamais candidat sans ancre (« Diagnostic réalisé après le 1er juillet 2021 »). À hauteurs voisines (< 15 %), l'unité lue l'emporte sur un nombre sans ancre.
 - `j`, `I`, `l`, `!` entre deux nombres = barre (`161j24*`).
 - `unread` : une valeur dont la relecture n'a rien lu n'est refusée que si aucune lecture ancrée ne donne déjà la même valeur.
+
+## Récap partiel (conso/GES non lus)
+
+Avant : la capture n'ouvrait le récap que si la consommation ou le GES était lu (`hasDiagnosticFigures`). Maintenant : dès qu'**au moins un champ** est lu (`hasAnyField` : conso, GES, surface, étage, année, date, arrondissement, énergie finale), le récap s'ouvre. Si la consommation et/ou le GES manquent, un bandeau (`recap-missing-figures`) l'annonce — message pour les deux, pour la conso seule ou pour le GES seul — et les champs restent vides, à saisir ; une fois renseignés, le bandeau disparaît. La consommation reste demandée avant le lancement de la recherche (étape `conso`). Rien de lu du tout : toujours « Je ne trouve pas de diagnostic énergétique ».
