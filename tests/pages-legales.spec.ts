@@ -99,7 +99,7 @@ test('confidentialité : tableau sans paiement ni quota, cookies de session seul
   expect(text).toContain("IGN (Géoplateforme, data.geopf.fr) : fond de carte. Il reçoit l'adresse IP de ton navigateur quand la carte se charge.");
   expect(text).toContain('région de Paris (France)');
   // Durées de conservation : le reste est gardé.
-  expect(text).toContain('Compte, recherches et choix : tant que le compte existe, puis effacement dans un délai d'un mois après la demande de suppression.');
+  expect(text).toContain("Compte, recherches et choix : tant que le compte existe, puis effacement dans un délai d'un mois après la demande de suppression.");
   expect(text).toContain('Journaux techniques : selon la durée proposée par l\'hébergeur, au plus 12 mois.');
   await expect(page.getByRole('table')).toBeVisible();
   await expect(page.getByRole('row')).toHaveCount(5); // en-tête + 4 lignes
