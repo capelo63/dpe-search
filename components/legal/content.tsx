@@ -148,7 +148,7 @@ export const CONFIDENTIALITE = {
               </Tr>
               <Tr>
                 <Td label="Données">Critères de recherche (consommation, GES, étage, surface, année, date du DPE, arrondissement, niveaux, énergie finale) et résultats</Td>
-                <Td label="Pourquoi">Calculer les résultats, afficher ton historique « Mes recherches », compter ton quota mensuel</Td>
+                <Td label="Pourquoi">Calculer les résultats, afficher ton historique « Mes recherches »{LEGAL.quotaMensuel ? ', compter ton quota mensuel' : ''}</Td>
                 <Td label="Base légale">Exécution du service demandé</Td>
               </Tr>
               <Tr>
@@ -202,6 +202,7 @@ export const CONFIDENTIALITE = {
             <Dt>Vercel Inc. (États-Unis) : hébergement de l'application.</Dt>
             <Dt>Supabase (base de données et authentification) : données hébergées dans la région de {LEGAL.supabaseRegion}.</Dt>
             <Dt>Brevo (France) : envoi des e-mails de connexion. Le service de messagerie peut compter les clics sur le lien de connexion.</Dt>
+            <Dt>IGN (Géoplateforme, data.geopf.fr) : fond de carte. Il reçoit l'adresse IP de ton navigateur quand la carte se charge.</Dt>
             {LEGAL.offrePayante && <Dt>Stripe : paiement des abonnements.</Dt>}
           </UL>
           <P>
@@ -217,7 +218,7 @@ export const CONFIDENTIALITE = {
       body: (
         <UL>
           <Dt>Compte, recherches et choix : tant que le compte existe, puis effacement sous 30 jours après la demande de suppression.</Dt>
-          <Dt>Compte inactif : suppression après 24 mois sans connexion, après préavis par e-mail.</Dt>
+          {LEGAL.suppressionInactivite && <Dt>Compte inactif : suppression après 24 mois sans connexion, après préavis par e-mail.</Dt>}
           <Dt>Journaux techniques : selon la durée proposée par l'hébergeur, au plus 12 mois.</Dt>
           {LEGAL.offrePayante && <Dt>Factures : 10 ans (obligation comptable).</Dt>}
         </UL>
@@ -228,9 +229,10 @@ export const CONFIDENTIALITE = {
       title: 'Cookies et traceurs',
       body: (
         <P>
-          Le site utilise uniquement des cookies strictement nécessaires : la session de connexion et le brouillon de recherche. Ils ne
-          nécessitent pas de consentement. Aucun outil de mesure d'audience ni aucun cookie publicitaire n'est utilisé. Si un outil de
-          mesure est ajouté plus tard, cette page et un bandeau de consentement seront mis à jour.
+          Le site utilise uniquement des cookies strictement nécessaires : la session de connexion. Ils ne nécessitent pas de
+          consentement. Le brouillon de recherche reste dans le stockage de ton navigateur et n'est pas envoyé à nos serveurs. Aucun outil
+          de mesure d'audience ni aucun cookie publicitaire n'est utilisé. Si un outil de mesure est ajouté plus tard, cette page et un
+          bandeau de consentement seront mis à jour.
         </P>
       ),
     },
@@ -314,8 +316,8 @@ export const CGU = {
       title: 'Compte',
       body: (
         <P>
-          L'inscription se fait par adresse e-mail et lien de connexion. Tu es responsable de l'accès à ta boîte e-mail. Tu peux supprimer
-          ton compte à tout moment depuis le site ou en écrivant à <Contact />.
+          L'inscription se fait par adresse e-mail et lien de connexion. Tu es responsable de l'accès à ta boîte e-mail. Tu peux demander
+          la suppression de ton compte et de tes données en écrivant à <Contact /> ; nous y donnons suite dans un délai d'un mois.
         </P>
       ),
     },

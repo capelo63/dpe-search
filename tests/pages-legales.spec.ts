@@ -52,6 +52,10 @@ for (const [path, title] of PAGES) {
       'Offres',
       'médiateur',
       'abonnement',
+      'quota', // quota mensuel : drapeau lib/legal.ts désactivé
+      '24 mois', // suppression automatique des comptes inactifs : drapeau désactivé
+      'préavis',
+      'depuis le site', // suppression du compte : sur demande par e-mail uniquement
     ]) {
       expect(text, `« ${forbidden} » ne doit pas être affiché`).not.toContain(forbidden);
     }
@@ -83,12 +87,20 @@ test('mentions légales : valeurs connues renseignées, nom commercial omis', as
   await expect(page.getByRole('link', { name: 'contact@whereislebien.fr' }).first()).toHaveAttribute('href', 'mailto:contact@whereislebien.fr');
 });
 
-test('confidentialité : tableau sans ligne « paiement », cookies sans mention de vérification', async ({ page }) => {
+test('confidentialité : tableau sans paiement ni quota, cookies de session seuls, IGN parmi les destinataires, durées sans les 24 mois', async ({ page }) => {
   await page.goto('/confidentialite');
   const text = await bodyText(page);
   expect(text).not.toContain('Données de paiement');
+  expect(text).toContain('Calculer les résultats, afficher ton historique « Mes recherches »');
   expect(text).toContain('Aucun outil de mesure d\'audience ni aucun cookie publicitaire n\'est utilisé.');
+  expect(text).toContain('uniquement des cookies strictement nécessaires : la session de connexion. Ils ne nécessitent pas de consentement.');
+  expect(text).toContain('Le brouillon de recherche reste dans le stockage de ton navigateur et n\'est pas envoyé à nos serveurs.');
+  expect(text).not.toContain('et le brouillon de recherche');
+  expect(text).toContain("IGN (Géoplateforme, data.geopf.fr) : fond de carte. Il reçoit l'adresse IP de ton navigateur quand la carte se charge.");
   expect(text).toContain('région de Paris (France)');
+  // Durées de conservation : le reste est gardé.
+  expect(text).toContain('Compte, recherches et choix : tant que le compte existe, puis effacement sous 30 jours après la demande de suppression.');
+  expect(text).toContain('Journaux techniques : selon la durée proposée par l\'hébergeur, au plus 12 mois.');
   await expect(page.getByRole('table')).toBeVisible();
   await expect(page.getByRole('row')).toHaveCount(5); // en-tête + 4 lignes
 });
@@ -110,6 +122,7 @@ test('CGU : numérotation continue sans « Offres », responsabilité sans offre
   const text = await bodyText(page);
   expect(text).toContain('limitée aux dommages directs, dans la mesure permise par la loi.');
   expect(text).toContain('Le consommateur peut saisir les tribunaux compétents.');
+  expect(text).toContain("Tu peux demander la suppression de ton compte et de tes données en écrivant à contact@whereislebien.fr ; nous y donnons suite dans un délai d'un mois.");
   expect(text).toContain('En créant un compte ou en utilisant le service, tu acceptes ces conditions.');
 });
 

@@ -27,6 +27,10 @@ export const LEGAL = {
   nomCommercial: null as string | null,
   /** Médiateur de la consommation { nom, coordonnees }. */
   mediateur: null as { nom: string; coordonnees: string } | null,
+  /** Quota mensuel de recherches mis en place (mention « compter ton quota mensuel » dans la politique de confidentialité). */
+  quotaMensuel: false,
+  /** Suppression automatique des comptes inactifs (24 mois, après préavis par e-mail) réellement en place. */
+  suppressionInactivite: false,
   /** Offre payante lancée : active la partie « Offres », les données de paiement, Stripe, les factures. */
   offrePayante: false,
 } as const;
