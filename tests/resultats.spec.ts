@@ -949,6 +949,14 @@ test.describe.serial('compteurs de requêtes BDNB sur les cas réels', () => {
     await expect(chave.getByTestId('building-facts')).toContainText('1950'); // année
     await expect(chave.getByTestId('view-building')).toHaveCount(0);
     expect(await bdnbCounts(page, keys)).toEqual([1, 0, 0, 0, 0, 0]);
+    // Rechargée : les infos du bâtiment (étages, logements, année) sont toujours là, enregistrées, sans nouvel appel ni bouton.
+    await page.reload();
+    const chaveRecharge = page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' });
+    await expect(chaveRecharge.getByTestId('building-facts')).toContainText('5');
+    await expect(chaveRecharge.getByTestId('building-facts')).toContainText('12');
+    await expect(chaveRecharge.getByTestId('building-facts')).toContainText('1950');
+    await expect(chaveRecharge.getByTestId('view-building')).toHaveCount(0);
+    expect(await bdnbCounts(page, keys)).toEqual([1, 0, 0, 0, 0, 0]);
     await page.getByTestId('refine-button').click();
     await expect(page.getByTestId('refine-done')).toBeVisible();
     expect(await bdnbCounts(page, keys)).toEqual([1, 1, 1, 1, 1, 1]);

@@ -2,7 +2,7 @@
 // timeout sur clé d'adresse seule, nb_log vs nb_log_rnc) découverts pendant
 // la vérification API.
 const BDNB_BASE = 'https://api.bdnb.io/v1/bdnb/donnees/batiment_groupe_complet';
-const USER_AGENT = 'dpe-search/0.1 (+contact: cyril@hugon.link)';
+const USER_AGENT = 'dpe-search/0.1 (+contact: contact@whereislebien.fr)';
 
 export type BdnbEnrichment = {
   batimentGroupeId: string;
