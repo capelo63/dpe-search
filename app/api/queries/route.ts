@@ -9,6 +9,7 @@ import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { loadReusableBuildings, type ReusedBuilding } from '@/lib/building-reuse';
 import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, missingColumn, stripColumns } from '@/lib/optional-columns';
 
 /**
@@ -170,7 +171,12 @@ export async function POST(request: Request) {
 
   // Niveaux calculés avec l'enrichissement BDNB, classement, PUIS limite aux
   // 100 meilleures adresses (jamais avant le classement).
-  const allCandidates = ademeMatches.map((m) => buildCandidate(queryId, m, primaryCodePostal));
+  // Données de bâtiment déjà obtenues par CET utilisateur (recherches précédentes, moins de 30 jours) : reprises sans appel BDNB.
+  const reusable = await loadReusableBuildings(
+    supabase,
+    ademeMatches.map((m) => m.identifiantBan).filter((k): k is string => !!k)
+  );
+  const allCandidates = ademeMatches.map((m) => buildCandidate(queryId, m, primaryCodePostal, m.identifiantBan ? reusable.get(m.identifiantBan) : undefined));
   const { keptIndexes, totalAddresses } = keepBestAddresses(
     allCandidates.map((candidate) => ({ candidate, score: scoreCandidate(scoringQuery, candidate) }))
   );
@@ -210,8 +216,8 @@ export async function POST(request: Request) {
   );
 }
 
-/** AdemeMatch -> candidat à persister (données du bâtiment vides : elles viennent de l'enrichissement à la demande). */
-function buildCandidate(queryId: string, m: AdemeMatch, fallbackCodePostal = ''): NewCandidate {
+/** AdemeMatch -> candidat à persister (données du bâtiment : reprises d'une recherche précédente de l'utilisateur, sinon vides — enrichissement à la demande). */
+function buildCandidate(queryId: string, m: AdemeMatch, fallbackCodePostal = '', reused?: ReusedBuilding): NewCandidate {
   return {
     queryId,
     ademeNumero: m.numeroDpe,
@@ -232,13 +238,13 @@ function buildCandidate(queryId: string, m: AdemeMatch, fallbackCodePostal = '')
     anneeConstructionAdeme: m.anneeConstruction,
     periodeConstruction: m.periodeConstruction,
     // Données du bâtiment : demandées à la demande (cf. POST /api/queries/[id]/enrich), jamais ici.
-    bdnbAnneeConstruction: null,
-    bdnbHauteurMoyenne: null,
-    bdnbSurfaceBatie: null,
-    bdnbNbLots: null,
-    bdnbNbNiveau: null,
-    bdnbDpeBatiment: null,
-    bdnbEnrichedAt: null,
+    bdnbAnneeConstruction: reused?.bdnbAnneeConstruction ?? null,
+    bdnbHauteurMoyenne: reused?.bdnbHauteurMoyenne ?? null,
+    bdnbSurfaceBatie: reused?.bdnbSurfaceBatie ?? null,
+    bdnbNbLots: reused?.bdnbNbLots ?? null,
+    bdnbNbNiveau: reused?.bdnbNbNiveau ?? null,
+    bdnbDpeBatiment: reused?.bdnbDpeBatiment ?? null,
+    bdnbEnrichedAt: reused?.bdnbEnrichedAt ?? null,
     status: 'a_verifier',
     notes: null,
   };

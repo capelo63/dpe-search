@@ -1081,3 +1081,136 @@ test('« Voir le bâtiment » en échec : message sur la carte, réessai possibl
   await expect(page.getByTestId('building-nonumber')).toHaveText('Numéro non précisé : bâtiment non identifiable.');
   expect(await bdnbCount(page, '13204_3496')).toBe(0);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Reprise des infos de bâtiment d'une recherche à l'autre (« Modifier la recherche » ne fait rien perdre) : aucune requête
+// BDNB pour un bâtiment déjà enrichi par le MÊME utilisateur (moins de 30 jours) ; les nouveaux bâtiments restent à la demande.
+// ---------------------------------------------------------------------------------------------------------------
+const REPRISE = { chercherToutMarseille: true, codesPostaux: [], emissionGes: 21 };
+
+test('reprise : nouvelle recherche après modification = aucun appel BDNB pour les bâtiments déjà vus, bouton seulement pour le nouveau', async ({ page }) => {
+  const keys = ['13204_RPR1_00001', '13204_RPR2_00001', '13204_RPR3_00001'];
+  await bdnbResetKeys(page, keys);
+  await signIn(page);
+  const a = await createQuery(page, { ...REPRISE, consoEp: 175, surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${a.body.queryId}`);
+  await expect(page.locator('[data-testid="result-card"]')).toHaveCount(2);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  expect(await bdnbCounts(page, keys)).toEqual([1, 1, 0]);
+
+  // « Modifier la recherche » : surface élargie, un 3e bâtiment (90 m²) apparaît.
+  const b = await createQuery(page, { ...REPRISE, consoEp: 175, surfaceApprox: 72, surfaceTolerancePct: 30 });
+  await page.goto(`/shortlist/${b.body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(3);
+  expect(await bdnbCounts(page, keys)).toEqual([1, 1, 0]); // création + affichage : aucune requête
+  const rpr1 = cards.filter({ hasText: 'Rpr1' });
+  const rpr3 = cards.filter({ hasText: 'Rpr3' });
+  await expect(rpr1.getByTestId('building-facts')).toContainText('1950');
+  await expect(rpr1.getByTestId('building-reused')).toHaveText('Reprises de ta recherche précédente');
+  await expect(rpr1.getByTestId('view-building')).toHaveCount(0); // déjà enrichi : pas de bouton
+  await expect(cards.filter({ hasText: 'Rpr2' }).getByTestId('building-reused')).toBeVisible();
+  await expect(rpr3.getByTestId('building-facts')).toHaveCount(0); // nouveau bâtiment : pas encore demandé
+  await expect(rpr3.getByTestId('building-reused')).toHaveCount(0);
+  await expect(rpr3.getByTestId('view-building')).toBeVisible();
+  // « Affiner » ne concerne que le bâtiment non enrichi : 1 requête de plus, les deux autres jamais refaits.
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  expect(await bdnbCounts(page, keys)).toEqual([1, 1, 1]);
+  await expect(rpr3.getByTestId('building-facts')).toContainText('1950');
+  await expect(rpr3.getByTestId('building-reused')).toHaveCount(0); // obtenu pendant CETTE recherche : pas une reprise
+  // Le bâtiment obtenu ici sera repris à son tour par la recherche suivante.
+  const c = await createQuery(page, { ...REPRISE, consoEp: 175, surfaceApprox: 72, surfaceTolerancePct: 30 });
+  await page.goto(`/shortlist/${c.body.queryId}`);
+  await expect(page.locator('[data-testid="building-reused"]')).toHaveCount(3);
+  await expect(page.getByTestId('refine-button')).toHaveCount(0); // plus rien à demander
+  expect(await bdnbCounts(page, keys)).toEqual([1, 1, 1]);
+});
+
+test('reprise : un critère BDNB saisi (année 1950) utilise les données reprises, sans aucun appel', async ({ page }) => {
+  const keys = ['13204_RPS1_00001', '13204_RPS2_00001'];
+  await bdnbResetKeys(page, keys);
+  await bdnbScript(page, keys[0], [{ status: 200, body: [bdnbRow({ annee_construction: 1900 })] }]);
+  await bdnbScript(page, keys[1], [{ status: 200, body: [bdnbRow({ annee_construction: 1950 })] }]);
+  await signIn(page);
+  const a = await createQuery(page, { ...REPRISE, consoEp: 176, surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${a.body.queryId}`);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
+
+  const b = await createQuery(page, { ...REPRISE, consoEp: 176, surfaceApprox: 55, surfaceTolerancePct: 15, anneeConstruction: 1950 });
+  await page.goto(`/shortlist/${b.body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(2);
+  // Classé d'emblée avec l'année reprise : 1950 confirmé en tête, 1900 contredit derrière.
+  await expect(cards.nth(0)).toContainText('Rps2');
+  await expect(cards.nth(0).getByTestId('confidence-badge')).toHaveText('Très probable');
+  await expect(cards.nth(1)).toContainText('Rps1');
+  await expect(cards.nth(1).getByTestId('confidence-badge')).toHaveText('Possible');
+  await expect(page.getByTestId('refine-criteria')).toHaveCount(0); // plus rien à appliquer
+  await expect(page.getByTestId('refine-button')).toHaveCount(0);
+  expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
+});
+
+test('reprise : jamais les données d’un autre utilisateur', async ({ page }) => {
+  const keys = ['13204_RPQ1_00001'];
+  await bdnbResetKeys(page, keys);
+  const payload = { ...REPRISE, consoEp: 177, surfaceApprox: 55, surfaceTolerancePct: 15 };
+  await signIn(page, 'u-reprise-x');
+  const x = await createQuery(page, payload);
+  await page.goto(`/shortlist/${x.body.queryId}`);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  expect(await bdnbCounts(page, keys)).toEqual([1]);
+
+  await signIn(page, 'u-reprise-y'); // autre utilisateur, même recherche, même bâtiment
+  const y = await createQuery(page, payload);
+  await page.goto(`/shortlist/${y.body.queryId}`);
+  await expect(page.locator('[data-testid="result-card"]')).toHaveCount(1);
+  await expect(page.getByTestId('building-facts')).toHaveCount(0);
+  await expect(page.getByTestId('building-reused')).toHaveCount(0);
+  await expect(page.getByTestId('view-building')).toBeVisible();
+  expect(await bdnbCounts(page, keys)).toEqual([1]); // aucune requête de plus, et rien repris
+  // Seul SON clic lui apporte les infos (le cache mémoire du serveur, données publiques de la BDNB, peut lui épargner la requête réseau).
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  await expect(page.getByTestId('building-facts')).toHaveCount(1);
+  await expect(page.getByTestId('building-reused')).toHaveCount(0);
+
+  await signIn(page, 'u-reprise-x'); // le premier retrouve ses propres données
+  const x2 = await createQuery(page, payload);
+  await page.goto(`/shortlist/${x2.body.queryId}`);
+  await expect(page.getByTestId('building-reused')).toHaveCount(1);
+  expect(await bdnbCounts(page, keys)).toEqual([1]);
+});
+
+test('reprise : « absent de la BDNB » (daté) est repris ; un échec ne l’est jamais', async ({ page }) => {
+  const keys = ['13204_RPA1_00001', '13204_RPA2_00001'];
+  await bdnbResetKeys(page, keys);
+  await bdnbScript(page, keys[0], [{ status: 200, body: [] }]); // réponse vide authentique : absent
+  await bdnbScript(page, keys[1], [{ status: 504 }, { status: 200, body: [bdnbRow({ annee_construction: 1960 })] }]); // échec, puis succès au réessai
+  await signIn(page);
+  const payload = { ...REPRISE, consoEp: 178, surfaceApprox: 55, surfaceTolerancePct: 15 };
+  const a = await createQuery(page, payload);
+  await page.goto(`/shortlist/${a.body.queryId}`);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('bdnb-error')).toBeVisible();
+  expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
+
+  const b = await createQuery(page, payload);
+  await page.goto(`/shortlist/${b.body.queryId}`);
+  const cards = page.locator('[data-testid="result-card"]');
+  const rpa1 = cards.filter({ hasText: 'Rpa1' });
+  const rpa2 = cards.filter({ hasText: 'Rpa2' });
+  await expect(rpa1.getByTestId('building-absent')).toContainText('Bâtiment absent de la base nationale.'); // absence reprise
+  await expect(rpa1.getByTestId('view-building')).toHaveCount(0);
+  await expect(rpa2.getByTestId('building-facts')).toHaveCount(0); // l'échec n'a rien laissé
+  await expect(rpa2.getByTestId('view-building')).toBeVisible();
+  expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  expect(await bdnbCounts(page, keys)).toEqual([1, 2]); // seul l'échec est redemandé
+  await expect(rpa2.getByTestId('building-facts')).toContainText('1960');
+});

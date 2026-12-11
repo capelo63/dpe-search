@@ -150,6 +150,12 @@ const ADEME_BDNB = [
   // 164 : échec 504 puis succès ; 165 : 429 puis succès ; 166 : 429 persistant ; 167 : « Voir le bâtiment » en échec ;
   // 168 : bâtiment absent de la BDNB (réponse vide) ; 169 : adresse sans numéro de voie.
   bdnbLigne(164, 'ERR', 1), bdnbLigne(165, 'RLM', 1), bdnbLigne(166, 'RLP', 1), bdnbLigne(167, 'CRT', 1), bdnbLigne(168, 'ABS', 1),
+  // 175-178 : reprise des infos de bâtiment d'une recherche à l'autre (RPR : 3 bâtiments, le 3e seulement à 90 m² ; RPS : classement ;
+  // RPQ : isolation entre utilisateurs ; RPA : « absent » repris, échec jamais repris).
+  bdnbLigne(175, 'RPR', 1), bdnbLigne(175, 'RPR', 2), bdnbLigne(175, 'RPR', 3, 90),
+  bdnbLigne(176, 'RPS', 1), bdnbLigne(176, 'RPS', 2),
+  bdnbLigne(177, 'RPQ', 1),
+  bdnbLigne(178, 'RPA', 1), bdnbLigne(178, 'RPA', 2),
   ademe({ numero_dpe: '2613EB169NUM1', identifiant_ban: '13204_3496', adresse_ban: 'Rue sans numero 13004 Marseille', conso_5_usages_par_m2_ep: 169, emission_ges_5_usages_par_m2: 21, surface_habitable_logement: 55, _geopoint: '43.3501,5.4401' }),
 ];
 // Cas SeLoger : conso 172, GES 26, surface 50 m², tout Marseille. Les DPE indiquent l'étage 0
@@ -351,7 +357,7 @@ http
         if (row && row.notes === '__colonne-energie-absente__' && 'energie_finale_kwh' in row) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'energie_finale_kwh' column of 'dpe_search_query' in the schema cache" });
         if (row && row.notes === '__colonne-niveaux-absente__' && 'nb_niveaux' in row) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'nb_niveaux' column of 'dpe_search_query' in the schema cache" });
         const id = `q-created-${++seq}`;
-        store.dpe_search_query.set(id, { ...query(id), ...row, id });
+        store.dpe_search_query.set(id, { ...query(id), created_at: new Date().toISOString(), ...row, id });
         return send(res, 201, { id });
       }
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
@@ -380,6 +386,20 @@ http
         const hit = pool.filter((c) => eqs.every(([k, v]) => String(c[k]) === v.slice(3)));
         hit.forEach((c) => Object.assign(c, body));
         return send(res, 200, hit);
+      }
+      // Lecture « bâtiments déjà enrichis » (reprise) : sans filtre query_id, la RLS du propriétaire limite aux recherches
+      // de l'utilisateur du jeton (policy dpe_candidate_select_own) ; les fixtures statiques n'en font pas partie.
+      const inKeys = u.searchParams.get('identifiant_ban');
+      if (inKeys && inKeys.startsWith('in.(') && !u.searchParams.get('query_id')) {
+        let sub = 'u1';
+        try { sub = JSON.parse(Buffer.from((req.headers.authorization || '').split('.')[1] || '', 'base64url').toString()).sub || 'u1'; } catch {}
+        const keys = inKeys.slice(4, -1).split(',').map((k) => k.replace(/^"|"$/g, ''));
+        const since = (u.searchParams.get('bdnb_enriched_at') || '').match(/gte\.(.+)/)?.[1];
+        const mine = (c) => store.dpe_search_query.get(c.query_id)?.user_id === sub;
+        const rows = store.dpe_candidate
+          .filter((c) => mine(c) && keys.includes(c.identifiant_ban) && c.bdnb_enriched_at && (!since || c.bdnb_enriched_at >= since))
+          .sort((a, b) => String(b.bdnb_enriched_at).localeCompare(String(a.bdnb_enriched_at)));
+        return send(res, 200, rows);
       }
       const qid = (u.searchParams.get('query_id') || '').replace('eq.', '');
       if (qid === 'q-erreur-serveur') return send(res, 500, { message: 'detail-interne-secret' });

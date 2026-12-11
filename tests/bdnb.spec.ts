@@ -195,3 +195,46 @@ test('plan : « Voir le bâtiment » = la seule clé du candidat ; sans numéro 
   expect(none.targets).toHaveLength(0);
   expect(none.noNumber).toBe(true);
 });
+
+
+// --- Reprise des infos de bâtiment d'une recherche précédente (lib/building-reuse.ts) ---
+import { pickReusable, isReusedFromPrevious, type ReusableRow } from '../lib/building-reuse';
+
+const reuseRow = (key: string, at: string | null, annee: number | null = 1950): ReusableRow => ({
+  identifiant_ban: key,
+  bdnb_annee_construction: annee,
+  bdnb_hauteur_moyenne: null,
+  bdnb_surface_batie: null,
+  bdnb_nb_lots: 12,
+  bdnb_nb_niveau: 5,
+  bdnb_dpe_batiment: null,
+  bdnb_enriched_at: at,
+});
+
+test('reprise : 30 jours au plus, la plus récente gagne, « absent » daté repris, non datée (échec) jamais, autres clés ignorées', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const day = (n: number) => new Date(now.getTime() - n * 24 * 3600 * 1000).toISOString();
+  const out = pickReusable(
+    [
+      reuseRow('13204_A', day(29)), // dans la limite
+      reuseRow('13204_B', day(31)), // trop ancien
+      reuseRow('13204_C', day(10), 1900),
+      reuseRow('13204_C', day(2), 1950), // plus récent : gagne
+      reuseRow('13204_D', day(5), null), // « absent de la BDNB » daté : repris (valeurs nulles)
+      reuseRow('13204_E', null), // jamais enrichi / échec (rien d'enregistré) : jamais repris
+      reuseRow('13204_X', day(1)), // clé non demandée
+    ],
+    ['13204_A', '13204_B', '13204_C', '13204_D', '13204_E'],
+    now
+  );
+  expect([...out.keys()].sort()).toEqual(['13204_A', '13204_C', '13204_D']);
+  expect(out.get('13204_C')?.bdnbAnneeConstruction).toBe(1950);
+  expect(out.get('13204_D')?.bdnbAnneeConstruction).toBeNull();
+  expect(out.get('13204_D')?.bdnbEnrichedAt).toBe(day(5)); // la date d'origine est conservée
+});
+
+test('reprise : « reprise » = donnée antérieure à la création de la recherche', () => {
+  expect(isReusedFromPrevious('2026-12-10T10:00:00Z', '2026-12-11T10:00:00Z')).toBe(true);
+  expect(isReusedFromPrevious('2026-12-11T10:05:00Z', '2026-12-11T10:00:00Z')).toBe(false);
+  expect(isReusedFromPrevious(null, '2026-12-11T10:00:00Z')).toBe(false);
+});
