@@ -269,6 +269,13 @@ test.describe('Recoupement conso / GES entre les deux panneaux', () => {
     expect(out.decisions.find((x) => x.field === 'gesKg')!.candidates).toBeUndefined();
   });
 
+  test('capture réelle Leboncoin (« Performance énergétique », 172 / 26, « Après le 1er juillet 2021 ») : valeurs ancrées, ni surface, ni étage, ni année', () => {
+    const out = parseCapture(load('real-leboncoin'), TODAY);
+    expect(out.extracted).toMatchObject({ consoKwh: 172, gesKg: 26, surface: null, etage: null, anneeConstruction: null, energieFinaleKwh: null });
+    expect(out.extracted.reliability.consoKwh).toBe('ancre');
+    expect(out.extracted.reliability.gesKg).toBe('ancre');
+  });
+
   test('non-régression SeLoger / Bien’ici / Figaro : mêmes valeurs et mêmes fiabilités qu’avant', () => {
     const real = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/ocr/_reference-fiabilites.json'), 'utf8')) as Record<string, [number, number, string, string]>;
     // Référence = sortie du parseur avant ce changement (fichier généré sur main) : valeurs ET fiabilités identiques.
@@ -299,7 +306,7 @@ test.describe('Énergie finale annuelle : unité quelconque, grandeur et context
   });
 
   test('fixtures sans total annuel (réelles SeLoger / Figaro, aberrantes, colle-virgule…) : énergie finale nulle', () => {
-    for (const n of ['real-seloger', 'real-figaro', 'real-figaro-ges25', 'aberrantes', 'colle-virgule', 'floue', 'sans-rapport', 'classes-seules', 'figaro-fenetre']) {
+    for (const n of ['real-seloger', 'real-leboncoin', 'real-figaro', 'real-figaro-ges25', 'aberrantes', 'colle-virgule', 'floue', 'sans-rapport', 'classes-seules', 'figaro-fenetre']) {
       const e = run(n);
       expect(e.energieFinaleKwh, n).toBeNull();
       expect(e.reliability.energieFinaleKwh, n).toBe('absent');
