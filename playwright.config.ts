@@ -74,6 +74,8 @@ export default defineConfig({
         NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
         NODE_OPTIONS: '--require ./tests/fixtures/redirect-external-fetch.cjs',
         NEXT_DIST_DIR: '.next-resultats',
+        // Nouvel essai espacé après un 429 BDNB : délai court en test.
+        BDNB_RETRY_DELAY_MS: '40',
       },
     },
   ],

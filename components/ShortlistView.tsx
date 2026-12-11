@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
 import { fmt, scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
+import { planEnrichment } from '@/lib/enrich-plan';
+import { candidateFromRow, type CandidateRow } from '@/lib/db';
 import { applyUniquenessRule, groupCandidates, groupKey, rankGroups, type CandidateGroup } from '@/lib/group';
 import { FiltresDynamiques, type Filters, type FilterBounds } from './FiltresDynamiques';
 import { CarteCandidats } from './CarteCandidats';
@@ -11,6 +13,23 @@ import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
 import { COPY, dominantDistrict, noMatchSubtitle, resultsSubtitle } from '@/lib/copy';
+
+function boundsOf(candidates: Candidate[]): FilterBounds {
+  const niveaux = candidates.map((c) => c.bdnbNbNiveau).filter((v): v is number => v != null);
+  const annees = candidates.map((c) => c.bdnbAnneeConstruction).filter((v): v is number => v != null);
+  const lots = candidates.map((c) => c.bdnbNbLots).filter((v): v is number => v != null);
+  // Bornes suggérées par le brief (1-6 / 1850-2020 / 1-50), étendues si un
+  // candidat réel les dépasse — sinon un candidat pourrait être masqué dès
+  // l'état initial du filtre par un plafond de slider trop bas.
+  return {
+    nbNiveau: { min: 1, max: Math.max(6, ...niveaux) },
+    annee: { min: 1850, max: Math.max(2020, ...annees) },
+    nbLots: { min: 1, max: Math.max(50, ...lots) },
+  };
+}
+
+type EnrichState = 'idle' | 'loading' | 'error' | 'ratelimited' | 'done';
+type EnrichResponse = { updated: CandidateRow[]; requests: number; found: number; absent: number; failed: number; rateLimited: boolean; noNumber: boolean };
 
 export function ShortlistView({
   query,
@@ -39,19 +58,9 @@ export function ShortlistView({
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
   const [showDiscarded, setShowDiscarded] = useState(false);
 
-  const bounds = useMemo<FilterBounds>(() => {
-    const niveaux = candidates.map((c) => c.bdnbNbNiveau).filter((v): v is number => v != null);
-    const annees = candidates.map((c) => c.bdnbAnneeConstruction).filter((v): v is number => v != null);
-    const lots = candidates.map((c) => c.bdnbNbLots).filter((v): v is number => v != null);
-    // Bornes suggérées par le brief (1-6 / 1850-2020 / 1-50), étendues si un
-    // candidat réel les dépasse — sinon un candidat pourrait être masqué dès
-    // l'état initial du filtre par un plafond de slider trop bas.
-    return {
-      nbNiveau: { min: 1, max: Math.max(6, ...niveaux) },
-      annee: { min: 1850, max: Math.max(2020, ...annees) },
-      nbLots: { min: 1, max: Math.max(50, ...lots) },
-    };
-  }, [candidates]);
+  const bounds = useMemo<FilterBounds>(() => boundsOf(candidates), [candidates]);
+  const candidatesRef = useRef(candidates);
+  candidatesRef.current = candidates;
 
   const surfaceReference = surfaceTarget(query);
 
@@ -113,10 +122,12 @@ export function ShortlistView({
     groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === key)));
   const noDateMatch = Boolean(effectiveQuery.dateDpe) && groups.length > 0 && !hasConfirmed('date');
   const noSurfaceMatch = surfaceReference != null && groups.length > 0 && !hasConfirmed('surface');
-  const BDNB_KEYS = ['annee', 'niveaux', 'niveauxTotal', 'lots'];
-  const bdnbUnavailable = groups.some((g) =>
-    g.members.some((m) => m.unverified.some((c) => BDNB_KEYS.includes(c.key)))
-  );
+  // Critères saisis qui dépendent de la BDNB : le bandeau propose de les appliquer.
+  const bdnbCriteria = [
+    query.anneeConstruction != null ? "l'année" : null,
+    query.nbNiveaux != null || query.nbNiveauMax != null ? 'le nombre de niveaux' : null,
+    query.nbLotsMin != null || query.nbLotsMax != null ? 'le nombre de lots' : null,
+  ].filter((v): v is string => v != null);
   // Titre et sous-titre : calculés sur les adresses AFFICHÉES (`ranked` : après « Affiner les filtres » et
   // « Écarter »), donc ils suivent ces changements. Le niveau des adresses (règle d'unicité comprise) est
   // celui de `groups`.
@@ -173,6 +184,83 @@ export function ShortlistView({
     setSelectedId(id);
     setMobileView('map');
   }, []);
+
+  // --- Données du bâtiment (BDNB) : à la demande seulement, jamais au chargement de la page. ---
+  const [enrich, setEnrich] = useState<EnrichState>('idle');
+  const [cardState, setCardState] = useState<Record<string, 'loading' | 'error' | 'ratelimited' | 'nonumber'>>({});
+  const inFlight = useRef(false);
+  const pendingTargets = useMemo(() => planEnrichment(query, candidates).targets.length, [query, candidates]);
+
+  const mergeEnriched = useCallback((rows: CandidateRow[]) => {
+    if (rows.length === 0) return;
+    const bdnbOf = new Map(rows.map((r) => [r.id, candidateFromRow(r)]));
+    const prev = candidatesRef.current;
+    const next = prev.map((c) => {
+      const u = bdnbOf.get(c.id);
+      return u
+        ? {
+            ...c,
+            bdnbAnneeConstruction: u.bdnbAnneeConstruction,
+            bdnbHauteurMoyenne: u.bdnbHauteurMoyenne,
+            bdnbSurfaceBatie: u.bdnbSurfaceBatie,
+            bdnbNbLots: u.bdnbNbLots,
+            bdnbNbNiveau: u.bdnbNbNiveau,
+            bdnbDpeBatiment: u.bdnbDpeBatiment,
+            bdnbEnrichedAt: u.bdnbEnrichedAt,
+          }
+        : c;
+    });
+    // Les curseurs encore « grands ouverts » suivent les nouvelles bornes : un bâtiment à 10 niveaux ne doit pas être masqué.
+    const oldB = boundsOf(prev);
+    const newB = boundsOf(next);
+    setFilters((f) => ({
+      ...f,
+      nbNiveauMax: f.nbNiveauMax >= oldB.nbNiveau.max ? newB.nbNiveau.max : f.nbNiveauMax,
+      anneeConstructionMax: f.anneeConstructionMax >= oldB.annee.max ? newB.annee.max : f.anneeConstructionMax,
+      nbLotsMax: f.nbLotsMax >= oldB.nbLots.max ? newB.nbLots.max : f.nbLotsMax,
+    }));
+    setCandidates(next);
+  }, []);
+
+  async function callEnrich(candidateId?: string): Promise<EnrichResponse | null> {
+    try {
+      const res = await fetch(`/api/queries/${query.id}/enrich`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(candidateId ? { candidateId } : {}),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as EnrichResponse;
+    } catch {
+      return null;
+    }
+  }
+
+  async function handleRefine() {
+    if (inFlight.current) return; // un seul appel à la fois : un second clic ne relance rien
+    inFlight.current = true;
+    setEnrich('loading');
+    const data = await callEnrich();
+    inFlight.current = false;
+    if (!data) return setEnrich('error');
+    mergeEnriched(data.updated);
+    setEnrich(data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : 'done');
+  }
+
+  async function handleViewBuilding(group: CandidateGroup) {
+    const id = group.primary.id;
+    if (cardState[id] === 'loading') return;
+    setCardState((s) => ({ ...s, [id]: 'loading' }));
+    const data = await callEnrich(id);
+    const settle = (v: 'error' | 'ratelimited' | 'nonumber' | null) =>
+      setCardState((s) => {
+        const { [id]: _drop, ...rest } = s;
+        return v ? { ...rest, [id]: v } : rest;
+      });
+    if (!data) return settle('error');
+    mergeEnriched(data.updated);
+    settle(data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : data.noNumber ? 'nonumber' : null);
+  }
 
   async function patchStatus(ids: string[], nextStatus: CandidateStatus) {
     const previous = candidates;
@@ -324,10 +412,21 @@ export function ShortlistView({
         </div>
       )}
 
-      {bdnbUnavailable && (
-        <p data-testid="bdnb-notice" role="status" className="text-sm text-muted-foreground">
-          {COPY.results.bdnbUnavailable}
-        </p>
+      {(pendingTargets > 0 || enrich !== 'idle') && (
+        <div role="status" data-testid="refine-bar" className="flex flex-wrap items-center gap-3 rounded-field bg-secondary px-4 py-3 text-sm text-ink">
+          {bdnbCriteria.length > 0 && pendingTargets > 0 && (
+            <p data-testid="refine-criteria" className="font-bold">{COPY.results.refineCriteria(bdnbCriteria.join(', ').replace(/, ([^,]*)$/, ' et $1'))}</p>
+          )}
+          {pendingTargets > 0 && (
+            <Button type="button" variant="secondary" data-testid="refine-button" onClick={handleRefine} disabled={enrich === 'loading'}>
+              {enrich === 'loading' ? COPY.results.refineLoading : COPY.results.refineButton}
+            </Button>
+          )}
+          {enrich === 'loading' && <span data-testid="refine-loading" className="text-muted-foreground">{COPY.results.refineLoading}</span>}
+          {enrich === 'error' && <p data-testid="bdnb-error" className="font-bold text-destructive">{COPY.results.buildingError}</p>}
+          {enrich === 'ratelimited' && <p data-testid="bdnb-ratelimited" className="font-bold text-destructive">{COPY.results.buildingRateLimited}</p>}
+          {enrich === 'done' && pendingTargets === 0 && <p data-testid="refine-done">{COPY.results.refineDone}</p>}
+        </div>
       )}
 
       {ranked.length === 0 ? (
@@ -355,6 +454,8 @@ export function ShortlistView({
                   onLocate={() => handleLocate(g.primary.id)}
                   onToggleKept={() => handleToggleKept(g)}
                   onToggleDiscarded={() => handleToggleDiscarded(g)}
+                  buildingState={cardState[g.primary.id] ?? (g.primary.bdnbEnrichedAt != null ? 'loaded' : 'idle')}
+                  onViewBuilding={() => handleViewBuilding(g)}
                 />
               ))}
             </div>

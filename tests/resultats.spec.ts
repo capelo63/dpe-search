@@ -2,11 +2,11 @@ import { test, expect, type Page } from '@playwright/test';
 
 // Écran de résultats (/shortlist/[queryId]) contre un FAUX BACKEND
 // (tests/fixtures/mock-backend.cjs : API Supabase en mémoire, ADEME et BDNB
-// simulés, BDNB répondant toujours 504). Deux types de scénarios :
+// simulés ; BDNB scriptée par clé et comptée, jamais appelée sans clic). Deux types de scénarios :
 //  - fixtures statiques lues directement (étage seul, Boisson) ;
 //  - parcours réel POST /api/queries -> page résultats, ADEME simulé avec les
-//    vraies valeurs du cas Bien'ici, BDNB en panne : la recherche doit
-//    aboutir (201, pas de 500), critères BDNB « non vérifiés » et message.
+//    vraies valeurs du cas Bien'ici, sans appel BDNB : la recherche aboutit sur
+//    l'ADEME seule, critères BDNB « non vérifiés » et bandeau pour les appliquer.
 // Le middleware vérifie la session via /auth/v1/user du faux backend ; le
 // jeton n'est pas signé (le faux backend ne le contrôle pas).
 
@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
 
-test('cas Bien\'ici (parcours réel, BDNB en 504) : 6 cartes, « 2 diagnostics », aucun logement ne correspond', async ({ page }) => {
+test('cas Bien\'ici (parcours réel, aucun appel BDNB) : 6 cartes, « 2 diagnostics », aucun logement ne correspond', async ({ page }) => {
   const { status, body } = await createQuery(page, {
     consoEp: 148,
     emissionGes: 32,
@@ -58,9 +58,9 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 6 cartes, « 2 diagnostics �
     anneeConstruction: 1950,
   });
 
-  // La recherche aboutit malgré BDNB en 504 : pas de 500, échec compté.
+  // La recherche aboutit sur l'ADEME seule : aucune donnée du bâtiment n'est demandée.
   expect(status).toBe(201);
-  expect(body.bdnbFailures).toBeGreaterThanOrEqual(1);
+  expect(body.bdnbFailures).toBeUndefined();
   // 10 lignes ADEME dans la fenêtre de lecture (dont Duclaux et ses voisines du 4e), 2 écartées par la fenêtre de surface
   // (Clemenceau 76,9 m²) : 7 candidats, 6 adresses (Fissiaux : 2 diagnostics, une seule carte).
   expect(body.candidateCount).toBe(7);
@@ -122,10 +122,10 @@ test('cas Bien\'ici (parcours réel, BDNB en 504) : 6 cartes, « 2 diagnostics �
   await expect(roux).not.toContainText('diagnostics');
   await expect(deiss).not.toContainText('diagnostics');
 
-  // Critères contredits affichés ; étage confirmé ; BDNB indisponible -> non vérifié + message.
+  // Critères contredits affichés ; étage confirmé ; données du bâtiment non demandées -> non vérifié + bandeau pour les appliquer.
   await expect(fissiaux).toContainText('Contredit');
   await expect(fissiaux).toContainText('Rez-de-chaussée');
-  await expect(page.locator('[data-testid="bdnb-notice"]')).toContainText('n\'ont pas pu être récupérées');
+  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-les pour affiner.");
   await expect(deiss).toContainText('Non vérifié');
 
   // La date est corrigeable dans « Affiner les filtres » : quand elle correspond (Impasse Fissiaux), le sous-titre ne la nomme plus.
@@ -141,14 +141,13 @@ test('cas Boisson (non-régression, données BDNB présentes) : « Très probabl
   await expect(cards.first()).toContainText('25 Boulevard Boisson');
   await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
   await expect(page.locator('[data-testid="no-match-notice"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid="bdnb-notice"]')).toHaveCount(0);
   await expect(cards.first()).not.toContainText('Contredit');
   await expect(cards.first()).not.toContainText('Non vérifié');
   await expect(cards.first()).toContainText('Surface 86 m² (±2 %)');
   await expect(cards.first()).toContainText('Construit en 1900');
 });
 
-test('cas Boisson (parcours réel, BDNB en 504) : la recherche aboutit, reste « Très probable », critères BDNB non vérifiés + message', async ({ page }) => {
+test('cas Boisson (parcours réel, aucun appel BDNB) : la recherche aboutit, reste « Très probable », critères BDNB non vérifiés + bandeau pour les appliquer', async ({ page }) => {
   const { status, body } = await createQuery(page, {
     consoEp: 206,
     emissionGes: 8,
@@ -160,8 +159,8 @@ test('cas Boisson (parcours réel, BDNB en 504) : la recherche aboutit, reste «
     nbLotsMax: 15,
     anneeConstruction: 1900,
   });
-  expect(status).toBe(201); // jamais 500 quand BDNB est en panne
-  expect(body.bdnbFailures).toBe(1);
+  expect(status).toBe(201);
+  expect(body.bdnbFailures).toBeUndefined();
 
   await page.goto(`/shortlist/${body.queryId}`);
   const card = page.locator('[data-testid="result-card"]').first();
@@ -169,7 +168,7 @@ test('cas Boisson (parcours réel, BDNB en 504) : la recherche aboutit, reste «
   await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable'); // la surface (85,9 m²) est confirmée
   await expect(card).toContainText('Non vérifié');
   await expect(card).toContainText('Immeuble de 3 niveaux max');
-  await expect(page.locator('[data-testid="bdnb-notice"]')).toBeVisible();
+  await expect(page.getByTestId('refine-criteria')).toHaveText('Tu as indiqué l\'année, le nombre de niveaux et le nombre de lots : applique-les pour affiner.');
   // Un candidat « Très probable » : titre habituel, sous-titre habituel.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Le bien is in the quartier !');
   await expect(page.locator('[data-testid="results-subtitle"]')).toContainText('1 adresse très probable');
@@ -680,7 +679,7 @@ test('nbNiveaux enregistré : refusé hors 1..60, accepté sinon (pastille « N 
   const ok = await createQuery(page, { ...BIENICI_REEL, nbNiveaux: 6 });
   expect(ok.status).toBe(201);
   expect(ok.body.degraded).toBeUndefined();
-  // Pastille dans la rangée de critères, et libellé à deux sources (BDNB indisponible dans ce mock : « non renseigné »).
+  // Pastille dans la rangée de critères, et libellé à deux sources (données du bâtiment non demandées : « non renseigné »).
   await page.goto(`/shortlist/${ok.body.queryId}`);
   await expect(page.getByText('6 niveaux', { exact: true })).toBeVisible();
   await expect(page.locator('[data-testid="result-card"]').first()).toContainText("Niveaux : 6 dans l'annonce, non renseigné dans la BDNB");
@@ -883,4 +882,194 @@ test('plusieurs adresses « Possible » sans surface : « Ajoute la surface pour
   const avec = await createQuery(page, { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15 });
   await page.goto(`/shortlist/${avec.body.queryId}`);
   await expect(page.getByTestId('add-surface-notice')).toHaveCount(0);
+});
+
+// --- Données du bâtiment (BDNB) à la demande : jamais d'appel sans clic, un clic déjà fait n'est pas refait ---
+const MOCK = 'http://127.0.0.1:4010';
+const bdnbRow = (extra: Record<string, unknown> = {}) => ({ batiment_groupe_id: 'bg', libelle_adr_principale_ban: 'x', hauteur_mean: 15, annee_construction: 1950, nb_log: 12, nb_log_rnc: null, nb_niveau: 5, surface_emprise_sol: 200, classe_bilan_dpe: 'D', ...extra });
+const bdnbScript = (page: Page, key: string, responses: { status: number; body?: unknown; headers?: Record<string, string> }[]) => page.request.post(`${MOCK}/__bdnb`, { data: { key, responses } });
+const bdnbReset = (page: Page, prefix: string) => page.request.post(`${MOCK}/__bdnb`, { data: { reset: prefix } });
+const bdnbResetKeys = (page: Page, keys: string[]) => Promise.all(keys.map((k) => bdnbReset(page, k)));
+const bdnbCount = async (page: Page, key: string) => ((await (await page.request.get(`${MOCK}/__bdnb?prefix=${key}`)).json()) as { byKey: Record<string, number> }).byKey[key] ?? 0;
+const bdnbCounts = async (page: Page, keys: string[]) => Promise.all(keys.map((k) => bdnbCount(page, k)));
+const cardsOrder = (page: Page) => page.locator('[data-testid="result-card"]').evaluateAll((els) => els.map((e) => `${(e.querySelector('p.font-extrabold') as HTMLElement | null)?.innerText ?? ''}|${(e.querySelector('[data-testid="confidence-badge"]') as HTMLElement | null)?.innerText ?? ''}`));
+const enrichApi = async (page: Page, queryId: string, data: Record<string, unknown> = {}) => (await page.request.post(`/api/queries/${queryId}/enrich`, { data })).json();
+
+// Série : ces quatre scénarios partagent des clés de bâtiment (Duclaux, SeLoger, Figaro, Chave) et leurs compteurs.
+test.describe.serial('compteurs de requêtes BDNB sur les cas réels', () => {
+  test('aucun appel BDNB sans clic : recherche et page de résultats (Duclaux 148/32, SeLoger 172/26, Figaro 177/29, Chave)', async ({ page }) => {
+    const keys = ['13204_1900_00301', '13204_9100_00019', '13204_700_00007', '13204_5200_00012', '13204_5300_00003', '13204_5500_00005', '13204_6100_00021', '13204_6200_00008', '13204_2400_00039', '13204_2401_00012', '13204_2403_00021', '13204_3015_00014'];
+    await bdnbResetKeys(page, keys);
+    for (const payload of [BIENICI_REEL, SELOGER, { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15 }]) {
+      const { status, body } = await createQuery(page, payload);
+      expect(status).toBe(201);
+      expect(body.bdnbFailures).toBeUndefined();
+      await page.goto(`/shortlist/${body.queryId}`);
+      await expect(page.locator('[data-testid="result-card"]').first()).toBeVisible();
+      await expect(page.getByTestId('refine-button')).toBeVisible(); // proposé, pas déclenché
+    }
+    expect(await bdnbCounts(page, keys)).toEqual(keys.map(() => 0));
+  });
+
+  test('Figaro (aucun critère BDNB saisi) : « Affiner » interroge 2 bâtiments, le classement est identique avant et après, un second clic ne rappelle rien', async ({ page }) => {
+    const keys = ['13204_6100_00021', '13204_6200_00008'];
+    await bdnbResetKeys(page, keys);
+    const { body } = await createQuery(page, { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15 });
+    await page.goto(`/shortlist/${body.queryId}`);
+    await expect(page.getByTestId('refine-criteria')).toHaveCount(0); // aucun critère dépendant de la BDNB saisi
+    await expect(page.locator('[data-testid="building-facts"]')).toHaveCount(0); // ni étages, ni logements, ni année avant le clic
+    const avant = await cardsOrder(page);
+    await page.getByTestId('refine-button').click();
+    await expect(page.getByTestId('refine-done')).toHaveText('Classement affiné avec les données du bâtiment.');
+    expect(await cardsOrder(page)).toEqual(avant); // rien n'est saisi qui dépende de la BDNB : même classement
+    await expect(page.getByText('Étages', { exact: true })).toHaveCount(2); // mais les infos du bâtiment apparaissent
+    await expect(page.locator('[data-testid="building-facts"]')).toHaveCount(2);
+    expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
+    // Plus de bouton ; un appel direct ne refait rien.
+    await expect(page.getByTestId('refine-button')).toHaveCount(0);
+    const again = await enrichApi(page, body.queryId);
+    expect(again).toMatchObject({ requests: 0, found: 0, absent: 0, failed: 0 });
+    expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
+    // Rechargée : les données restent (enregistrées), toujours aucun appel.
+    await page.reload();
+    await expect(page.getByText('Étages', { exact: true })).toHaveCount(2);
+    expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
+  });
+
+  test('SeLoger 172/26 : « Voir le bâtiment » sur Chave = 1 requête ; puis « Affiner » = 5 de plus (Chave déjà faite, jamais refaite) ; 6 au total', async ({ page }) => {
+    const keys = ['13204_1900_00301', '13204_9100_00019', '13204_700_00007', '13204_5200_00012', '13204_5300_00003', '13204_5500_00005'];
+    await bdnbResetKeys(page, keys);
+    const { body } = await createQuery(page, SELOGER);
+    await page.goto(`/shortlist/${body.queryId}`);
+    const chave = page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' });
+    await expect(chave.getByTestId('building-facts')).toHaveCount(0);
+    await chave.getByTestId('view-building').click();
+    await expect(chave.getByTestId('building-facts')).toContainText('5'); // étages
+    await expect(chave.getByTestId('building-facts')).toContainText('12'); // logements
+    await expect(chave.getByTestId('building-facts')).toContainText('1950'); // année
+    await expect(chave.getByTestId('view-building')).toHaveCount(0);
+    expect(await bdnbCounts(page, keys)).toEqual([1, 0, 0, 0, 0, 0]);
+    await page.getByTestId('refine-button').click();
+    await expect(page.getByTestId('refine-done')).toBeVisible();
+    expect(await bdnbCounts(page, keys)).toEqual([1, 1, 1, 1, 1, 1]);
+    const again = await enrichApi(page, body.queryId, { candidateId: 'inexistant' });
+    expect(again.error).toBe('Candidat introuvable');
+  });
+
+  test('Duclaux 148/32 : compteur de requêtes de « Affiner » = une par bâtiment à numéro de voie (les rues sans numéro n’en coûtent aucune)', async ({ page }) => {
+    const keys = ['13204_2400_00039', '13204_2401_00012', '13204_2403_00021', '13204_3015_00014', '13204_4041_00009', '13204_3495', '13204_8167'];
+    await bdnbResetKeys(page, keys);
+    const { body } = await createQuery(page, BIENICI_REEL);
+    await page.goto(`/shortlist/${body.queryId}`);
+    const cards = await page.locator('[data-testid="result-card"]').count();
+    await page.getByTestId('refine-button').click();
+    await expect(page.getByTestId('refine-done')).toBeVisible();
+    const r = await enrichApi(page, body.queryId);
+    expect(r.requests).toBe(0);
+    const counts = await bdnbCounts(page, keys);
+    expect(counts.every((n) => n <= 1)).toBe(true);
+    expect(counts.slice(5)).toEqual([0, 0]); // « Impasse Fissiaux » et « Boulevard de Roux prolongé » : pas de numéro, aucune requête
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(4);
+    expect(cards).toBeGreaterThanOrEqual(4);
+  });
+});
+
+test('classement qui change après le clic quand un critère BDNB est saisi (année 1950), pas avant', async ({ page }) => {
+  await bdnbReset(page, '13204_CLA');
+  await bdnbScript(page, '13204_CLA1_00001', [{ status: 200, body: [bdnbRow({ annee_construction: 1900 })] }]);
+  await bdnbScript(page, '13204_CLA2_00001', [{ status: 200, body: [bdnbRow({ annee_construction: 1950 })] }]);
+  const { body } = await createQuery(page, { consoEp: 163, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15, anneeConstruction: 1950 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-les pour affiner.");
+  const cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(2);
+  expect(await bdnbCount(page, '13204_CLA1_00001')).toBe(0);
+  // Avant : ADEME seule, les deux logements ont la bonne surface (et pas d'année dans leur DPE) : « Très probable », ordre d'arrivée.
+  await expect(cards.nth(0)).toContainText('Cla1');
+  await expect(cards.nth(0).getByTestId('confidence-badge')).toHaveText('Très probable');
+  await expect(cards.nth(1).getByTestId('confidence-badge')).toHaveText('Très probable');
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  // Après : l'année 1900 de la BDNB contredit 1950 pour Cla1 (plafonné « Possible », passe derrière).
+  await expect(cards.nth(0)).toContainText('Cla2');
+  await expect(cards.nth(0).getByTestId('confidence-badge')).toHaveText('Très probable');
+  await expect(cards.nth(1)).toContainText('Cla1');
+  await expect(cards.nth(1).getByTestId('confidence-badge')).toHaveText('Possible');
+  await expect(page.getByTestId('refine-criteria')).toHaveCount(0);
+});
+
+test('erreur BDNB (504) : message « données du bâtiment indisponibles, réessaie », rien d’enregistré comme « non apparié », réessai possible', async ({ page }) => {
+  await bdnbReset(page, '13204_ERR');
+  await bdnbScript(page, '13204_ERR1_00001', [{ status: 504 }]);
+  const { body } = await createQuery(page, { consoEp: 164, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('bdnb-error')).toHaveText('Données du bâtiment indisponibles, réessaie.');
+  expect(await bdnbCount(page, '13204_ERR1_00001')).toBe(1); // 504 : pas de nouvel essai automatique
+  await expect(page.getByTestId('refine-button')).toBeVisible(); // toujours proposé
+  await expect(page.getByTestId('building-absent')).toHaveCount(0);
+  // Rechargée : l'échec n'a rien enregistré (ni données, ni « absent »), le bouton est toujours là.
+  await page.reload();
+  await expect(page.getByTestId('refine-button')).toBeVisible();
+  await expect(page.getByTestId('building-absent')).toHaveCount(0);
+  // Réessai réussi.
+  await bdnbScript(page, '13204_ERR1_00001', [{ status: 200, body: [bdnbRow({ nb_niveau: 7 })] }]);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  await expect(page.getByTestId('building-facts')).toContainText('7');
+  await expect(page.getByTestId('bdnb-error')).toHaveCount(0);
+});
+
+test('429 : nouvel essai espacé puis succès ; 429 persistant : message clair, arrêt après 3 essais, rien d’enregistré', async ({ page }) => {
+  await bdnbReset(page, '13204_RL');
+  await bdnbScript(page, '13204_RLM1_00001', [{ status: 429, headers: { 'Retry-After': '0' } }, { status: 200, body: [bdnbRow({ nb_niveau: 6 })] }]);
+  const ok = await createQuery(page, { consoEp: 165, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${ok.body.queryId}`);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  await expect(page.getByTestId('building-facts')).toContainText('6');
+  expect(await bdnbCount(page, '13204_RLM1_00001')).toBe(2); // 429 puis 200
+
+  await bdnbScript(page, '13204_RLP1_00001', [{ status: 429, headers: { 'Retry-After': '0' } }]);
+  const ko = await createQuery(page, { consoEp: 166, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${ko.body.queryId}`);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('bdnb-ratelimited')).toHaveText('Trop de demandes aux données du bâtiment en ce moment : réessaie dans une minute.');
+  expect(await bdnbCount(page, '13204_RLP1_00001')).toBe(3); // 1 essai + 2 nouveaux essais espacés, puis on s'arrête
+  await page.reload();
+  await expect(page.getByTestId('refine-button')).toBeVisible();
+  await expect(page.getByTestId('building-absent')).toHaveCount(0);
+});
+
+test('« Voir le bâtiment » en échec : message sur la carte, réessai possible ; bâtiment absent de la BDNB : enregistré comme absent (pas redemandé) ; adresse sans numéro : aucune requête', async ({ page }) => {
+  await bdnbReset(page, '13204_CRT');
+  await bdnbScript(page, '13204_CRT1_00001', [{ status: 504 }]);
+  const { body } = await createQuery(page, { consoEp: 167, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const card = page.locator('[data-testid="result-card"]').first();
+  await card.getByTestId('view-building').click();
+  await expect(card.getByTestId('building-error')).toHaveText('Données du bâtiment indisponibles, réessaie.');
+  await bdnbScript(page, '13204_CRT1_00001', [{ status: 200, body: [bdnbRow({ annee_construction: 1932 })] }]);
+  await card.getByTestId('view-building').click();
+  await expect(card.getByTestId('building-facts')).toContainText('1932');
+
+  // Absent de la BDNB (réponse vide) : « Bâtiment absent », enregistré, plus de bouton, rien à redemander.
+  const abs = await createQuery(page, { consoEp: 168, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await bdnbReset(page, '13204_ABS');
+  await bdnbScript(page, '13204_ABS1_00001', [{ status: 200, body: [] }]);
+  await page.goto(`/shortlist/${abs.body.queryId}`);
+  const c2 = page.locator('[data-testid="result-card"]').first();
+  await c2.getByTestId('view-building').click();
+  await expect(c2.getByTestId('building-absent')).toHaveText('Bâtiment absent de la base nationale.');
+  await page.reload();
+  await expect(page.locator('[data-testid="result-card"]').first().getByTestId('building-absent')).toBeVisible();
+  await expect(page.getByTestId('refine-button')).toHaveCount(0);
+  expect(await bdnbCount(page, '13204_ABS1_00001')).toBe(1);
+
+  // Adresse sans numéro de voie : aucune requête.
+  const num = await createQuery(page, { consoEp: 169, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${num.body.queryId}`);
+  await page.locator('[data-testid="result-card"]').first().getByTestId('view-building').click();
+  await expect(page.getByTestId('building-nonumber')).toHaveText('Numéro non précisé : bâtiment non identifiable.');
+  expect(await bdnbCount(page, '13204_3496')).toBe(0);
 });

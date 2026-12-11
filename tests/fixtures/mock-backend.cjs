@@ -1,11 +1,12 @@
 // Faux backend local pour tests/resultats.spec.ts : API Supabase minimale
 // (auth + tables dpe_search_query / dpe_candidate, en lecture et écriture,
 // stockées en mémoire) et faux ADEME / BDNB (via redirect-external-fetch.cjs).
-// BDNB répond toujours 504 : la recherche doit aboutir quand même, avec les
-// critères BDNB « non vérifiés ».
+// BDNB : jamais appelée sans clic (POST /api/queries/[id]/enrich). Comportement par clé de bâtiment,
+// scripté par les tests (POST /__bdnb {key, responses}) et compté (GET /__bdnb?prefix=).
 const http = require('http');
 
 const store = { dpe_search_query: new Map(), dpe_candidate: [] };
+const bdnb = { counts: new Map(), scripts: new Map() };
 let seq = 0;
 
 const query = (id, o = {}) => ({
@@ -135,6 +136,21 @@ const ADEME_ANNEE = [
   ...anneeLignes('3', 143, 31, 3, 1920, 47),
   ...anneeLignes('4', 144, 32, 4, 1950), ...anneeLignes('4', 144, 32, 5, 1920, 55, undefined, 4),
   ...anneeLignes('5', 145, 33, 1, 1953), ...anneeLignes('5', 145, 33, 1, undefined, 55, 'avant 1948', 1),
+];
+// Données du bâtiment à la demande (BDNB) : une signature (conso) et des clés de bâtiment PROPRES à chaque scénario,
+// pour que les compteurs et les réponses scriptées (POST /__bdnb) ne se mélangent pas entre tests parallèles.
+const bdnbLigne = (conso, tag, i, surface = 55, extra = {}) => ademe({
+  numero_dpe: `2613EB${conso}${tag}${i}`, identifiant_ban: `13204_${tag}${i}_00001`, adresse_ban: `${i + 1} Rue bdnb ${tag}${i} 13004 Marseille`,
+  conso_5_usages_par_m2_ep: conso, emission_ges_5_usages_par_m2: 21, surface_habitable_logement: surface, _geopoint: `43.34${i},5.43${i}`, ...extra,
+});
+const ADEME_BDNB = [
+  // 163 : classement. Deux logements à la bonne surface, sans année dans le DPE ; la BDNB (scriptée) dit 1900 pour le premier
+  // (arrivé en tête : numéro plus petit) et 1950 pour le second : l'année saisie (1950) les départage APRÈS le clic seulement.
+  bdnbLigne(163, 'CLA', 1), bdnbLigne(163, 'CLA', 2),
+  // 164 : échec 504 puis succès ; 165 : 429 puis succès ; 166 : 429 persistant ; 167 : « Voir le bâtiment » en échec ;
+  // 168 : bâtiment absent de la BDNB (réponse vide) ; 169 : adresse sans numéro de voie.
+  bdnbLigne(164, 'ERR', 1), bdnbLigne(165, 'RLM', 1), bdnbLigne(166, 'RLP', 1), bdnbLigne(167, 'CRT', 1), bdnbLigne(168, 'ABS', 1),
+  ademe({ numero_dpe: '2613EB169NUM1', identifiant_ban: '13204_3496', adresse_ban: 'Rue sans numero 13004 Marseille', conso_5_usages_par_m2_ep: 169, emission_ges_5_usages_par_m2: 21, surface_habitable_logement: 55, _geopoint: '43.3501,5.4401' }),
 ];
 // Cas SeLoger : conso 172, GES 26, surface 50 m², tout Marseille. Les DPE indiquent l'étage 0
 // (Chave, Tyrans) ou pas d'étage du tout (Bonnefoy) : aucun n'est au 5e étage saisi par l'utilisateur.
@@ -290,7 +306,7 @@ http
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_IMMEUBLE, ...ADEME_ANNEE].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_IMMEUBLE, ...ADEME_ANNEE, ...ADEME_BDNB].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.
@@ -299,7 +315,34 @@ http
       if (m) rows = rows.filter((r) => r.numero_etage_appartement === Number(m[1]));
       return send(res, 200, { total: rows.length, results: rows });
     }
-    if (p === '/bdnb') return send(res, 504); // BDNB indisponible : la recherche doit aboutir quand même.
+    // --- Faux BDNB : file de réponses scriptées PAR CLÉ de bâtiment (aucun état partagé entre tests : chaque test
+    // utilise des clés qui lui sont propres), et compteur de requêtes par clé. Sans script : 200 avec un bâtiment
+    // « générique » (5 niveaux, 12 logements, 1950) ; clé en `_ABSENT` : 200 vide ; clé en `_PANNE` : 504.
+    if (p === '/__bdnb') {
+      if (req.method === 'POST') {
+        const b = await readBody(req);
+        if (b.reset) { for (const k of [...bdnb.counts.keys()]) if (k.startsWith(b.reset)) bdnb.counts.delete(k); for (const k of [...bdnb.scripts.keys()]) if (k.startsWith(b.reset)) bdnb.scripts.delete(k); return send(res, 200, { ok: true }); }
+        bdnb.scripts.set(b.key, b.responses);
+        return send(res, 200, { ok: true });
+      }
+      const prefix = u.searchParams.get('prefix') || '';
+      let total = 0; const byKey = {};
+      for (const [k, n] of bdnb.counts) if (k.startsWith(prefix)) { total += n; byKey[k] = n; }
+      return send(res, 200, { total, byKey });
+    }
+    if (p === '/bdnb') {
+      const cle = (u.searchParams.get('cle_interop_adr_principale_ban') || '').replace('eq.', '');
+      bdnb.counts.set(cle, (bdnb.counts.get(cle) || 0) + 1);
+      const queue = bdnb.scripts.get(cle);
+      const step = queue && queue.length ? (queue.length > 1 ? queue.shift() : queue[0]) : null;
+      if (step) {
+        res.writeHead(step.status, { 'Content-Type': 'application/json', ...(step.headers || {}) });
+        return res.end(JSON.stringify(step.body ?? (step.status === 200 ? [] : { message: 'erreur simulée' })));
+      }
+      if (cle.includes('_PANNE')) return send(res, 504);
+      if (cle.includes('_ABSENT')) return send(res, 200, []);
+      return send(res, 200, [{ batiment_groupe_id: `bg-${cle}`, libelle_adr_principale_ban: cle, hauteur_mean: 15, annee_construction: 1950, nb_log: 12, nb_log_rnc: null, nb_niveau: 5, surface_emprise_sol: 200, classe_bilan_dpe: 'D' }]);
+    }
 
     if (p === '/rest/v1/dpe_search_query') {
       if (req.method === 'POST') {
@@ -327,6 +370,16 @@ http
         if (marked && (Array.isArray(rows) ? rows : [rows]).some((r) => 'ademe_conso_ef' in r)) return send(res, 400, { code: '42703', details: null, hint: null, message: 'column "ademe_conso_ef" of relation "dpe_candidate" does not exist' });
         (Array.isArray(rows) ? rows : [rows]).forEach((r, i) => store.dpe_candidate.push({ ...cand(r.query_id, i), ...r, id: `${r.query_id}-c${store.dpe_candidate.length}`, created_at: new Date(Date.now() + store.dpe_candidate.length).toISOString() }));
         return send(res, 201);
+      }
+      if (req.method === 'PATCH') {
+        // Mise à jour filtrée (eq.) des candidats en mémoire ; les fixtures statiques sont modifiables aussi (copie par test).
+        const body = await readBody(req);
+        const eqs = [...u.searchParams.entries()].filter(([k, v]) => v.startsWith('eq.') && k !== 'select');
+        const qidEq = (u.searchParams.get('query_id') || '').replace('eq.', '');
+        const pool = fixtures[qidEq]?.cands ?? store.dpe_candidate;
+        const hit = pool.filter((c) => eqs.every(([k, v]) => String(c[k]) === v.slice(3)));
+        hit.forEach((c) => Object.assign(c, body));
+        return send(res, 200, hit);
       }
       const qid = (u.searchParams.get('query_id') || '').replace('eq.', '');
       if (qid === 'q-erreur-serveur') return send(res, 500, { message: 'detail-interne-secret' });
