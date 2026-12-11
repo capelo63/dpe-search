@@ -174,6 +174,7 @@ export const COPY = {
     refineButton: 'Affiner avec les données du bâtiment',
     refineLoading: 'Récupération des données du bâtiment…',
     refineDone: 'Classement affiné avec les données du bâtiment.',
+    refineDoneUnchanged: "Données du bâtiment ajoutées. Le classement n'a pas changé : aucun de tes critères n'en dépend.",
     refineCriteria: (list: string) => `Tu as indiqué ${list} : applique-les pour affiner.`,
     buildingError: 'Données du bâtiment indisponibles, réessaie.',
     buildingRateLimited: 'Trop de demandes aux données du bâtiment en ce moment : réessaie dans une minute.',

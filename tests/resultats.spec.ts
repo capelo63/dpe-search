@@ -920,7 +920,7 @@ test.describe.serial('compteurs de requêtes BDNB sur les cas réels', () => {
     await expect(page.locator('[data-testid="building-facts"]')).toHaveCount(0); // ni étages, ni logements, ni année avant le clic
     const avant = await cardsOrder(page);
     await page.getByTestId('refine-button').click();
-    await expect(page.getByTestId('refine-done')).toHaveText('Classement affiné avec les données du bâtiment.');
+    await expect(page.getByTestId('refine-done')).toHaveText("Données du bâtiment ajoutées. Le classement n'a pas changé : aucun de tes critères n'en dépend.");
     expect(await cardsOrder(page)).toEqual(avant); // rien n'est saisi qui dépende de la BDNB : même classement
     await expect(page.getByText('Étages', { exact: true })).toHaveCount(2); // mais les infos du bâtiment apparaissent
     await expect(page.locator('[data-testid="building-facts"]')).toHaveCount(2);
@@ -997,7 +997,7 @@ test('classement qui change après le clic quand un critère BDNB est saisi (ann
   await expect(cards.nth(0).getByTestId('confidence-badge')).toHaveText('Très probable');
   await expect(cards.nth(1).getByTestId('confidence-badge')).toHaveText('Très probable');
   await page.getByTestId('refine-button').click();
-  await expect(page.getByTestId('refine-done')).toBeVisible();
+  await expect(page.getByTestId('refine-done')).toHaveText('Classement affiné avec les données du bâtiment.');
   // Après : l'année 1900 de la BDNB contredit 1950 pour Cla1 (plafonné « Possible », passe derrière).
   await expect(cards.nth(0)).toContainText('Cla2');
   await expect(cards.nth(0).getByTestId('confidence-badge')).toHaveText('Très probable');

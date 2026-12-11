@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
 import { fmt, scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
 import { planEnrichment } from '@/lib/enrich-plan';
@@ -236,9 +236,25 @@ export function ShortlistView({
     }
   }
 
+  // Empreinte du classement affiché (ordre des adresses et niveau de confiance) : sert à dire la vérité
+  // après « Affiner » (le classement a-t-il changé ou non ?). Figée au clic, comparée une fois le résultat fusionné.
+  const rankingSignature = ranked.map((g) => `${g.key}:${g.primary.level}`).join('|');
+  const signatureRef = useRef(rankingSignature);
+  signatureRef.current = rankingSignature;
+  const signatureBefore = useRef<string | null>(null);
+  const [rankingChanged, setRankingChanged] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (enrich === 'done' && signatureBefore.current !== null) {
+      setRankingChanged(signatureBefore.current !== signatureRef.current);
+      signatureBefore.current = null;
+    }
+  }, [enrich]);
+
   async function handleRefine() {
     if (inFlight.current) return; // un seul appel à la fois : un second clic ne relance rien
     inFlight.current = true;
+    signatureBefore.current = signatureRef.current;
+    setRankingChanged(null);
     setEnrich('loading');
     const data = await callEnrich();
     inFlight.current = false;
@@ -425,7 +441,11 @@ export function ShortlistView({
           {enrich === 'loading' && <span data-testid="refine-loading" className="text-muted-foreground">{COPY.results.refineLoading}</span>}
           {enrich === 'error' && <p data-testid="bdnb-error" className="font-bold text-destructive">{COPY.results.buildingError}</p>}
           {enrich === 'ratelimited' && <p data-testid="bdnb-ratelimited" className="font-bold text-destructive">{COPY.results.buildingRateLimited}</p>}
-          {enrich === 'done' && pendingTargets === 0 && <p data-testid="refine-done">{COPY.results.refineDone}</p>}
+          {enrich === 'done' && pendingTargets === 0 && rankingChanged !== null && (
+            <p data-testid="refine-done" data-ranking-changed={rankingChanged ? 'true' : 'false'}>
+              {rankingChanged ? COPY.results.refineDone : COPY.results.refineDoneUnchanged}
+            </p>
+          )}
         </div>
       )}
 
