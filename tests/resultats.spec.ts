@@ -843,22 +843,28 @@ test('année « proche » (précise 1953, ou période « avant 1948 ») : « Pos
   await expect(cards.first()).not.toContainText('Contredit');
 });
 
-// Cas réel Leboncoin (172 kWh/m²/an, 26 kg CO₂/m²/an, 4e arrondissement) : 301 boulevard Chave (DPE 50,1 m², étage 0).
-const LEBONCOIN = { consoEp: 172, emissionGes: 26, chercherToutMarseille: false, codesPostaux: ['13004'], surfaceTolerancePct: 15 };
+// Cas réel Leboncoin (172 kWh/m²/an, 26 kg CO₂/m²/an, 4e) : 301 boulevard Chave (DPE 2613E2507225L du 01/10/2026, 50,1 m², étage 0),
+// 170 avenue des Chartreux (67,6 m²), 7 boulevard Velten (52,2 m²). Candidats persistés, arrivés du plus ancien au plus récent.
+test('cas Leboncoin : 301 Bd Chave « Très probable » en tête avec la surface 50 et l’étage 5 (étage neutre) ; « Possible » en tête, devant Chartreux et Velten, sans surface', async ({ page }) => {
+  await page.goto('/shortlist/q-leboncoin-surface');
+  let cards = page.locator('[data-testid="result-card"]');
+  await expect(cards.first()).toContainText('301 Boulevard Chave');
+  await expect(cards.first().locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+  await expect(cards.first().getByTestId('etage-indicator')).toHaveText("Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable");
+  await expect(cards.first()).not.toContainText('Contredit');
+  await expect(page.getByTestId('add-surface-notice')).toHaveCount(0);
 
-test('cas Leboncoin : 301 Bd Chave « Très probable » avec la surface 50 (avec ou sans étage), « Possible » sans surface', async ({ page }) => {
-  for (const extra of [{ surfaceApprox: 50, etage: 5 }, { surfaceApprox: 50 }]) {
-    const { status, body } = await createQuery(page, { ...LEBONCOIN, ...extra });
-    expect(status).toBe(201);
-    await page.goto(`/shortlist/${body.queryId}`);
-    const chave = page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' });
-    await expect(chave.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
-    await expect(page.getByTestId('add-surface-notice')).toHaveCount(0);
-  }
-  const sans = await createQuery(page, LEBONCOIN);
-  expect(sans.status).toBe(201);
-  await page.goto(`/shortlist/${sans.body.queryId}`);
-  await expect(page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' }).locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
+  await page.goto('/shortlist/q-leboncoin-sans');
+  cards = page.locator('[data-testid="result-card"]');
+  await expect(cards).toHaveCount(3);
+  // Aucune surface : tous « Possible » ; départage = DPE le plus récent d'abord, quel que soit l'ordre d'arrivée.
+  for (let i = 0; i < 3; i++) await expect(cards.nth(i).locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
+  await expect(cards.nth(0)).toContainText('301 Boulevard Chave');
+  await expect(cards.nth(1)).toContainText('170 Avenue des Chartreux');
+  await expect(cards.nth(2)).toContainText('7 Boulevard Velten');
+  const notice = page.getByTestId('add-surface-notice');
+  await expect(notice).toContainText('Ajoute la surface pour départager.');
+  await expect(notice.getByRole('link', { name: 'Modifier la recherche' })).toHaveAttribute('href', '/recherche?queryId=q-leboncoin-sans');
 });
 
 test('plusieurs adresses « Possible » sans surface : « Ajoute la surface pour départager. » + lien « Modifier la recherche » ; absent avec la surface ou à une seule adresse', async ({ page }) => {
@@ -871,7 +877,7 @@ test('plusieurs adresses « Possible » sans surface : « Ajoute la surface pour
   await expect(notice).toContainText('Ajoute la surface pour départager.');
   await expect(notice.getByRole('link', { name: 'Modifier la recherche' })).toHaveAttribute('href', `/recherche?queryId=${sans.body.queryId}`);
   // Classement déterministe : à égalité, numéro ADEME croissant (ces lignes n'ont pas de date), jamais l'ordre d'arrivée.
-  await expect(page.locator('[data-testid="result-card"]').first()).toContainText('Avenue Du Prado');
+  await expect(page.locator('[data-testid="result-card"]').first()).toContainText('Avenue du Prado');
 
   // Avec la surface : le bandeau disparaît.
   const avec = await createQuery(page, { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15 });
