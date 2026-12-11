@@ -11,6 +11,10 @@ const nextConfig = {
   // Dossier de build distinct pour le serveur de test des résultats (Playwright) :
   // plusieurs `next dev` ne doivent pas partager le même .next.
   distDir: process.env.NEXT_DIST_DIR || '.next',
+  // Ancienne adresse des CGU (page provisoire) : redirection permanente vers /cgu.
+  async redirects() {
+    return [{ source: '/conditions-utilisation', destination: '/cgu', permanent: true }];
+  },
   async headers() {
     return [
       {

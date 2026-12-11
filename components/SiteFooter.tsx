@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { BRAND_NAME, BRAND_SUBTITLE } from '@/lib/brand';
 import { COPY } from '@/lib/copy';
 import { CONTACT_HREF } from '@/lib/site-config';
+import { SOURCES_NOTICE } from '@/lib/legal';
 
 const LINK = 'inline-flex min-h-[44px] items-center hover:text-foreground hover:underline';
 
@@ -16,13 +17,14 @@ export function SiteFooter() {
       <nav aria-label="Informations légales" className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
         <Link href="/mentions-legales" className={LINK}>{F.legal}</Link>
         <Link href="/confidentialite" className={LINK}>{F.privacy}</Link>
-        <Link href="/conditions-utilisation" className={LINK}>{F.terms}</Link>
+        <Link href="/cgu" className={LINK}>{F.terms}</Link>
         {CONTACT_HREF.startsWith('mailto:') ? (
           <a href={CONTACT_HREF} className={LINK}>{F.contact}</a>
         ) : (
           <Link href={CONTACT_HREF} className={LINK}>{F.contact}</Link>
         )}
       </nav>
+      <p data-testid="sources-notice" className="mx-auto mt-3 max-w-2xl text-center text-xs text-muted-foreground">{SOURCES_NOTICE}</p>
     </footer>
   );
 }

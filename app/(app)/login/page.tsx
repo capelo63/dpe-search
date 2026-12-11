@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
 import { sanitizeNextPath, withConnected } from '@/lib/safe-redirect';
@@ -8,6 +9,7 @@ import { loginErrorMessageKey, resolveLoginMessage, sendErrorMessageKey } from '
 import { COPY } from '@/lib/copy';
 import { AUTH_CODE_ENABLED } from '@/lib/auth-flags';
 import { Button } from '@/components/ui/Button';
+import { ACCEPT_NOTICE } from '@/lib/legal';
 
 // Magic link email uniquement (pas de mot de passe, pas d'OAuth en V1, cf.
 // docs/auth-setup.md) : moins de friction, moins de surface de risque, moins
@@ -173,6 +175,13 @@ function LoginForm() {
             <Button type="submit" disabled={status === 'sending'} className="w-full">
               {status === 'sending' ? 'Envoi…' : 'Recevoir mon lien'}
             </Button>
+            <p data-testid="accept-notice" className="text-center text-xs text-muted-foreground">
+              {ACCEPT_NOTICE.before}
+              <Link href="/cgu" className="font-bold text-primary underline">{ACCEPT_NOTICE.cgu}</Link>
+              {ACCEPT_NOTICE.middle}
+              <Link href="/confidentialite" className="font-bold text-primary underline">{ACCEPT_NOTICE.privacy}</Link>
+              {ACCEPT_NOTICE.after}
+            </p>
           </form>
         )}
       </div>

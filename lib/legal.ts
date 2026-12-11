@@ -1,0 +1,44 @@
+/**
+ * Éléments variables des pages légales (mentions légales, confidentialité, CGU), centralisés ici.
+ *
+ * Règle : une valeur `null` = INCONNUE / NON CONFIRMÉE. Les pages (components/legal/*) omettent alors le passage
+ * qui en dépend, et jamais un crochet ou un « à confirmer » n'est affiché. Pour publier un passage, renseigner la
+ * valeur ci-dessous (aucune autre modification du code n'est nécessaire).
+ */
+export const LEGAL = {
+  // --- Connus ---
+  siteHost: 'whereislebien.fr',
+  siteName: 'Where is le bien ?',
+  editeur: 'Cynthia Beausoleil, entrepreneur individuel (EI)',
+  editeurNom: 'Cynthia Beausoleil',
+  siren: '502 057 615',
+  siret: '502 057 615 00036',
+  ape: '74.10Z',
+  adresse: '163 rue Édouard Maury, 94120 Fontenay-sous-Bois, France',
+  contact: 'contact@whereislebien.fr',
+  tva: 'TVA non applicable, art. 293 B du CGI',
+  bdnbMillesime: '2026-02.b',
+  supabaseRegion: 'Paris (France)',
+
+  // --- Inconnus : tant qu'ils sont `null`, les passages concernés ne sont pas affichés ---
+  /** Date de « Dernière mise à jour » (ex. « 15 décembre 2026 »). */
+  datePublication: null as string | null,
+  /** Nom commercial confirmé (recherche d'antériorité INPI). */
+  nomCommercial: null as string | null,
+  /** Médiateur de la consommation { nom, coordonnees }. */
+  mediateur: null as { nom: string; coordonnees: string } | null,
+  /** Offre payante lancée : active la partie « Offres », les données de paiement, Stripe, les factures. */
+  offrePayante: false,
+} as const;
+
+/** Mention de sources (pied de page de toutes les pages du groupe principal, donc aussi les résultats). */
+export const SOURCES_NOTICE = `Données : ADEME (base des DPE), Base de Données Nationale des Bâtiments (BDNB) - Millésime ${LEGAL.bdnbMillesime} - CSTB, © IGN (fond de carte).`;
+
+/** Texte du lien d'acceptation (connexion / création de compte). */
+export const ACCEPT_NOTICE = {
+  before: 'En continuant, tu acceptes les ',
+  cgu: 'CGU',
+  middle: ' et la ',
+  privacy: 'politique de confidentialité',
+  after: '.',
+} as const;

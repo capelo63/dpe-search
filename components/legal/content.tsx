@@ -1,0 +1,372 @@
+import type { ReactNode } from 'react';
+import { LEGAL } from '@/lib/legal';
+import { B, Mail, P, UL, type LegalSection } from './LegalPage';
+
+// Textes juridiques repris tels quels du document source « Pages légales — Where is le bien ? ». Seuls les passages
+// dont une valeur est inconnue (lib/legal.ts : `null` / offre payante inactive) sont omis ; aucun crochet n'est affiché.
+
+const Contact = () => <Mail address={LEGAL.contact} />;
+const Dt = ({ children }: { children: ReactNode }) => <li>{children}</li>;
+
+// ----------------------------------------------------------------------------------------------- Mentions légales
+export const MENTIONS = {
+  title: 'Mentions légales',
+  intro: (
+    <P>
+      Le site {LEGAL.siteHost} (« {LEGAL.siteName} ») est édité par {LEGAL.editeurNom}, entrepreneur individuel.
+    </P>
+  ),
+  sections: [
+    {
+      id: 'editeur',
+      title: 'Éditeur',
+      body: (
+        <>
+          <UL>
+            <Dt><B>Nom :</B> {LEGAL.editeur}</Dt>
+            {LEGAL.nomCommercial && <Dt><B>Nom commercial :</B> {LEGAL.nomCommercial}</Dt>}
+            <Dt><B>SIREN :</B> {LEGAL.siren} · <B>SIRET :</B> {LEGAL.siret} · <B>Code APE :</B> {LEGAL.ape}</Dt>
+            <Dt><B>Inscription :</B> Registre national des entreprises (RNE) ; non inscrite au RCS</Dt>
+            <Dt><B>Adresse :</B> {LEGAL.adresse}</Dt>
+            <Dt><B>Contact :</B> <Contact /></Dt>
+            <Dt><B>TVA :</B> {LEGAL.tva}</Dt>
+          </UL>
+          <P>Directrice de la publication : {LEGAL.editeurNom}.</P>
+        </>
+      ),
+    },
+    {
+      id: 'hebergement',
+      title: 'Hébergement et prestataires techniques',
+      body: (
+        <UL>
+          <Dt><B>Application web :</B> Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, États-Unis.</Dt>
+          <Dt>
+            <B>Base de données et authentification :</B> Supabase Pte. Ltd., 65 Chulia Street #38-02/03, OCBC Centre, Singapour 049513 ;
+            données hébergées dans la région de {LEGAL.supabaseRegion}.
+          </Dt>
+          <Dt><B>Envoi des e-mails de connexion :</B> Brevo (Sendinblue SAS), 17 rue Salneuve, 75017 Paris, France.</Dt>
+          <Dt><B>Nom de domaine :</B> OVH SAS, 2 rue Kellermann, 59100 Roubaix, France.</Dt>
+        </UL>
+      ),
+    },
+    {
+      id: 'independance',
+      title: 'Indépendance du service',
+      body: (
+        <P>
+          {LEGAL.siteName} est un service indépendant. Il n'est ni affilié ni approuvé par les sites d'annonces immobilières (Bien'ici,
+          SeLoger, Le Figaro Immobilier, Leboncoin ou autres). Leurs noms ne sont cités que pour décrire les annonces que l'utilisateur
+          consulte.
+        </P>
+      ),
+    },
+    {
+      id: 'donnees',
+      title: 'Données utilisées',
+      body: (
+        <>
+          <UL>
+            <Dt><B>Diagnostics de performance énergétique :</B> base des DPE de l'ADEME (données ouvertes, Licence Ouverte).</Dt>
+            <Dt>
+              <B>Caractéristiques des bâtiments :</B> Base de données nationale des bâtiments (BDNB) du CSTB (Licence Ouverte 2.0), citée
+              ainsi : « Base de Données Nationale des Bâtiments (BDNB) - Millésime {LEGAL.bdnbMillesime} - CSTB ».
+            </Dt>
+            <Dt><B>Fonds de carte :</B> © IGN, via la Géoplateforme.</Dt>
+          </UL>
+          <P>
+            Les résultats sont des estimations calculées à partir de données publiques : ils ne constituent ni une preuve ni une
+            identification certaine d'un bien.
+          </P>
+        </>
+      ),
+    },
+    {
+      id: 'propriete',
+      title: 'Propriété intellectuelle',
+      body: (
+        <P>
+          Le nom, le logo, le code, les textes et la présentation du site sont la propriété de l'éditeur, sauf mention contraire. Toute
+          reproduction sans autorisation est interdite. Les données ouvertes restent soumises à leurs licences d'origine.
+        </P>
+      ),
+    },
+    {
+      id: 'signalement',
+      title: 'Signalement',
+      body: <P>Pour signaler un contenu ou exercer un droit, écrire à <Contact />.</P>,
+    },
+  ] satisfies LegalSection[],
+};
+
+// ------------------------------------------------------------------------------------- Politique de confidentialité
+// Tableau : en colonnes dès `sm`, empilé (une fiche par ligne, libellé devant chaque valeur) sur mobile. Rôles ARIA explicites :
+// l'affichage en blocs ne doit pas faire perdre la sémantique de tableau.
+const Th = ({ children }: { children: ReactNode }) => <th role="columnheader" className="border-b border-border px-3 py-2 text-left text-sm font-extrabold text-ink">{children}</th>;
+const Td = ({ label, children }: { label: string; children: ReactNode }) => (
+  <td
+    role="cell"
+    data-label={label}
+    className="block px-3 py-1.5 text-sm leading-relaxed text-ink-secondary before:mb-0.5 before:block before:text-xs before:font-extrabold before:text-ink before:content-[attr(data-label)] sm:table-cell sm:border-b sm:border-border sm:py-3 sm:align-top sm:before:hidden"
+  >
+    {children}
+  </td>
+);
+const Tr = ({ children }: { children: ReactNode }) => (
+  <tr role="row" className="block border-b border-border py-2 sm:table-row sm:py-0">{children}</tr>
+);
+
+export const CONFIDENTIALITE = {
+  title: 'Politique de confidentialité',
+  intro: (
+    <>
+      <P>
+        {LEGAL.siteName} collecte le minimum de données nécessaire au fonctionnement du service. Les captures d'écran importées ne
+        quittent jamais ton appareil.{LEGAL.datePublication ? ` Dernière mise à jour : ${LEGAL.datePublication}.` : ''}
+      </P>
+      <P>
+        <B>Responsable du traitement :</B> {LEGAL.editeurNom}, entrepreneur individuel (coordonnées dans les mentions légales).
+        Contact pour toute question sur tes données : <Contact />.
+      </P>
+    </>
+  ),
+  sections: [
+    {
+      id: 'donnees-collectees',
+      title: 'Données collectées, finalités et bases légales',
+      body: (
+        <div className="mt-3">
+          <table role="table" aria-label="Données collectées, finalités et bases légales" className="block w-full border-collapse sm:table">
+            <thead className="hidden sm:table-header-group">
+              <tr role="row"><Th>Données</Th><Th>Pourquoi</Th><Th>Base légale</Th></tr>
+            </thead>
+            <tbody className="block sm:table-row-group">
+              <Tr>
+                <Td label="Données">Adresse e-mail</Td>
+                <Td label="Pourquoi">Créer ton compte et t'envoyer le lien de connexion</Td>
+                <Td label="Base légale">Exécution du service demandé</Td>
+              </Tr>
+              <Tr>
+                <Td label="Données">Critères de recherche (consommation, GES, étage, surface, année, date du DPE, arrondissement, niveaux, énergie finale) et résultats</Td>
+                <Td label="Pourquoi">Calculer les résultats, afficher ton historique « Mes recherches », compter ton quota mensuel</Td>
+                <Td label="Base légale">Exécution du service demandé</Td>
+              </Tr>
+              <Tr>
+                <Td label="Données">Adresses gardées ou écartées</Td>
+                <Td label="Pourquoi">Conserver tes choix dans une recherche</Td>
+                <Td label="Base légale">Exécution du service demandé</Td>
+              </Tr>
+              <Tr>
+                <Td label="Données">Données techniques (adresse IP, journaux de connexion)</Td>
+                <Td label="Pourquoi">Sécurité du service, prévention des abus</Td>
+                <Td label="Base légale">Intérêt légitime</Td>
+              </Tr>
+              {LEGAL.offrePayante && (
+                <Tr>
+                  <Td label="Données">Données de paiement</Td>
+                  <Td label="Pourquoi">Gérer l'abonnement Chasseur ; les numéros de carte sont traités par le prestataire de paiement, jamais conservés ici</Td>
+                  <Td label="Base légale">Exécution du contrat, obligations comptables</Td>
+                </Tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      ),
+    },
+    {
+      id: 'import-capture',
+      title: 'Import par capture d\'écran',
+      body: (
+        <P>
+          La lecture d'une capture d'annonce se fait sur ton appareil, dans ton navigateur. L'image n'est ni envoyée, ni stockée : seules
+          les valeurs que tu valides dans le récapitulatif (consommation, GES, surface, etc.) sont utilisées pour la recherche.
+        </P>
+      ),
+    },
+    {
+      id: 'ce-que-nous-ne-faisons-pas',
+      title: 'Ce que nous ne faisons pas',
+      body: (
+        <P>
+          Nous ne vendons pas tes données, ne faisons pas de publicité ciblée et ne créons pas de profil commercial. Les adresses
+          affichées proviennent de bases publiques ; nous ne cherchons pas à identifier de personnes.
+        </P>
+      ),
+    },
+    {
+      id: 'destinataires',
+      title: 'Destinataires et sous-traitants',
+      body: (
+        <>
+          <UL>
+            <Dt>Vercel Inc. (États-Unis) : hébergement de l'application.</Dt>
+            <Dt>Supabase (base de données et authentification) : données hébergées dans la région de {LEGAL.supabaseRegion}.</Dt>
+            <Dt>Brevo (France) : envoi des e-mails de connexion. Le service de messagerie peut compter les clics sur le lien de connexion.</Dt>
+            {LEGAL.offrePayante && <Dt>Stripe : paiement des abonnements.</Dt>}
+          </UL>
+          <P>
+            Les transferts hors Union européenne (notamment vers les États-Unis) s'appuient sur les mécanismes prévus par le RGPD : clauses
+            contractuelles types ou cadre de protection des données UE–États-Unis.
+          </P>
+        </>
+      ),
+    },
+    {
+      id: 'conservation',
+      title: 'Durées de conservation',
+      body: (
+        <UL>
+          <Dt>Compte, recherches et choix : tant que le compte existe, puis effacement sous 30 jours après la demande de suppression.</Dt>
+          <Dt>Compte inactif : suppression après 24 mois sans connexion, après préavis par e-mail.</Dt>
+          <Dt>Journaux techniques : selon la durée proposée par l'hébergeur, au plus 12 mois.</Dt>
+          {LEGAL.offrePayante && <Dt>Factures : 10 ans (obligation comptable).</Dt>}
+        </UL>
+      ),
+    },
+    {
+      id: 'cookies',
+      title: 'Cookies et traceurs',
+      body: (
+        <P>
+          Le site utilise uniquement des cookies strictement nécessaires : la session de connexion et le brouillon de recherche. Ils ne
+          nécessitent pas de consentement. Aucun outil de mesure d'audience ni aucun cookie publicitaire n'est utilisé. Si un outil de
+          mesure est ajouté plus tard, cette page et un bandeau de consentement seront mis à jour.
+        </P>
+      ),
+    },
+    {
+      id: 'droits',
+      title: 'Tes droits',
+      body: (
+        <P>
+          Tu peux demander l'accès, la rectification, l'effacement, la limitation, la portabilité de tes données et t'opposer à certains
+          traitements, en écrivant à <Contact />. Réponse sous un mois. La suppression du compte efface tes recherches. Tu peux aussi
+          saisir la CNIL (cnil.fr) en cas de difficulté.
+        </P>
+      ),
+    },
+    {
+      id: 'securite',
+      title: 'Sécurité',
+      body: (
+        <P>
+          Connexions chiffrées (HTTPS), accès aux données limité par compte (sécurité au niveau des lignes de la base), authentification
+          par lien à usage unique sans mot de passe.
+        </P>
+      ),
+    },
+  ] satisfies LegalSection[],
+};
+
+// ------------------------------------------------------------------------------------------------------------- CGU
+export const CGU = {
+  title: 'Conditions générales d\'utilisation',
+  intro: (
+    <P>
+      {LEGAL.datePublication ? `Dernière mise à jour : ${LEGAL.datePublication}. ` : ''}En créant un compte ou en utilisant le service,
+      tu acceptes ces conditions.
+    </P>
+  ),
+  /**
+   * Numérotation par le gabarit. La partie « Offres » (offre payante, rétractation) est OMISE tant que l'offre n'est pas lancée :
+   * à l'ouverture de l'offre, ajouter ici la section avec le texte validé (formulation de la rétractation à faire valider).
+   */
+  sections: [
+    {
+      id: 'service',
+      title: 'Le service',
+      body: (
+        <P>
+          {LEGAL.siteName} aide à retrouver, parmi les adresses d'un quartier, celles dont le diagnostic de performance énergétique (DPE) et
+          les caractéristiques correspondent à une annonce immobilière. Il rapproche les valeurs que tu saisis (consommation, émissions de
+          GES, surface, étage, année, etc.) de bases publiques (ADEME, BDNB) et classe les adresses de la plus à la moins probable.
+        </P>
+      ),
+    },
+    {
+      id: 'outil-daide',
+      title: 'Un outil d\'aide, pas une certitude',
+      body: (
+        <P>
+          Les résultats sont des estimations. Une adresse classée « Très probable » n'est pas une identification garantie. Les bases
+          publiques peuvent être incomplètes ou inexactes, et un DPE peut manquer. Tu es seul responsable de l'usage que tu fais des
+          résultats et de leur vérification, par exemple par une visite organisée avec l'agence.
+        </P>
+      ),
+    },
+    {
+      id: 'usage-autorise',
+      title: 'Usage autorisé',
+      body: (
+        <>
+          <P>Le service est destiné à un usage personnel de recherche d'un logement. Il est interdit de l'utiliser pour :</P>
+          <UL>
+            <Dt>harceler, surveiller ou localiser une personne, ou chercher à savoir où elle habite ;</Dt>
+            <Dt>contourner la protection d'un vendeur, d'un bailleur ou d'une agence en vue de pratiques déloyales ;</Dt>
+            <Dt>extraire massivement les résultats (automatisation, revente, constitution de bases de données).</Dt>
+          </UL>
+          <P>Nous pouvons suspendre un compte qui enfreint ces règles.</P>
+        </>
+      ),
+    },
+    {
+      id: 'compte',
+      title: 'Compte',
+      body: (
+        <P>
+          L'inscription se fait par adresse e-mail et lien de connexion. Tu es responsable de l'accès à ta boîte e-mail. Tu peux supprimer
+          ton compte à tout moment depuis le site ou en écrivant à <Contact />.
+        </P>
+      ),
+    },
+    {
+      id: 'import-capture',
+      title: 'Import d\'une capture d\'écran',
+      body: (
+        <P>
+          La fonction d'import lit une capture que tu fournis, sur ton appareil. Tu confirmes avoir le droit de l'utiliser pour ta
+          recherche personnelle. L'image n'est pas conservée. Tu vérifies chaque valeur lue avant de lancer la recherche.
+        </P>
+      ),
+    },
+    {
+      id: 'disponibilite',
+      title: 'Disponibilité et modifications',
+      body: (
+        <P>
+          Le service est fourni « en l'état », sans garantie de disponibilité continue. Il dépend de sources de données tierces qui peuvent
+          changer ou s'interrompre. Nous pouvons faire évoluer le service et ces conditions ; en cas de changement important, tu en es
+          informé par e-mail ou sur le site.
+        </P>
+      ),
+    },
+    {
+      id: 'responsabilite',
+      title: 'Responsabilité',
+      body: (
+        <P>
+          Nous ne sommes pas responsables des décisions prises sur la base des résultats, ni des erreurs ou omissions des données
+          publiques. Notre responsabilité est limitée aux dommages directs
+          {LEGAL.offrePayante ? ' et, pour une offre payante, au montant payé sur les 12 derniers mois,' : ','}{' '}dans la mesure permise par la
+          loi. Cela ne limite pas les droits du consommateur.
+        </P>
+      ),
+    },
+    {
+      id: 'donnees-personnelles',
+      title: 'Données personnelles',
+      body: <P>Le traitement des données est décrit dans la politique de confidentialité.</P>,
+    },
+    {
+      id: 'droit-applicable',
+      title: 'Droit applicable et litiges',
+      body: (
+        <P>
+          Droit français. Pour toute réclamation, écrire d'abord à <Contact />. Le consommateur peut
+          {LEGAL.mediateur ? ` recourir gratuitement à un médiateur de la consommation (${LEGAL.mediateur.nom}, ${LEGAL.mediateur.coordonnees}) et` : ''}{' '}
+          saisir les tribunaux compétents.
+        </P>
+      ),
+    },
+  ] satisfies LegalSection[],
+};

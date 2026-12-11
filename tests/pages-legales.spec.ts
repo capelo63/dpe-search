@@ -1,0 +1,153 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// Pages légales (texte source : « Pages légales — Where is le bien ? »). Serveur sans NEXT_PUBLIC_INDEXING_ENABLED :
+// noindex. Aucun crochet, aucune section « Points à confirmer », aucun passage dépendant d'une valeur inconnue
+// (date de publication, nom commercial, médiateur, offre payante : lib/legal.ts).
+
+const PAGES = [
+  ['/mentions-legales', 'Mentions légales'],
+  ['/confidentialite', 'Politique de confidentialité'],
+  ['/cgu', "Conditions générales d'utilisation"],
+] as const;
+
+const SOURCES = "Données : ADEME (base des DPE), Base de Données Nationale des Bâtiments (BDNB) - Millésime 2026-02.b - CSTB, © IGN (fond de carte).";
+
+const bodyText = (page: Page) => page.getByTestId('legal-page').innerText();
+
+for (const [path, title] of PAGES) {
+  test(`${path} : accessible, titre, sommaire dont chaque ancre mène à une section, noindex`, async ({ page }) => {
+    const res = await page.goto(path);
+    expect(res?.status()).toBe(200);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(page).toHaveTitle(`${title} — Where is le bien ?`);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    const toc = page.getByRole('navigation', { name: 'Sommaire' });
+    const hrefs = await toc.getByRole('link').evaluateAll((els) => els.map((e) => e.getAttribute('href') ?? ''));
+    expect(hrefs.length).toBeGreaterThanOrEqual(6);
+    for (const h of hrefs) {
+      expect(h).toMatch(/^#/);
+      await expect(page.locator(h), h).toHaveCount(1);
+      await expect(page.locator(`${h} h2`), h).toHaveCount(1);
+    }
+    expect(await page.getByRole('heading', { level: 2 }).count()).toBe(hrefs.length);
+  });
+
+  test(`${path} : aucun « [ » ni « ] », aucune section « Points à confirmer », aucun passage non confirmé`, async ({ page }) => {
+    await page.goto(path);
+    const text = await page.locator('body').innerText();
+    expect(text).not.toMatch(/[[\]]/);
+    for (const forbidden of [
+      'Points à confirmer',
+      'à confirmer',
+      'à valider',
+      'à vérifier',
+      'premier jet',
+      'avis juridique',
+      'INPI',
+      'Nom commercial',
+      'Dernière mise à jour', // date de publication inconnue
+      'Stripe',
+      'Chasseur',
+      'Découverte',
+      'Offres',
+      'médiateur',
+      'abonnement',
+    ]) {
+      expect(text, `« ${forbidden} » ne doit pas être affiché`).not.toContain(forbidden);
+    }
+    // Le HTML servi non plus (texte caché, commentaires de rendu).
+    const html = await page.content();
+    expect(html).not.toContain('Points à confirmer');
+  });
+
+  test(`${path} : lisible sur mobile (390 px), sans défilement horizontal de la page`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    const small = await page.getByRole('navigation', { name: 'Sommaire' }).getByRole('link').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
+    expect(small, 'cibles tactiles du sommaire ≥ 44 px').toBe(0);
+  });
+}
+
+test('mentions légales : valeurs connues renseignées, nom commercial omis', async ({ page }) => {
+  await page.goto('/mentions-legales');
+  const text = await bodyText(page);
+  expect(text).toContain('TVA non applicable, art. 293 B du CGI');
+  expect(text).toContain('contact@whereislebien.fr');
+  expect(text).toContain('Millésime 2026-02.b');
+  expect(text).toContain('région de Paris (France)');
+  expect(text).toContain('SIREN : 502 057 615');
+  expect(text).toContain('Cynthia Beausoleil');
+  await expect(page.getByRole('link', { name: 'contact@whereislebien.fr' }).first()).toHaveAttribute('href', 'mailto:contact@whereislebien.fr');
+});
+
+test('confidentialité : tableau sans ligne « paiement », cookies sans mention de vérification', async ({ page }) => {
+  await page.goto('/confidentialite');
+  const text = await bodyText(page);
+  expect(text).not.toContain('Données de paiement');
+  expect(text).toContain('Aucun outil de mesure d\'audience ni aucun cookie publicitaire n\'est utilisé.');
+  expect(text).toContain('région de Paris (France)');
+  await expect(page.getByRole('table')).toBeVisible();
+  await expect(page.getByRole('row')).toHaveCount(5); // en-tête + 4 lignes
+});
+
+test('CGU : numérotation continue sans « Offres », responsabilité sans offre payante, litiges sans médiateur', async ({ page }) => {
+  await page.goto('/cgu');
+  const titres = await page.getByRole('heading', { level: 2 }).allInnerTexts();
+  expect(titres).toEqual([
+    '1. Le service',
+    "2. Un outil d'aide, pas une certitude",
+    '3. Usage autorisé',
+    '4. Compte',
+    "5. Import d'une capture d'écran",
+    '6. Disponibilité et modifications',
+    '7. Responsabilité',
+    '8. Données personnelles',
+    '9. Droit applicable et litiges',
+  ]);
+  const text = await bodyText(page);
+  expect(text).toContain('limitée aux dommages directs, dans la mesure permise par la loi.');
+  expect(text).toContain('Le consommateur peut saisir les tribunaux compétents.');
+  expect(text).toContain('En créant un compte ou en utilisant le service, tu acceptes ces conditions.');
+});
+
+test('/conditions-utilisation (ancienne adresse) renvoie vers /cgu', async ({ page }) => {
+  await page.goto('/conditions-utilisation');
+  await page.waitForURL((u) => u.pathname === '/cgu');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("Conditions générales d'utilisation");
+});
+
+test('pied de page : liens légaux et mention des sources sur toutes les pages du site (accueil, connexion, comment ça marche, pages légales)', async ({ page }) => {
+  for (const path of ['/', '/login', '/comment-ca-marche', '/mentions-legales', '/confidentialite', '/cgu', '/contact']) {
+    await page.goto(path);
+    const nav = page.getByRole('navigation', { name: 'Informations légales' });
+    await expect(nav.getByRole('link', { name: 'Mentions légales' }), path).toHaveAttribute('href', '/mentions-legales');
+    await expect(nav.getByRole('link', { name: 'Politique de confidentialité' }), path).toHaveAttribute('href', '/confidentialite');
+    await expect(nav.getByRole('link', { name: 'CGU' }), path).toHaveAttribute('href', '/cgu');
+    await expect(page.getByTestId('sources-notice'), path).toHaveText(SOURCES);
+  }
+});
+
+test('connexion : « En continuant, tu acceptes les CGU et la politique de confidentialité » avec les deux liens', async ({ page }) => {
+  await page.goto('/login');
+  const notice = page.getByTestId('accept-notice');
+  await expect(notice).toHaveText('En continuant, tu acceptes les CGU et la politique de confidentialité.');
+  await expect(notice.getByRole('link', { name: 'CGU' })).toHaveAttribute('href', '/cgu');
+  await expect(notice.getByRole('link', { name: 'politique de confidentialité' })).toHaveAttribute('href', '/confidentialite');
+});
+
+test('aucun outil d’audience ni script tiers : aucune requête vers un autre domaine que les services du site, scripts de la même origine', async ({ page }) => {
+  const external: string[] = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (!['localhost', '127.0.0.1'].includes(u.hostname)) external.push(u.hostname);
+  });
+  for (const path of ['/', '/login', '/comment-ca-marche', '/mentions-legales', '/confidentialite', '/cgu']) await page.goto(path);
+  expect(external.filter((h) => !/ademe|bdnb|geopf|supabase/.test(h)), 'requêtes externes inattendues').toEqual([]);
+  const scripts = await page.locator('script[src]').evaluateAll((els) => els.map((e) => e.getAttribute('src') ?? ''));
+  expect(scripts.filter((s) => /^https?:\/\//.test(s))).toEqual([]);
+  const cookies = (await page.context().cookies()).map((c) => c.name);
+  expect(cookies.filter((n) => !/^sb-/.test(n))).toEqual([]); // seuls les cookies de session de connexion (Supabase)
+});

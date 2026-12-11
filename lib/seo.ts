@@ -13,7 +13,7 @@ export const INDEXING_ENABLED = process.env.NEXT_PUBLIC_INDEXING_ENABLED === 'tr
 export const NEVER_INDEXED_PATHS = ['/recherche', '/shortlist', '/historique', '/login', '/auth', '/logout', '/api'];
 
 /** Pages du sitemap (indexation ouverte seulement) : accueil, comment ça marche, pages légales. */
-export const SITEMAP_PATHS = ['/', '/comment-ca-marche', '/mentions-legales', '/confidentialite', '/conditions-utilisation'];
+export const SITEMAP_PATHS = ['/', '/comment-ca-marche', '/mentions-legales', '/confidentialite', '/cgu'];
 
 const NOINDEX = { index: false, follow: false } as const;
 
