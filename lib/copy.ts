@@ -170,8 +170,18 @@ export const COPY = {
     unlikelyOnly: 'Les adresses ci-dessous sont peu probables : un critère saisi ne correspond pas.',
     // Données bâtiment (BDNB) indisponibles pour certains candidats (timeout,
     // bâtiment non apparié…) : les critères concernés restent « non vérifiés ».
-    bdnbUnavailable:
-      "Certaines informations sur les bâtiments n'ont pas pu être récupérées. Les critères concernés sont affichés « non vérifiés ».",
+    // Données du bâtiment (BDNB) : jamais chargées automatiquement, seulement sur clic.
+    refineButton: 'Affiner avec les données du bâtiment',
+    refineLoading: 'Récupération des données du bâtiment…',
+    refineDone: 'Classement affiné avec les données du bâtiment.',
+    refineDoneUnchanged: "Données du bâtiment ajoutées. Le classement n'a pas changé : aucun de tes critères n'en dépend.",
+    refineCriteria: (list: string) => `Tu as indiqué ${list} : applique-les pour affiner.`,
+    buildingError: 'Données du bâtiment indisponibles, réessaie.',
+    buildingRateLimited: 'Trop de demandes aux données du bâtiment en ce moment : réessaie dans une minute.',
+    viewBuilding: 'Voir le bâtiment',
+    viewBuildingLoading: 'Chargement…',
+    buildingAbsent: 'Bâtiment absent de la base nationale.',
+    buildingNoNumber: 'Numéro non précisé : bâtiment non identifiable.',
     diagnostics: (n: number) => `${n} diagnostics`,
     // Plus d'adresses trouvées que la limite : seules les meilleures sont gardées.
     bestAddresses: (shown: number, total: number) => `${shown} meilleures adresses sur ${total}`,

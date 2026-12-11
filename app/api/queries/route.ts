@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { newSearchQuerySchema, type NewCandidate, type NewSearchQuery } from '@/types/dpe';
 import { searchDpe } from '@/lib/ademe';
-import { enrichBuildings, BDNB_ENRICHMENT_LIMIT, type BdnbEnrichment } from '@/lib/bdnb';
-import { comparePreRank, scoreCandidate, type ScoringQuery } from '@/lib/scoring';
+import { scoreCandidate, type ScoringQuery } from '@/lib/scoring';
 import { keepBestAddresses } from '@/lib/group';
 import type { AdemeMatch } from '@/lib/ademe';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
@@ -14,9 +13,8 @@ import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, miss
 
 /**
  * Flow synchrone V0 (budget round-trip cible : ≤4s) : valide la saisie,
- * interroge ADEME sur la signature exacte, enrichit les candidats via BDNB
- * (en parallèle, cf. lib/bdnb.ts::enrichBuildings), persiste la query et ses
- * candidats dans Supabase, retourne queryId. Pas de polling/SSE : le client
+ * interroge ADEME sur la signature exacte, persiste la query et ses
+ * candidats (SANS appel BDNB : cf. POST /api/queries/[id]/enrich, à la demande) dans Supabase, retourne queryId. Pas de polling/SSE : le client
  * attend la réponse puis redirige vers /shortlist/[queryId] qui SSR-fetche
  * depuis Supabase.
  *
@@ -84,12 +82,9 @@ export async function POST(request: Request) {
     );
   }
 
-  // Quota BDNB (offre Open, plafond mensuel) : on n'enrichit que les
-  // candidats les plus pertinents d'après ce qu'ADEME fournit déjà (surface,
-  // date, année du DPE ; pré-classement `comparePreRank` : date et surface d'abord, conso/GES en dernier), jamais les ~100+ résultats bruts ; les clés
-  // sans numéro de voie, les doublons et les clés déjà vues sont en plus
-  // évités dans lib/bdnb.ts::enrichBuildings. Les candidats non enrichis
-  // restent dans la shortlist, avec des critères BDNB « non vérifiés ».
+  // Aucun appel BDNB ici : le classement part de l'ADEME seule et s'affiche tout de suite. Les données du
+  // bâtiment sont demandées par l'utilisateur sur la page de résultats (POST /api/queries/[id]/enrich :
+  // « Affiner avec les données du bâtiment » / « Voir le bâtiment »), ce qui protège le quota BDNB.
   const scoringQuery: ScoringQuery = {
     consoEpMin: input.consoEp,
     emissionGesMin: input.emissionGes ?? null,
@@ -104,31 +99,6 @@ export async function POST(request: Request) {
     nbLotsMin: input.nbLotsMin ?? null,
     nbLotsMax: input.nbLotsMax ?? null,
   };
-  const preScored = ademeMatches
-    .map((m, index) => ({ index, score: scoreCandidate(scoringQuery, buildCandidate('', m, null)) }))
-    .sort((a, b) => comparePreRank(a.score, b.score) || a.index - b.index);
-  const toEnrich = new Set(preScored.slice(0, BDNB_ENRICHMENT_LIMIT).map((p) => p.index));
-
-  // BDNB indisponible (timeout, 504, quota) : enrichBuildings ne lève pas, il
-  // renvoie null pour les clés en échec — la recherche aboutit, les critères
-  // BDNB restent « non vérifiés » (cf. lib/scoring.ts). `bdnbFailures` est
-  // renvoyé au client à titre informatif.
-  const bdnbStats = { failed: 0 };
-  let enrichments;
-  try {
-    enrichments = await enrichBuildings(
-      ademeMatches.map((m, i) => ({
-        codeInsee: m.codeInseeBan,
-        identifiantBan: toEnrich.has(i) ? m.identifiantBan : null,
-      })),
-      bdnbStats
-    );
-  } catch (err) {
-    return NextResponse.json(
-      { error: `Enrichissement BDNB impossible : ${(err as Error).message}` },
-      { status: 502 }
-    );
-  }
 
   // Le client calcule et envoie normalement déjà les étiquettes (via
   // lib/dpe-labels.ts, sauf surcharge manuelle) ; ce repli serveur les
@@ -200,10 +170,7 @@ export async function POST(request: Request) {
 
   // Niveaux calculés avec l'enrichissement BDNB, classement, PUIS limite aux
   // 100 meilleures adresses (jamais avant le classement).
-  const now = new Date().toISOString();
-  const allCandidates = ademeMatches.map((m, i) =>
-    buildCandidate(queryId, m, enrichments[i], primaryCodePostal, now)
-  );
+  const allCandidates = ademeMatches.map((m) => buildCandidate(queryId, m, primaryCodePostal));
   const { keptIndexes, totalAddresses } = keepBestAddresses(
     allCandidates.map((candidate) => ({ candidate, score: scoreCandidate(scoringQuery, candidate) }))
   );
@@ -238,19 +205,13 @@ export async function POST(request: Request) {
   // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
   // `totalAddresses` : adresses trouvées avant la limite des 100 meilleures.
   return NextResponse.json(
-    { queryId, candidateCount: keptCandidates.length, totalAddresses, bdnbFailures: bdnbStats.failed, ...(degraded.length ? { degraded } : {}) },
+    { queryId, candidateCount: keptCandidates.length, totalAddresses, ...(degraded.length ? { degraded } : {}) },
     { status: 201 }
   );
 }
 
-/** AdemeMatch (+ enrichissement BDNB éventuel) -> candidat à persister. */
-function buildCandidate(
-  queryId: string,
-  m: AdemeMatch,
-  enrichment: BdnbEnrichment | null | undefined,
-  fallbackCodePostal = '',
-  now = new Date().toISOString()
-): NewCandidate {
+/** AdemeMatch -> candidat à persister (données du bâtiment vides : elles viennent de l'enrichissement à la demande). */
+function buildCandidate(queryId: string, m: AdemeMatch, fallbackCodePostal = ''): NewCandidate {
   return {
     queryId,
     ademeNumero: m.numeroDpe,
@@ -270,13 +231,14 @@ function buildCandidate(
     ademePortee: m.portee,
     anneeConstructionAdeme: m.anneeConstruction,
     periodeConstruction: m.periodeConstruction,
-    bdnbAnneeConstruction: enrichment?.anneeConstruction ?? null,
-    bdnbHauteurMoyenne: enrichment?.hauteurMoyenne ?? null,
-    bdnbSurfaceBatie: enrichment?.surfaceEmpriseSol ?? null,
-    bdnbNbLots: enrichment?.nbLots ?? null,
-    bdnbNbNiveau: enrichment?.nbNiveau ?? null,
-    bdnbDpeBatiment: enrichment?.dpeBatiment ?? null,
-    bdnbEnrichedAt: enrichment ? now : null,
+    // Données du bâtiment : demandées à la demande (cf. POST /api/queries/[id]/enrich), jamais ici.
+    bdnbAnneeConstruction: null,
+    bdnbHauteurMoyenne: null,
+    bdnbSurfaceBatie: null,
+    bdnbNbLots: null,
+    bdnbNbNiveau: null,
+    bdnbDpeBatiment: null,
+    bdnbEnrichedAt: null,
     status: 'a_verifier',
     notes: null,
   };

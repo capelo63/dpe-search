@@ -27,6 +27,8 @@ export function ResultCard({
   onLocate,
   onToggleKept,
   onToggleDiscarded,
+  buildingState = 'loaded',
+  onViewBuilding,
 }: {
   group: CandidateGroup;
   rank: number;
@@ -41,6 +43,9 @@ export function ResultCard({
   onLocate: () => void;
   onToggleKept: () => void;
   onToggleDiscarded: () => void;
+  /** Données du bâtiment : `idle` = pas encore demandées (bouton), `loading`, `error`, `ratelimited`, `nonumber`, `loaded`. */
+  buildingState?: 'idle' | 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'loaded';
+  onViewBuilding?: () => void;
 }) {
   const candidate = group.primary;
   const style = PROBABILITY_STYLES[candidate.level];
@@ -105,6 +110,22 @@ export function ResultCard({
               <p className="text-xs text-muted-foreground">{f.label}</p>
             </div>
           ))}
+        </div>
+      )}
+
+      {onViewBuilding && (
+        <div data-testid="building-action" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+          {(buildingState === 'idle' || buildingState === 'loading' || buildingState === 'error' || buildingState === 'ratelimited') && (
+            <Button variant="secondary" type="button" data-testid="view-building" onClick={onViewBuilding} disabled={buildingState === 'loading'}>
+              {buildingState === 'loading' ? COPY.results.viewBuildingLoading : COPY.results.viewBuilding}
+            </Button>
+          )}
+          {buildingState === 'error' && <span data-testid="building-error" className="font-bold text-destructive">{COPY.results.buildingError}</span>}
+          {buildingState === 'ratelimited' && <span data-testid="building-ratelimited" className="font-bold text-destructive">{COPY.results.buildingRateLimited}</span>}
+          {buildingState === 'nonumber' && <span data-testid="building-nonumber" className="text-muted-foreground">{COPY.results.buildingNoNumber}</span>}
+          {buildingState === 'loaded' && candidate.bdnbEnrichedAt != null && candidate.bdnbAnneeConstruction == null && candidate.bdnbNbNiveau == null && candidate.bdnbNbLots == null && (
+            <span data-testid="building-absent" className="text-muted-foreground">{COPY.results.buildingAbsent}</span>
+          )}
         </div>
       )}
 

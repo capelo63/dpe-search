@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { enrichBuildings, hasHouseNumber, clearBdnbCache, BDNB_ENRICHMENT_LIMIT } from '../lib/bdnb';
+import { enrichBuildings, enrichBuildingsDetailed, hasHouseNumber, clearBdnbCache, BDNB_ENRICHMENT_LIMIT } from '../lib/bdnb';
+import { planEnrichment } from '../lib/enrich-plan';
+import type { Candidate } from '../types/dpe';
 
 // Quota BDNB : moins d'appels par recherche. fetch est remplacé par un
 // compteur (aucun appel réseau réel).
@@ -117,4 +119,79 @@ test('un échec n’est jamais mis en cache : la recherche suivante réessaie', 
   expect(await enrichBuildings(target)).toEqual([null]);
   expect(await enrichBuildings(target)).toEqual([null]);
   expect(attempts).toBe(2);
+});
+
+// --- 429 : nouvel essai espacé, arrêt si le plafond persiste, jamais d'échec pris pour « absent » ni mis en cache ---
+const ROW = [{ batiment_groupe_id: 'bg', libelle_adr_principale_ban: 'x', hauteur_mean: null, annee_construction: 1900, nb_log: 5, nb_log_rnc: null, nb_niveau: 3, surface_emprise_sol: null, classe_bilan_dpe: null }];
+const cleOf = (input: RequestInfo | URL) => (new URL(String(input)).searchParams.get('cle_interop_adr_principale_ban') ?? '').replace(/^eq\./, '');
+const T = (n: number) => ({ codeInsee: '13204', identifiantBan: `13204_${n}_00001` });
+
+test('429 : nouvel essai après le délai demandé (Retry-After), puis succès ; les attentes sont celles de l’API', async () => {
+  const waits: number[] = [];
+  let n = 0;
+  globalThis.fetch = (async () => (++n === 1 ? new Response('quota', { status: 429, headers: { 'Retry-After': '2' } }) : new Response(JSON.stringify(ROW), { status: 200 }))) as typeof fetch;
+  const r = await enrichBuildingsDetailed([T(1)], { sleep: async (ms) => void waits.push(ms) });
+  expect(r.outcomes.get('13204|13204_1_00001')?.status).toBe('found');
+  expect(r.requests).toBe(2);
+  expect(waits).toEqual([2000]);
+  expect(r.rateLimited).toBe(false);
+});
+
+test('429 sans Retry-After : délai croissant ; 429 persistant : 3 essais, puis arrêt des requêtes restantes (aucune insistance)', async () => {
+  const waits: number[] = [];
+  const seen: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    seen.push(cleOf(input));
+    return new Response('', { status: 429 });
+  }) as typeof fetch;
+  const r = await enrichBuildingsDetailed([T(1), T(2), T(3), T(4)], { sleep: async (ms) => void waits.push(ms), retryDelayMs: 100, concurrency: 1, maxRetries: 2 });
+  expect(waits).toEqual([100, 200]); // espacés
+  expect(seen.filter((k) => k === '13204_1_00001')).toHaveLength(3); // 1 essai + 2 nouveaux essais
+  expect(seen.filter((k) => k !== '13204_1_00001')).toHaveLength(0); // les autres clés ne sont pas envoyées
+  expect(r.rateLimited).toBe(true);
+  expect(r.requests).toBe(3);
+  for (const t of [1, 2, 3, 4]) expect(r.outcomes.get(`13204|13204_${t}_00001`)).toMatchObject({ status: 'failed', rateLimited: true });
+});
+
+test('un échec n’est jamais « absent » et n’est jamais mis en cache : le clic suivant réinterroge', async () => {
+  let n = 0;
+  globalThis.fetch = (async () => (++n === 1 ? new Response('', { status: 504 }) : new Response('[]', { status: 200 }))) as typeof fetch;
+  const first = await enrichBuildingsDetailed([T(7)]);
+  expect(first.outcomes.get('13204|13204_7_00001')).toMatchObject({ status: 'failed', rateLimited: false });
+  const second = await enrichBuildingsDetailed([T(7)]);
+  expect(second.outcomes.get('13204|13204_7_00001')).toEqual({ status: 'absent' }); // réponse vide authentique
+  const third = await enrichBuildingsDetailed([T(7)]);
+  expect(third.requests).toBe(0); // l'absence, elle, est mise en cache
+  expect(n).toBe(2);
+});
+
+// --- Plan d'enrichissement (bouton « Affiner » / « Voir le bâtiment ») ---
+const QUERY = { consoEpMin: 148, emissionGesMin: 32, surfaceMin: null, surfaceMax: null, etageMin: null, dateDpe: null, anneeConstruction: null, nbNiveauMax: null, nbLotsMin: null, nbLotsMax: null };
+const cand = (i: number, over: Partial<Candidate> = {}): Candidate => ({
+  id: `c${i}`, queryId: 'q', ademeNumero: `N${String(i).padStart(3, '0')}`, identifiantBan: `13204_${1000 + i}_00001`, adresse: `${i} Rue X 13004 Marseille`, codePostal: '13004',
+  latitude: 43.3, longitude: 5.4, consoEp: 148, emissionGes: 32, surfaceHabitable: null, dateEtablissementDpe: null, dateVisiteDiagnostiqueur: null, dateReceptionDpe: null,
+  etageAdeme: null, anneeConstructionAdeme: null, periodeConstruction: null, bdnbAnneeConstruction: null, bdnbHauteurMoyenne: null, bdnbSurfaceBatie: null, bdnbNbLots: null, bdnbNbNiveau: null,
+  bdnbDpeBatiment: null, bdnbEnrichedAt: null, status: 'a_verifier', notes: null, createdAt: '2026-12-01T00:00:00Z', ...over,
+} as Candidate);
+
+test('plan : « Affiner » = 25 bâtiments au plus ; les déjà enrichis, les rues sans numéro et les doublons de clé sont ignorés', () => {
+  const cs = [
+    ...Array.from({ length: 40 }, (_, i) => cand(i)),
+    cand(100, { identifiantBan: '13204_3495' }), // rue entière
+    cand(101, { identifiantBan: '13204_1000_00001' }), // même clé que c0
+  ];
+  const plan = planEnrichment(QUERY, cs);
+  expect(plan.targets).toHaveLength(BDNB_ENRICHMENT_LIMIT);
+  expect(plan.targets.every((t) => hasHouseNumber(t.identifiantBan))).toBe(true);
+  // Déjà enrichis (même « absent » : date renseignée) : jamais redemandés.
+  const done = cs.map((c) => ({ ...c, bdnbEnrichedAt: '2026-12-02T00:00:00Z' }));
+  expect(planEnrichment(QUERY, done).targets).toHaveLength(0);
+});
+
+test('plan : « Voir le bâtiment » = la seule clé du candidat ; sans numéro de voie, aucune clé (noNumber)', () => {
+  const cs = [cand(1), cand(2), cand(3, { identifiantBan: '13204_3495' })];
+  expect(planEnrichment(QUERY, cs, { candidateId: 'c2' }).targets).toEqual([{ codeInsee: '13204', identifiantBan: '13204_1002_00001' }]);
+  const none = planEnrichment(QUERY, cs, { candidateId: 'c3' });
+  expect(none.targets).toHaveLength(0);
+  expect(none.noNumber).toBe(true);
 });
