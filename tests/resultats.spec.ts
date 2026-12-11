@@ -306,7 +306,7 @@ test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat q
   // Chave : étage du DPE (0) différent de 5, sans effet sur le niveau.
   const chave = cards.filter({ hasText: '301 Boulevard Chave' });
   await expect(chave.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
-  await expect(chave.locator('[data-testid="etage-indicator"]')).toHaveText('Étage différent (le DPE indique 0)');
+  await expect(chave.locator('[data-testid="etage-indicator"]')).toHaveText("Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable");
   await expect(chave).not.toContainText('Contredit');
   // DPE sans étage : « non renseigné ».
   await expect(cards.filter({ hasText: 'Rue Bonnefoy' }).locator('[data-testid="etage-indicator"]')).toHaveText('Étage non renseigné');
@@ -708,7 +708,7 @@ test('DPE d’immeuble : badge + phrase, surface « DPE de l’immeuble entier (
   await expect(cards.nth(0)).toContainText('Rue du Logement');
 });
 
-test('DPE d’immeuble avec étage 0 dans les données : « Étage : non comparable (DPE d’immeuble) », comme sans étage ; le logement reste « Étage différent (le DPE indique 0) »', async ({ page }) => {
+test('DPE d’immeuble avec étage 0 dans les données : « Étage : non comparable (DPE d’immeuble) », comme sans étage ; le logement garde un libellé neutre « Étage : 5 dans l’annonce, 0 dans le DPE, souvent peu fiable »', async ({ page }) => {
   const { body } = await createQuery(page, { ...IMMEUBLE, etage: 5 });
   await page.goto(`/shortlist/${body.queryId}`);
   const cards = page.locator('[data-testid="result-card"]');
@@ -717,11 +717,11 @@ test('DPE d’immeuble avec étage 0 dans les données : « Étage : non compara
   for (const c of [sansEtage, etageZero]) {
     await expect(c.getByTestId('etage-indicator')).toHaveText("Étage : non comparable (DPE d'immeuble)");
     await expect(c.getByTestId('etage-indicator')).toHaveAttribute('data-status', 'non_comparable');
-    await expect(c).not.toContainText('Étage différent');
+    await expect(c).not.toContainText('dans le DPE');
     await expect(c).not.toContainText('Étage non renseigné');
   }
   await expect(etageZero).toContainText("Surface : DPE de l'immeuble entier (2859,3 m²), non comparable");
-  await expect(cards.filter({ hasText: 'Rue Du Logement' }).getByTestId('etage-indicator')).toHaveText('Étage différent (le DPE indique 0)');
+  await expect(cards.filter({ hasText: 'Rue Du Logement' }).getByTestId('etage-indicator')).toHaveText("Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable");
   // Les deux immeubles ont le même niveau, que le DPE indique un étage 0 ou rien.
   await expect(etageZero.locator('[data-testid="confidence-badge"]')).toHaveText(await sansEtage.locator('[data-testid="confidence-badge"]').innerText());
 });
@@ -841,4 +841,40 @@ test('année « proche » (précise 1953, ou période « avant 1948 ») : « Pos
   await expect(cards.filter({ hasText: 'année proche : 1953 (DPE)' })).toHaveCount(1);
   await expect(cards.filter({ hasText: 'année proche : période du DPE avant 1948' })).toHaveCount(1);
   await expect(cards.first()).not.toContainText('Contredit');
+});
+
+// Cas réel Leboncoin (172 kWh/m²/an, 26 kg CO₂/m²/an, 4e arrondissement) : 301 boulevard Chave (DPE 50,1 m², étage 0).
+const LEBONCOIN = { consoEp: 172, emissionGes: 26, chercherToutMarseille: false, codesPostaux: ['13004'], surfaceTolerancePct: 15 };
+
+test('cas Leboncoin : 301 Bd Chave « Très probable » avec la surface 50 (avec ou sans étage), « Possible » sans surface', async ({ page }) => {
+  for (const extra of [{ surfaceApprox: 50, etage: 5 }, { surfaceApprox: 50 }]) {
+    const { status, body } = await createQuery(page, { ...LEBONCOIN, ...extra });
+    expect(status).toBe(201);
+    await page.goto(`/shortlist/${body.queryId}`);
+    const chave = page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' });
+    await expect(chave.locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
+    await expect(page.getByTestId('add-surface-notice')).toHaveCount(0);
+  }
+  const sans = await createQuery(page, LEBONCOIN);
+  expect(sans.status).toBe(201);
+  await page.goto(`/shortlist/${sans.body.queryId}`);
+  await expect(page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' }).locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
+});
+
+test('plusieurs adresses « Possible » sans surface : « Ajoute la surface pour départager. » + lien « Modifier la recherche » ; absent avec la surface ou à une seule adresse', async ({ page }) => {
+  // Figaro 177/29 sans surface : 2 adresses « Possible » (rien ne les distingue).
+  const sans = await createQuery(page, { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [] });
+  expect(sans.status).toBe(201);
+  await page.goto(`/shortlist/${sans.body.queryId}`);
+  const notice = page.getByTestId('add-surface-notice');
+  await expect(page.locator('[data-testid="result-card"]')).toHaveCount(2);
+  await expect(notice).toContainText('Ajoute la surface pour départager.');
+  await expect(notice.getByRole('link', { name: 'Modifier la recherche' })).toHaveAttribute('href', `/recherche?queryId=${sans.body.queryId}`);
+  // Classement déterministe : à égalité, numéro ADEME croissant (ces lignes n'ont pas de date), jamais l'ordre d'arrivée.
+  await expect(page.locator('[data-testid="result-card"]').first()).toContainText('Avenue Du Prado');
+
+  // Avec la surface : le bandeau disparaît.
+  const avec = await createQuery(page, { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${avec.body.queryId}`);
+  await expect(page.getByTestId('add-surface-notice')).toHaveCount(0);
 });

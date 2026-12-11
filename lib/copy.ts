@@ -162,6 +162,9 @@ export const COPY = {
     noDateMatch: "Aucun DPE de cette date n'est dans la base ADEME.",
     relaunchWithoutDate: 'Relancer sans la date',
     noSurfaceMatch: 'Aucun logement ne correspond à cette surface (±2 %).',
+    // Plusieurs adresses « Possible » (2 ou 3) et aucune surface saisie : seule la surface les départagerait.
+    addSurfaceToTell: 'Ajoute la surface pour départager.',
+    editSearch: 'Modifier la recherche',
     // Au moins une adresse a une surface « proche » (2 à 8 %) : on nomme la plus proche.
     noSurfaceMatchBest: (surface: string) => `Aucun logement ne correspond exactement à cette surface (±2 %). Sur la meilleure adresse : ${surface} m² dans le DPE.`,
     unlikelyOnly: 'Les adresses ci-dessous sont peu probables : un critère saisi ne correspond pas.',

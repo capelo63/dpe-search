@@ -291,6 +291,14 @@ export function ShortlistView({
         </div>
       )}
 
+      {/* Plusieurs adresses « Possible » (2 ou 3 : au-delà, le bandeau ci-dessus le dit déjà) sans surface saisie. */}
+      {!tooMany && bestLevel === 'possible' && bestCount >= 2 && surfaceReference == null && (
+        <div role="status" data-testid="add-surface-notice" className="flex flex-wrap items-center gap-3 rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
+          <p>{COPY.results.addSurfaceToTell}</p>
+          <Button href={`/recherche?queryId=${query.id}`}>{COPY.results.editSearch}</Button>
+        </div>
+      )}
+
       {/* Date : toujours dite (avec le bouton qui la retire), même quand tous les candidats sont « Peu probable » ;
           surface : seulement si le sous-titre ne dit pas déjà ce qui ne correspond pas. */}
       {(noDateMatch || (!noneFound && noSurfaceMatch)) && (
