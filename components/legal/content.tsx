@@ -217,7 +217,7 @@ export const CONFIDENTIALITE = {
       title: 'Durées de conservation',
       body: (
         <UL>
-          <Dt>Compte, recherches et choix : tant que le compte existe, puis effacement sous 30 jours après la demande de suppression.</Dt>
+          <Dt>Compte, recherches et choix : tant que le compte existe, puis effacement dans un délai d'un mois après la demande de suppression.</Dt>
           {LEGAL.suppressionInactivite && <Dt>Compte inactif : suppression après 24 mois sans connexion, après préavis par e-mail.</Dt>}
           <Dt>Journaux techniques : selon la durée proposée par l'hébergeur, au plus 12 mois.</Dt>
           {LEGAL.offrePayante && <Dt>Factures : 10 ans (obligation comptable).</Dt>}
