@@ -4,7 +4,7 @@ import { COPY } from '@/lib/copy';
 import { CONTACT_HREF } from '@/lib/site-config';
 import { SOURCES_NOTICE } from '@/lib/legal';
 
-const LINK = 'inline-flex min-h-[44px] items-center hover:text-foreground hover:underline';
+const LINK = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:text-foreground hover:underline';
 
 /** Pied de page commun (groupe (app)) : pages légales + contact (mailto si NEXT_PUBLIC_CONTACT_EMAIL est défini). */
 export function SiteFooter() {
