@@ -96,7 +96,7 @@ test('étage : simple indicateur (confirmé / différent / non renseigné), sans
   const absent = scoreCandidate(q, candidate({ etageAdeme: null }));
 
   expect(confirme.etage).toEqual({ status: 'confirmed', label: 'Étage 5 confirmé' });
-  expect(different.etage).toEqual({ status: 'different', label: 'Étage différent (le DPE indique 3)' });
+  expect(different.etage).toEqual({ status: 'different', label: "Étage : 5 dans l'annonce, 3 dans le DPE, souvent peu fiable" });
   expect(absent.etage).toEqual({ status: 'absent', label: 'Étage non renseigné' });
   expect(sans.etage).toBeNull();
   expect(scoreCandidate({ ...BASE_QUERY, etageMin: 0 }, candidate({ etageAdeme: 0 })).etage?.label).toBe('Rez-de-chaussée confirmé');
@@ -662,7 +662,7 @@ test.describe('DPE d’immeuble', () => {
     expect(sans.etage).toEqual(attendu);
     expect(avec0).toEqual(sans); // niveau, critères, écart, tout est identique
     // Le même « 0 » sur un logement reste « différent » (comportement inchangé).
-    expect(scoreCandidate(q, candidate({ etageAdeme: 0, ademePortee: 'logement' })).etage).toEqual({ status: 'different', label: 'Étage différent (le DPE indique 0)' });
+    expect(scoreCandidate(q, candidate({ etageAdeme: 0, ademePortee: 'logement' })).etage).toEqual({ status: 'different', label: "Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable" });
     // L'étage n'a jamais pesé dans le score : même niveau et mêmes critères avec ou sans étage saisi.
     expect(scoreCandidate(Q, imm({ etageAdeme: 0 })).level).toBe(avec0.level);
     expect(scoreCandidate({ ...Q, etageMin: null }, imm({ etageAdeme: 0 })).etage).toBeNull();
@@ -702,4 +702,48 @@ test.describe('DPE d’immeuble', () => {
     expect(scoreCandidate(qd, imm({ dateEtablissementDpe: '2026-05-19' })).level).toBe('tres_probable');
     expect(scoreCandidate(qd, imm({ dateEtablissementDpe: '2025-01-02' })).level).toBe('peu_probable');
   });
+});
+
+test('étage différent : libellé neutre qui cite les deux sources, jamais une contradiction, sans effet sur le score', () => {
+  const q = { ...BASE_QUERY, etageMin: 5 };
+  const different = scoreCandidate(q, candidate({ etageAdeme: 0 }));
+  expect(different.etage?.label).toBe("Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable");
+  expect(different.etage?.label).not.toMatch(/diff[ée]rent|contredit/i);
+  expect(different.contradicted).toHaveLength(0);
+  // Même niveau, mêmes critères, même rang qu'avec un étage confirmé, absent ou sans étage saisi.
+  for (const other of [scoreCandidate(q, candidate({ etageAdeme: 5 })), scoreCandidate(q, candidate({ etageAdeme: null })), scoreCandidate(BASE_QUERY, candidate({ etageAdeme: 0 }))]) {
+    expect(other.level).toBe(different.level);
+    expect(other.criteria).toEqual(different.criteria);
+    expect(compareRelevance(other, different)).toBe(0);
+  }
+});
+
+test('départage final déterministe : DPE le plus récent, puis numéro ADEME ; indépendant de l’ordre d’arrivée', () => {
+  const sc = (over: Partial<ScorableCandidate>) => ({ ...candidate(over), ...scoreCandidate(BASE_QUERY, candidate(over)) }) as ScoredCandidate & { adresse: string };
+  const mk = (adresse: string, dateEtablissementDpe: string | null, ademeNumero: string, surfaceHabitable: number | null = null) =>
+    ({ ...sc({ dateEtablissementDpe, ademeNumero, surfaceHabitable }), adresse, identifiantBan: adresse, latitude: null, longitude: null }) as unknown as ScoredCandidate;
+  const velten = mk('7 Velten', '2022-02-08', '2213E0254634E');
+  const chartreux = mk('170 Chartreux', '2023-10-27', '2313E3661324T');
+  const chave = mk('301 Chave', '2026-10-01', '2613E2507225L');
+  const sansDate = mk('Sans date', null, '1000E0000000A');
+  const memeDateB = mk('Même date B', '2026-10-01', '2613E9999999B');
+  const noms = (cs: ScoredCandidate[]) => cs.map((c) => c.adresse);
+  const permutations = <T,>(a: T[]): T[][] => (a.length <= 1 ? [a] : a.flatMap((x, i) => permutations([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
+  const tous = [velten, chartreux, chave, sansDate, memeDateB];
+  const attendu = ['301 Chave', 'Même date B', '170 Chartreux', '7 Velten', 'Sans date'];
+  for (const p of permutations(tous)) {
+    const ordre = rankGroups(groupCandidates(p)).map((g) => g.primary);
+    expect(noms(ordre)).toEqual(attendu);
+  }
+});
+
+test('départage : l’écart de surface passe avant la date du DPE', () => {
+  const q: ScoringQuery = { ...BASE_QUERY, surfaceMin: 50 * 0.85, surfaceMax: 50 * 1.15 };
+  const mk = (adresse: string, date: string, surfaceHabitable: number) => {
+    const c = candidate({ dateEtablissementDpe: date, ademeNumero: adresse, surfaceHabitable });
+    return { ...c, ...scoreCandidate(q, c), adresse, identifiantBan: adresse, latitude: null, longitude: null } as unknown as ScoredCandidate;
+  };
+  const proche = mk('proche mais ancien', '2020-01-01', 50.2);
+  const recent = mk('récent mais plus loin', '2026-10-01', 52.5);
+  expect(rankGroups(groupCandidates([recent, proche])).map((g) => g.primary.adresse)).toEqual(['proche mais ancien', 'récent mais plus loin']);
 });

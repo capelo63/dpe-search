@@ -31,6 +31,17 @@ const fixtures = {
     q: query('q-etage-seul', { etage_min: 0, etage_max: 0 }),
     cands: [cand('q-etage-seul', 1, { adresse: '1 RUE A 13004 MARSEILLE', identifiant_ban: 'a1', ademe_etage: 0 })],
   },
+  // Cas réel Leboncoin (172 / 26, 4e) : trois DPE du 13004. Chave = DPE 2613E2507225L du 01/10/2026 (50,1 m², étage 0).
+  // Mêmes candidats, avec (50 m² ±15 %) ou sans surface saisie.
+  ...Object.fromEntries([['q-leboncoin-surface', { surface_min: 50 * 0.85, surface_max: 50 * 1.15, etage_min: 5, etage_max: 5 }], ['q-leboncoin-sans', {}]].map(([id, over]) => [id, {
+    q: query(id, { conso_ep_min: 172, conso_ep_max: 172, emission_ges_min: 26, emission_ges_max: 26, ...over }),
+    cands: [
+      // Volontairement dans un ordre d'arrivée défavorable : Velten (2022), Chartreux (2023), Chave (2026).
+      cand(id, 1, { adresse: '7 BOULEVARD VELTEN 13004 MARSEILLE', identifiant_ban: '13204_9700_00007', ademe_numero: '2213E0254634E', conso_ep: 172, emission_ges: 26, surface_habitable: 52.2, ademe_etage: 9, date_etablissement_dpe: '2022-02-08' }),
+      cand(id, 2, { adresse: '170 AVENUE DES CHARTREUX 13004 MARSEILLE', identifiant_ban: '13204_1500_00170', ademe_numero: '2313E3661324T', conso_ep: 172, emission_ges: 26, surface_habitable: 67.6, ademe_etage: 0, date_etablissement_dpe: '2023-10-27' }),
+      cand(id, 3, { adresse: '301 BOULEVARD CHAVE 13004 MARSEILLE', identifiant_ban: '13204_1900_00301', ademe_numero: '2613E2507225L', conso_ep: 172, emission_ges: 26, surface_habitable: 50.1, ademe_etage: 0, date_etablissement_dpe: '2026-10-01' }),
+    ],
+  }])),
   // Boisson : surface 86 ±15 %, année 1900, 3 niveaux max, 10 à 15 logements. Données BDNB présentes.
   'q-boisson': {
     q: query('q-boisson', {

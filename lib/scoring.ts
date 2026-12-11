@@ -52,6 +52,10 @@ export type CandidateScore = {
   surfaceGap: number | null;
   /** DPE de l'immeuble entier : classé après les logements, hors règle d'unicité (cf. lib/group.ts). */
   immeuble: boolean;
+  /** Date ISO la plus récente du DPE (établissement, visite, réception) ; sert au départage final (cf. compareTieBreak). */
+  dpeDate: string | null;
+  /** Numéro ADEME du DPE ; dernier départage, pour un classement indépendant de l'ordre d'arrivée. */
+  dpeNumero: string | null;
 };
 
 export type ScoredCandidate = Candidate & CandidateScore;
@@ -96,6 +100,8 @@ export type ScorableCandidate = Pick<
   consoEfAdeme?: number | null;
   /** Portée du DPE ADEME ; absente / null pour les anciens candidats (traités comme un logement). */
   ademePortee?: 'immeuble' | 'logement' | null;
+  /** Numéro ADEME du DPE (départage final) ; absent des anciens appels. */
+  ademeNumero?: string | null;
 };
 
 /** Surface confirmée si l'écart relatif ne dépasse pas ±2 %. */
@@ -203,7 +209,8 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
       ? Math.abs(candidate.surfaceHabitable - target) / target
       : null;
 
-  return { criteria, confirmed, contradicted, unverified, level, etage: etageIndicator(query, candidate), surfaceGap, immeuble };
+  const dpeDate = candidateDates(candidate).reduce<string | null>((best, d) => (best == null || d > best ? d : best), null);
+  return { criteria, confirmed, contradicted, unverified, level, etage: etageIndicator(query, candidate), surfaceGap, immeuble, dpeDate, dpeNumero: candidate.ademeNumero ?? null };
 }
 
 /**
@@ -227,10 +234,32 @@ export function compareRelevance(a: CandidateScore, b: CandidateScore): number {
   if (pa !== pb) return pa - pb;
   if (a.immeuble !== b.immeuble) return a.immeuble ? 1 : -1; // un DPE d'immeuble passe toujours après les logements (à contradictions égales)
   if (a.confirmed.length !== b.confirmed.length) return b.confirmed.length - a.confirmed.length;
-  if (a.surfaceGap == null && b.surfaceGap == null) return 0;
-  if (a.surfaceGap == null) return 1;
-  if (b.surfaceGap == null) return -1;
-  return a.surfaceGap - b.surfaceGap;
+  if (a.surfaceGap != null || b.surfaceGap != null) {
+    if (a.surfaceGap == null) return 1;
+    if (b.surfaceGap == null) return -1;
+    if (a.surfaceGap !== b.surfaceGap) return a.surfaceGap - b.surfaceGap;
+  }
+  return compareTieBreak(a, b);
+}
+
+/**
+ * Départage final, quand rien d'autre ne distingue deux candidats (même niveau, mêmes preuves, même écart de
+ * surface ou aucune surface saisie) : 1. le DPE le plus récent d'abord (un bien actuellement en vente porte en
+ * général un diagnostic récent ; un DPE sans date passe après), 2. le numéro ADEME croissant. Le résultat ne
+ * dépend donc jamais de l'ordre d'arrivée des lignes ADEME : deux recherches identiques donnent le même classement.
+ */
+export function compareTieBreak(a: Pick<CandidateScore, 'dpeDate' | 'dpeNumero'>, b: Pick<CandidateScore, 'dpeDate' | 'dpeNumero'>): number {
+  if (a.dpeDate !== b.dpeDate) {
+    if (a.dpeDate == null) return 1;
+    if (b.dpeDate == null) return -1;
+    return a.dpeDate < b.dpeDate ? 1 : -1;
+  }
+  if (a.dpeNumero !== b.dpeNumero) {
+    if (a.dpeNumero == null) return 1;
+    if (b.dpeNumero == null) return -1;
+    return a.dpeNumero < b.dpeNumero ? -1 : 1;
+  }
+  return 0;
 }
 
 /**
@@ -274,7 +303,8 @@ export function comparePreRank(a: CandidateScore, b: CandidateScore): number {
     if (b.surfaceGap == null) return -1;
     if (a.surfaceGap !== b.surfaceGap) return a.surfaceGap - b.surfaceGap;
   }
-  return b.confirmed.length - a.confirmed.length;
+  if (a.confirmed.length !== b.confirmed.length) return b.confirmed.length - a.confirmed.length;
+  return compareTieBreak(a, b);
 }
 
 /** Fenêtre de lecture conso / GES [n − 0,5 ; n + 1,0[ : définie dans lib/reading-window.ts (partagée avec la requête ADEME). */
@@ -310,7 +340,7 @@ function etageText(n: number): string {
 
 /**
  * Indicateur d'étage (jamais un critère, jamais un filtre) : « Étage 5
- * confirmé », « Étage non renseigné » ou « Étage différent (le DPE indique 3) ».
+ * confirmé », « Étage non renseigné » ou « Étage : 5 dans l'annonce, 3 dans le DPE, souvent peu fiable » (jamais présenté comme une contradiction).
  */
 export function etageIndicator(query: ScoringQuery, c: ScorableCandidate): EtageIndicator | null {
   if (query.etageMin == null) return null;
@@ -318,7 +348,8 @@ export function etageIndicator(query: ScoringQuery, c: ScorableCandidate): Etage
   if (c.ademePortee === 'immeuble') return { status: 'non_comparable', label: "Étage : non comparable (DPE d'immeuble)" };
   if (c.etageAdeme == null) return { status: 'absent', label: 'Étage non renseigné' };
   if (c.etageAdeme === query.etageMin) return { status: 'confirmed', label: `${etageText(query.etageMin)} confirmé` };
-  return { status: 'different', label: `Étage différent (le DPE indique ${c.etageAdeme})` };
+  // Libellé neutre : l'étage du DPE est souvent peu fiable (0 par défaut) ; on cite les deux sources sans parler de contradiction.
+  return { status: 'different', label: `Étage : ${query.etageMin} dans l'annonce, ${c.etageAdeme} dans le DPE, souvent peu fiable` };
 }
 
 function surfaceCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
