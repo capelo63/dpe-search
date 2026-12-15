@@ -57,6 +57,21 @@ export function readAndClearRechercheDraft(): RechercheDraft | null {
       else delete draft.capture.arrondissementsCites;
     }
     const a = draft.resume?.answers;
+    if (a) {
+      // Brouillon non contrôlé : type de bien, codes postaux et libellés sont revalidés (valeur inconnue : écartée).
+      if ('typeBien' in a && !['', 'maison', 'appartement', 'peu-importe'].includes(String(a.typeBien))) delete a.typeBien;
+      if ('codesPostaux' in a) {
+        const c = a.codesPostaux;
+        a.codesPostaux = Array.isArray(c) ? c.filter((x): x is string => typeof x === 'string' && /^\d{5}$/.test(x)).slice(0, 25) : [];
+      }
+      if ('lieux' in a) {
+        const l = a.lieux;
+        a.lieux =
+          l && typeof l === 'object' && !Array.isArray(l)
+            ? Object.fromEntries(Object.entries(l as Record<string, unknown>).filter(([k, v]) => /^\d{5}$/.test(k) && typeof v === 'string').map(([k, v]) => [k, String(v).slice(0, 80)]))
+            : {};
+      }
+    }
     if (a && 'energieFinaleKwh' in a) a.energieFinaleKwh = normalizeEnergieFinale(a.energieFinaleKwh)?.toString() ?? '';
     return draft;
   } catch {

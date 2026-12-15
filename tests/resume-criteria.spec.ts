@@ -21,7 +21,7 @@ test('aucune donnée personnelle : seules les clés de la liste blanche sortent'
 });
 
 test('valeurs hors bornes ou mal formées : critère omis à l’encodage', () => {
-  const q = criteriaQuery({ ...A, conso: '5000', surfaceApprox: '2', anneeConstruction: '3000', dateDpe: '2031-01-01', codesPostaux: ['75001'] }, TODAY);
+  const q = criteriaQuery({ ...A, conso: '5000', surfaceApprox: '2', anneeConstruction: '3000', dateDpe: '2031-01-01', codesPostaux: ['7500'] }, TODAY);
   expect(q).toBe('rg=29&re=5');
 });
 
@@ -37,7 +37,7 @@ test('paramètres falsifiés : rejet de l’ensemble (null)', () => {
     'rc=9999&rg=29', // hors bornes
     'rc=-5&rg=29',
     'rc=abc&rg=29',
-    'rc=177&rg=29&rz=13099', // code postal inconnu
+    'rc=177&rg=29&rz=1309', // code postal mal formé (5 chiffres exigés)
     'rc=177&rg=29&rz=13004,13004', // doublon
     'rc=177&rg=29&rz=' + Array.from({ length: 20 }, () => '13004').join(','),
     'rc=177&rc=178&rg=29', // paramètre en double

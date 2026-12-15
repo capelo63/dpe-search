@@ -125,3 +125,22 @@ test('dates identiques à cheval sur une page : aucune recherche dupliquée ni m
   const hrefs = await page.locator('ul > li a').evaluateAll((links) => links.map((l) => l.getAttribute('href')));
   expect(new Set(hrefs).size).toBe(TOTAL);
 });
+
+test('lieu et type de bien : libellé de la table des communes, « Tout Marseille » des anciennes recherches conservé', async ({ page }) => {
+  const entry = (query: Partial<SearchQuery>, place?: string) => ({ query: { ...mockQuery(0), ...query }, candidateCount: 1, statusCounts: { a_verifier: 1 }, ...(place ? { place } : {}) });
+  await page.route('**/api/queries/history**', async (route) => {
+    const entries = [
+      { ...entry({ id: 'a', codePostal: '75015', codesPostaux: ['75015'], typeBien: 'maison' }, '75015 Paris 15e') },
+      { ...entry({ id: 'b', chercherToutMarseille: true, codesPostaux: null }, 'Tout Marseille') },
+      { ...entry({ id: 'c', codePostal: '13004', codesPostaux: ['13004', '13005'] }) }, // réponse sans libellé : codes bruts
+    ];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entries, total: 3, hasMore: false }) });
+  });
+  await page.goto('/historique');
+  const rows = page.locator('main li');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('75015 Paris 15e');
+  await expect(rows.nth(0)).toContainText('Maison');
+  await expect(rows.nth(1)).toContainText('Tout Marseille');
+  await expect(rows.nth(2)).toContainText('13004, 13005');
+});

@@ -10,7 +10,7 @@ const PAGES = [
   ['/cgu', "Conditions générales d'utilisation"],
 ] as const;
 
-const SOURCES = "Données : ADEME (base des DPE), Base de Données Nationale des Bâtiments (BDNB) - Millésime 2026-02.b - CSTB, © IGN (fond de carte).";
+const SOURCES = "Données : ADEME (base des DPE), Base de Données Nationale des Bâtiments (BDNB) - Millésime 2026-02.b - CSTB, La Poste, Base officielle des codes postaux (Licence Ouverte 2.0), © IGN (fond de carte).";
 
 const bodyText = (page: Page) => page.getByTestId('legal-page').innerText();
 

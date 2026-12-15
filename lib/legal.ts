@@ -36,7 +36,7 @@ export const LEGAL = {
 } as const;
 
 /** Mention de sources (pied de page de toutes les pages du groupe principal, donc aussi les résultats). */
-export const SOURCES_NOTICE = `Données : ADEME (base des DPE), Base de Données Nationale des Bâtiments (BDNB) - Millésime ${LEGAL.bdnbMillesime} - CSTB, © IGN (fond de carte).`;
+export const SOURCES_NOTICE = `Données : ADEME (base des DPE), Base de Données Nationale des Bâtiments (BDNB) - Millésime ${LEGAL.bdnbMillesime} - CSTB, La Poste, Base officielle des codes postaux (Licence Ouverte 2.0), © IGN (fond de carte).`;
 
 /** Texte du lien d'acceptation (connexion / création de compte). */
 export const ACCEPT_NOTICE = {

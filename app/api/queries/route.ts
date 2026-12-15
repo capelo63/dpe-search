@@ -64,7 +64,11 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  const input = parsed.data;
+  // Une maison n'a ni étage, ni niveaux d'immeuble, ni lots : ces critères sont ignorés, même envoyés directement à l'API.
+  const input =
+    parsed.data.typeBien === 'maison'
+      ? { ...parsed.data, etage: undefined, nbNiveaux: undefined, nbNiveauMax: undefined, nbLotsMin: undefined, nbLotsMax: undefined }
+      : parsed.data;
 
   // Un code postal doit exister dans la table La Poste (lib/communes.ts : serveur seulement, hors bundle client).
   const unknown = input.codesPostaux.filter((cp) => !isKnownPostalCode(cp));
@@ -118,6 +122,7 @@ export async function POST(request: Request) {
     nbNiveauMax: input.nbNiveauMax ?? null,
     nbLotsMin: input.nbLotsMin ?? null,
     nbLotsMax: input.nbLotsMax ?? null,
+    typeBien: input.typeBien,
   };
 
   // Le client calcule et envoie normalement déjà les étiquettes (via

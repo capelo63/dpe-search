@@ -1,6 +1,8 @@
 import raw from './communes-data.json' with { type: 'json' };
 import { normalizeSearch } from './communes-text';
-import { MARSEILLE_CODES_POSTAUX, isMarseillePostalCode } from './arrondissements';
+import { MARSEILLE_CODES_POSTAUX, isMarseillePostalCode, BIG_CITIES, bigCityOf } from './arrondissements';
+import { MAX_CODES_POSTAUX } from '@/types/dpe';
+import { inseeFromIdentifiantBan } from './bdnb';
 
 // Table France entière : codes postaux ↔ communes ↔ INSEE, issue de la base officielle des codes postaux de La Poste
 // (data/019HexaSmal.csv, cf. docs/donnees-codes-postaux.md ; JSON généré par scripts/build-communes.ts).
@@ -80,4 +82,87 @@ export function searchCommunes(query: string, limit = 10): Commune[] {
     if (starts.length >= limit) break;
   }
   return [...starts, ...contains].slice(0, limit);
+}
+
+// ---------- Saisie assistée « Où est le bien ? » (route serveur /api/communes) ----------
+
+export type PlaceSuggestion =
+  | { kind: 'cp'; codePostal: string; label: string }
+  | {
+      kind: 'ville';
+      /** Libellé de la ville (« Marseille ») ; l'interface écrit « Toute la ville ». */
+      label: string;
+      /** Tous les codes postaux de la ville. Marseille : la recherche passe par « chercherToutMarseille » (aucun code envoyé). */
+      codesPostaux: string[];
+      grande: 'marseille' | 'paris' | 'lyon' | null;
+    };
+
+let postalCodesByCity: Map<string, string[]> | null = null;
+
+/** Clé de ville : les trois grandes villes regroupent leurs arrondissements, toute autre commune est son code INSEE. */
+function cityKeyOf(c: Commune): string {
+  const big = bigCityOf(c.codePostal);
+  return big ? `big:${big}` : `insee:${c.insee}`;
+}
+
+function cityPostalCodes(): Map<string, string[]> {
+  if (postalCodesByCity) return postalCodesByCity;
+  load();
+  const map = new Map<string, Set<string>>();
+  for (const c of all!) {
+    const k = cityKeyOf(c);
+    const set = map.get(k);
+    if (set) set.add(c.codePostal);
+    else map.set(k, new Set([c.codePostal]));
+  }
+  postalCodesByCity = new Map([...map].map(([k, v]) => [k, [...v].sort()]));
+  return postalCodesByCity;
+}
+
+/**
+ * Suggestions pour une saisie libre (« code postal ou commune ») : les codes postaux correspondants et, pour une commune
+ * à plusieurs codes postaux (Paris, Lyon, Marseille, Toulouse…), « Toute la ville » en tête. Plafond : 5 codes postaux
+ * par recherche, hors Paris, Lyon et Marseille ; une autre ville de plus de 5 codes n'a donc pas de « Toute la ville ».
+ */
+export function placeSuggestions(query: string, limit = 8): PlaceSuggestion[] {
+  const found = searchCommunes(query, 60);
+  const out: PlaceSuggestion[] = [];
+  const seenCity = new Set<string>();
+  const seenCp = new Set<string>();
+  const cities = cityPostalCodes();
+  // « Toute la ville » d'abord : seulement quand la saisie désigne une commune par son NOM (jamais pour un code postal).
+  if (!/^\d+$/.test(query.trim())) {
+    for (const c of found) {
+      const k = cityKeyOf(c);
+      if (seenCity.has(k)) continue;
+      seenCity.add(k);
+      const codes = cities.get(k) ?? [];
+      const big = bigCityOf(c.codePostal);
+      if (codes.length < 2 || (!big && codes.length > MAX_CODES_POSTAUX)) continue;
+      const cityName = big ? BIG_CITIES[big].name : c.label;
+      out.push({ kind: 'ville', label: cityName, codesPostaux: codes, grande: big });
+    }
+  }
+  for (const c of found) {
+    const key = `${c.codePostal}|${c.label}`;
+    if (seenCp.has(key)) continue;
+    seenCp.add(key);
+    out.push({ kind: 'cp', codePostal: c.codePostal, label: c.label });
+  }
+  return out.slice(0, limit);
+}
+
+/** Libellé d'un code postal pour l'affichage d'une recherche : « Marseille 4e », « Chessy et 4 autres communes ». */
+export function labelsForPostalCodes(codes: readonly string[]): Record<string, string> {
+  return Object.fromEntries(codes.map((cp) => [cp, postalCodeLabel(cp)]));
+}
+
+/** Commune d'une adresse : celle de son INSEE (préfixe de l'identifiant BAN) parmi les communes de son code postal, sinon le libellé du code postal. */
+export function communeOfAddress(codePostal: string, identifiantBan?: string | null): string | null {
+  const cs = communesForPostalCode(codePostal);
+  if (cs.length === 0) return null;
+  if (cs.length === 1) return cs[0].label;
+  const insee = identifiantBan ? inseeFromIdentifiantBan(identifiantBan) : null;
+  const hit = insee ? cs.find((c) => c.insee === insee) : null;
+  return hit ? hit.label : postalCodeLabel(codePostal);
 }

@@ -8,7 +8,7 @@ test('désactivé : /login?error=callback dit de redemander un lien, sans champ 
   await expect(page.getByTestId('login-callback-error')).toHaveText(
     'Ce lien n’a pas pu être utilisé (déjà ouvert ou expiré). Redemande un lien : il fonctionne dans n’importe quel navigateur.'
   );
-  await expect(page.locator('body')).not.toContainText('code');
+  await expect(page.locator('body')).not.toContainText(/\bcode\b/i);
   await expect(page.locator('#code')).toHaveCount(0);
   await expect(page.getByTestId('login-code-form')).toHaveCount(0);
   // On peut redemander un lien tout de suite.
@@ -22,7 +22,7 @@ test('désactivé : après « Recevoir mon lien », message sans code et aucun c
   await page.locator('#email').fill('visiteur@example.com');
   await page.getByRole('button', { name: 'Recevoir mon lien' }).click();
   await expect(page.getByTestId('login-sent')).toContainText('dans n’importe quel navigateur');
-  await expect(page.getByTestId('login-sent')).not.toContainText('code');
+  await expect(page.getByTestId('login-sent')).not.toContainText(/\bcode\b/i);
   await expect(page.locator('#code')).toHaveCount(0);
 });
 

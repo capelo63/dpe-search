@@ -5,7 +5,8 @@
 // Sécurité : liste blanche de champs, formats stricts, bornes de valeurs, taille limitée ; tout champ
 // inconnu est ignoré, et un champ présent mais invalide (ou en double) invalide l'ensemble — on retombe
 // alors sur le comportement sans critères (accueil).
-import { MARSEILLE_CODES_POSTAUX } from '@/lib/arrondissements';
+import { BIG_CITIES, wholeBigCity, withinOneBigCity } from '@/lib/arrondissements';
+import { MAX_CODES_POSTAUX } from '@/types/dpe';
 import { normalizeEnergieFinale, parseEnergieFinaleStrict } from '@/lib/energie-finale';
 
 /** Taille maximale de la chaîne de critères (octets) : bien en deçà des limites d'URL. */
@@ -16,6 +17,10 @@ export type ResumeCriteria = {
   ges?: number;
   codesPostaux?: string[];
   toutMarseille?: boolean;
+  /** Toute la ville de Paris ou de Lyon (les 21 ou 9 codes postaux, non listés dans l'adresse). */
+  ville?: 'paris' | 'lyon';
+  /** Type de bien : maison, appartement ou « peu importe » (aucun filtre). */
+  typeBien?: 'maison' | 'appartement' | 'peu-importe';
   surface?: number;
   etage?: number;
   annee?: number;
@@ -25,7 +30,8 @@ export type ResumeCriteria = {
 };
 
 /** Paramètres d'URL autorisés (tout le reste est supprimé). */
-const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd', 'rf', 'rn'] as const;
+const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd', 'rf', 'rn', 'rv'] as const;
+const TYPE_CODE = { maison: 'm', appartement: 'a', 'peu-importe': 'x' } as const;
 
 /** Réponses du parcours (chaînes) — seulement les champs utiles ici. */
 type AnswersLike = {
@@ -34,6 +40,7 @@ type AnswersLike = {
   etage: string;
   codesPostaux: string[];
   chercherToutMarseille: boolean;
+  typeBien?: '' | 'maison' | 'appartement' | 'peu-importe';
   surfaceApprox: string;
   anneeConstruction: string;
   dateDpe: string;
@@ -64,20 +71,22 @@ export function criteriaQuery(a: AnswersLike, today = new Date()): string {
   put('rc', a.conso, (n) => inRange(n, 1, 1000));
   put('rg', a.ges, (n) => inRange(n, 0, 300));
   put('rs', a.surfaceApprox, (n) => inRange(n, 5, 500));
+  const house = a.typeBien === 'maison'; // une maison n'a ni étage ni niveaux : jamais repris
   const et = a.etage.trim();
-  if (/^-?\d{1,2}$/.test(et) && inRange(Number(et), -1, 60)) p.set('re', et);
+  if (!house && /^-?\d{1,2}$/.test(et) && inRange(Number(et), -1, 60)) p.set('re', et);
   const an = a.anneeConstruction.trim();
   if (/^\d{4}$/.test(an) && inRange(Number(an), 1500, today.getFullYear())) p.set('ra', an);
   if (a.dateDpe && validIsoDate(a.dateDpe, today)) p.set('rd', a.dateDpe);
   const ef = normalizeEnergieFinale(a.energieFinaleKwh);
   if (ef !== undefined) p.set('rf', String(ef));
   const nn = (a.nbNiveaux ?? '').trim();
-  if (/^\d{1,2}$/.test(nn) && inRange(Number(nn), 1, 60)) p.set('rn', nn);
-  if (a.chercherToutMarseille) p.set('rt', '1');
-  else {
-    const cps = [...new Set(a.codesPostaux)].filter((cp) => (MARSEILLE_CODES_POSTAUX as readonly string[]).includes(cp));
-    if (cps.length) p.set('rz', cps.join(','));
-  }
+  if (!house && /^\d{1,2}$/.test(nn) && inRange(Number(nn), 1, 60)) p.set('rn', nn);
+  if (a.typeBien) p.set('rv', TYPE_CODE[a.typeBien]);
+  const cps = [...new Set(a.codesPostaux)].filter((cp) => /^\d{5}$/.test(cp));
+  const whole = wholeBigCity(cps);
+  if (a.chercherToutMarseille || whole === 'marseille') p.set('rt', '1');
+  else if (whole) p.set('rt', whole); // « paris » ou « lyon » : 21 ou 9 codes qu'il serait vain d'écrire dans l'adresse
+  else if (cps.length && (cps.length <= MAX_CODES_POSTAUX || withinOneBigCity(cps))) p.set('rz', cps.join(','));
   const q = p.toString();
   return q.length <= MAX_CRITERIA_LENGTH ? q : '';
 }
@@ -137,13 +146,22 @@ export function parseCriteria(params: URLSearchParams, today = new Date()): Resu
   }
   const rt = params.get('rt');
   if (rt != null) {
-    if (rt !== '1') return null;
-    out.toutMarseille = true;
+    if (rt === 'paris' || rt === 'lyon') out.ville = rt;
+    else if (rt === '1') out.toutMarseille = true;
+    else return null;
+  }
+  const rv = params.get('rv');
+  if (rv != null) {
+    const type = (Object.keys(TYPE_CODE) as (keyof typeof TYPE_CODE)[]).find((k) => TYPE_CODE[k] === rv);
+    if (!type) return null;
+    out.typeBien = type;
   }
   const rz = params.get('rz');
   if (rz != null) {
     const cps = rz.split(',');
-    if (cps.length > 16 || new Set(cps).size !== cps.length || !cps.every((cp) => (MARSEILLE_CODES_POSTAUX as readonly string[]).includes(cp))) return null;
+    // Codes postaux français (5 chiffres, sans doublon) : cinq au plus, sauf les arrondissements d'une même grande ville.
+    if (new Set(cps).size !== cps.length || !cps.every((cp) => /^\d{5}$/.test(cp))) return null;
+    if (cps.length > MAX_CODES_POSTAUX && !withinOneBigCity(cps)) return null;
     out.codesPostaux = cps;
   }
   if (out.conso === undefined && out.ges === undefined) return null;
@@ -156,8 +174,10 @@ export function criteriaToAnswers(c: ResumeCriteria): Partial<AnswersLike> {
     conso: c.conso != null ? String(c.conso) : '',
     ges: c.ges != null ? String(c.ges) : '',
     etage: c.etage != null ? String(c.etage) : '',
-    codesPostaux: c.toutMarseille ? [] : (c.codesPostaux ?? []),
+    codesPostaux: c.toutMarseille ? [] : c.ville ? [...BIG_CITIES[c.ville].codes] : (c.codesPostaux ?? []),
     chercherToutMarseille: !!c.toutMarseille,
+    // Lien antérieur au choix du type de bien : aucun filtre (la recherche d'avant n'en avait pas).
+    typeBien: c.typeBien ?? 'peu-importe',
     surfaceApprox: c.surface != null ? String(c.surface) : '',
     anneeConstruction: c.annee != null ? String(c.annee) : '',
     dateDpe: c.dateDpe ?? '',
@@ -166,7 +186,7 @@ export function criteriaToAnswers(c: ResumeCriteria): Partial<AnswersLike> {
   };
 }
 
-const STEPS = ['recap', 'edition', 'conso', 'ges', 'etage', 'quartier', 'surface', 'details'];
+const STEPS = ['recap', 'edition', 'typebien', 'conso', 'ges', 'etage', 'lieu', 'quartier', 'surface', 'details'];
 
 /**
  * Nettoie un `next` pointant vers /recherche : ne garde que queryId (forme stricte), step (connu) et les

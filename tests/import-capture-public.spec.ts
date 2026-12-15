@@ -54,6 +54,8 @@ test('sans session : capture → récap visible, aucun passage par /login ; conn
 
   // Récap → questions manquantes / détails : toujours sans compte.
   await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=typebien/);
+  await page.locator('[data-testid="type-appartement"]').click();
   await page.waitForURL(/step=surface/); // surface absente de la capture : question facultative
   await page.getByRole('button', { name: 'Je ne sais pas, passer' }).click();
   await page.waitForURL(/step=details/);
@@ -63,7 +65,7 @@ test('sans session : capture → récap visible, aucun passage par /login ; conn
   await page.getByRole('button', { name: 'Voir les résultats' }).click();
   await page.waitForURL(/\/login\?/);
   // Les critères de la recherche (seulement eux) voyagent dans `next` : reprise possible dans un autre navigateur.
-  expect(new URL(page.url()).searchParams.get('next')).toBe('/recherche?rc=172&rg=26&re=5&rz=13004');
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/recherche?rc=172&rg=26&re=5&rv=a&rz=13004'); // rv=a : le type de bien choisi voyage aussi
   const draft = JSON.parse((await page.evaluate((k) => window.sessionStorage.getItem(k), DRAFT_KEY)) ?? 'null');
   expect(draft.parsed).toMatchObject({ conso: 172, ges: 26, etage: 5, arrondissement: '13004' });
   expect(JSON.stringify(draft)).not.toMatch(/data:image|blob:|iVBOR/);
@@ -75,6 +77,8 @@ test('sans session : « Je saisis les valeurs moi-même » reste public jusqu’
   const paths = trackPaths(page);
   await page.getByRole('link', { name: 'Je saisis les valeurs moi-même' }).click();
   await page.waitForURL(/\/recherche/);
+  await expect(page.getByRole('heading', { name: /maison/ })).toBeVisible(); // première question : maison ou appartement
+  await page.getByTestId('type-peu-importe').click();
   await expect(page.getByRole('heading', { name: /consommation/ })).toBeVisible();
   expect(paths).not.toContain('/login');
 });
@@ -88,6 +92,8 @@ test('connexion exigée au lancement puis retour : les valeurs saisies sont cons
   await page.goto('/recherche');
   await page.waitForURL(/step=recap/);
   await page.getByRole('button', { name: 'Continuer' }).click();
+  await page.waitForURL(/step=typebien/); // le type de bien n'est jamais lu sur la page : première question
+  await page.getByTestId('type-appartement').click();
   await page.waitForURL(/step=details/);
   await page.getByRole('button', { name: 'Voir les résultats' }).click();
   await page.waitForURL(/\/login\?/);

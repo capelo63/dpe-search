@@ -30,6 +30,8 @@ export function ResultCard({
   buildingState = 'loaded',
   buildingReused = false,
   onViewBuilding,
+  commune = null,
+  isHouse = false,
 }: {
   group: CandidateGroup;
   rank: number;
@@ -49,6 +51,10 @@ export function ResultCard({
   /** Données du bâtiment reprises d'une recherche précédente de l'utilisateur (aucune requête n'a été faite pour cette recherche). */
   buildingReused?: boolean;
   onViewBuilding?: () => void;
+  /** Commune de l'adresse, d'après la table des codes postaux (jamais « Marseille » en dur) ; absente : le code postal seul. */
+  commune?: string | null;
+  /** Recherche d'une maison : ni étages ni logements d'immeuble à montrer. */
+  isHouse?: boolean;
 }) {
   const candidate = group.primary;
   const style = PROBABILITY_STYLES[candidate.level];
@@ -61,8 +67,8 @@ export function ResultCard({
       : candidate.periodeConstruction
         ? { label: 'Période', value: candidate.periodeConstruction }
         : null,
-    candidate.bdnbNbNiveau != null ? { label: 'Étages', value: String(candidate.bdnbNbNiveau) } : null,
-    candidate.bdnbNbLots != null ? { label: 'Logements', value: String(candidate.bdnbNbLots) } : null,
+    !isHouse && candidate.bdnbNbNiveau != null ? { label: 'Étages', value: String(candidate.bdnbNbNiveau) } : null,
+    !isHouse && candidate.bdnbNbLots != null ? { label: 'Logements', value: String(candidate.bdnbNbLots) } : null,
   ].filter((f): f is { label: string; value: string } => f !== null);
 
   return (
@@ -80,7 +86,7 @@ export function ResultCard({
             {rank}. {toTitleCase(streetOnly(candidate.adresse))}
             {noNumber ? ` ${COPY.results.noNumberSuffix}` : ''}
           </p>
-          <p className="mt-0.5 text-sm text-muted-foreground">{candidate.codePostal} Marseille</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{commune ? `${candidate.codePostal} ${commune}` : candidate.codePostal}</p>
         </div>
         <span
           data-testid="confidence-badge"

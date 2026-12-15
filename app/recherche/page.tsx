@@ -3,7 +3,8 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
-import { MARSEILLE_CODES_POSTAUX } from '@/lib/arrondissements';
+import { wholeBigCity } from '@/lib/arrondissements';
+import { LieuPicker, wholeCityOf, type Lieu } from '@/components/LieuPicker';
 import { MAX_ADDRESSES } from '@/lib/group';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { readAndClearRechercheDraft, writeRechercheDraft } from '@/lib/recherche-draft';
@@ -19,13 +20,20 @@ import { COPY, districtLabel, dpeDateWarning } from '@/lib/copy';
 import { WELCOME_FLAG } from '@/lib/welcome';
 import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-criteria';
 
-// Ordre des questions du parcours (brief refonte UI) — "quartier" regroupe
-// code postal + "tout Marseille" (une seule question, deux façons d'y
-// répondre). "details" est toujours la dernière étape, jamais sautée (c'est
-// aussi l'écran de lancement de la recherche).
-type StepId = 'recap' | 'edition' | 'conso' | 'ges' | 'etage' | 'quartier' | 'surface' | 'details' | 'reprise';
+// Ordre des questions du parcours (brief refonte UI) — "typebien" (maison ou
+// appartement) ouvre le parcours ; "lieu" (« Où est le bien ? ») regroupe code
+// postal ou commune, avec « Toute la ville » pour Paris, Lyon et Marseille (une
+// seule question). "details" est toujours la dernière étape, jamais sautée (c'est
+// aussi l'écran de lancement de la recherche). Ancien nom de l'étape « lieu » :
+// 'quartier' (liens existants), traité comme 'lieu'.
+type StepId = 'recap' | 'edition' | 'typebien' | 'conso' | 'ges' | 'etage' | 'lieu' | 'surface' | 'details' | 'reprise';
 // 'surface' : facultative (« Je ne sais pas, passer »), posée seulement si elle est absente ; juste avant « Dernière étape ».
-const QUESTION_STEPS: StepId[] = ['conso', 'ges', 'etage', 'quartier', 'surface'];
+// 'etage' : jamais posée pour une maison.
+const QUESTION_STEPS: StepId[] = ['typebien', 'conso', 'ges', 'etage', 'lieu', 'surface'];
+const stepIndexOf = (id: StepId) => QUESTION_STEPS.indexOf(id);
+
+/** Réponse à « Maison ou appartement ? » : '' = pas encore répondu ; « peu importe » = aucun filtre de type. */
+type TypeBienAnswer = '' | 'maison' | 'appartement' | 'peu-importe';
 
 type Answers = {
   conso: string;
@@ -33,6 +41,9 @@ type Answers = {
   etage: string;
   codesPostaux: string[];
   chercherToutMarseille: boolean;
+  /** Libellés des codes postaux choisis (affichage seulement, jamais envoyés). */
+  lieux: Record<string, string>;
+  typeBien: TypeBienAnswer;
   surfaceApprox: string;
   surfaceTolerancePct: string;
   nbNiveauMax: string;
@@ -53,6 +64,8 @@ const EMPTY_ANSWERS: Answers = {
   etage: '',
   codesPostaux: [],
   chercherToutMarseille: false,
+  lieux: {},
+  typeBien: '',
   surfaceApprox: '',
   surfaceTolerancePct: '15',
   nbNiveauMax: '',
@@ -67,14 +80,14 @@ const EMPTY_ANSWERS: Answers = {
   notes: '',
 };
 
-function arrondissementOrdinal(cp: string): string {
-  const n = Number(cp) - 13000;
-  return `${n}${n === 1 ? 'er' : 'e'}`;
+/** Libellé d'un code postal choisi : « 13004 Marseille 4e » (libellé connu), sinon le code seul. */
+function placeText(cp: string, lieux: Record<string, string>): string {
+  const label = lieux[cp] ?? districtLabel(cp);
+  return label ? `${cp} ${label}` : cp;
 }
 
-function arrondissementLabel(cp: string): string {
-  return `${arrondissementOrdinal(cp)} arrondissement`;
-}
+/** Une maison n'a ni étage, ni niveaux d'immeuble, ni lots : ces questions et champs n'existent pas. */
+const isHouse = (a: Pick<Answers, 'typeBien'>) => a.typeBien === 'maison';
 
 /**
  * Pré-remplissage "Modifier la recherche" (?queryId=xxx) : reconstruit l'état
@@ -97,6 +110,9 @@ function answersFromQuery(query: SearchQuery): Answers {
     etage: query.etageMin != null ? String(query.etageMin) : '',
     codesPostaux: query.chercherToutMarseille ? [] : query.codesPostaux ?? [query.codePostal],
     chercherToutMarseille: query.chercherToutMarseille,
+    lieux: {},
+    // Recherche d'avant le choix du type de bien : aucun filtre n'avait été appliqué.
+    typeBien: query.typeBien ?? 'peu-importe',
     surfaceApprox,
     surfaceTolerancePct,
     nbNiveauMax: query.nbNiveauMax != null ? String(query.nbNiveauMax) : '',
@@ -114,6 +130,8 @@ function answersFromQuery(query: SearchQuery): Answers {
 
 function isAnswered(step: StepId, answers: Answers, etageInRecap = false): boolean {
   switch (step) {
+    case 'typebien':
+      return answers.typeBien !== '';
     case 'conso':
       return answers.conso.trim() !== '';
     case 'ges':
@@ -126,10 +144,10 @@ function isAnswered(step: StepId, answers: Answers, etageInRecap = false): boole
       return answers.ges.trim() !== '';
     case 'etage':
       // Déjà affichée (et modifiable, facultative) sur le récap de la capture : pas de question en plus.
-      return etageInRecap || answers.etage.trim() !== '';
+      return isHouse(answers) || etageInRecap || answers.etage.trim() !== '';
     case 'surface':
       return answers.surfaceApprox.trim() !== '';
-    case 'quartier':
+    case 'lieu':
       return answers.chercherToutMarseille || answers.codesPostaux.length > 0;
     default:
       return false;
@@ -157,7 +175,9 @@ function RechercheWizard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryIdParam = searchParams.get('queryId');
-  const stepParam = searchParams.get('step') as StepId | null;
+  const rawStep = searchParams.get('step');
+  // Ancien nom de l'étape « Où est le bien ? » : les liens enregistrés continuent de fonctionner.
+  const stepParam = (rawStep === 'quartier' ? 'lieu' : rawStep) as StepId | null;
 
   const [answers, setAnswers] = useState<Answers>(EMPTY_ANSWERS);
   const [hasDraft, setHasDraft] = useState(false);
@@ -303,14 +323,16 @@ function RechercheWizard() {
   if (initialized && preAnsweredStepsRef.current === null) {
     preAnsweredStepsRef.current = new Set(QUESTION_STEPS.filter((s) => isAnswered(s, answers, etageInRecap)));
   }
-  const realQuestionSteps = QUESTION_STEPS.filter((s) => !preAnsweredStepsRef.current?.has(s));
+  // Pour une maison, l'étage n'est jamais posé : il ne compte pas dans la barre de progression.
+  const realQuestionSteps = QUESTION_STEPS.filter((s) => !preAnsweredStepsRef.current?.has(s) && !(s === 'etage' && isHouse(answers)));
 
   function goTo(nextStep: StepId) {
     router.push(`/recherche?step=${nextStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
   }
 
-  function goNext(fromIndex: number) {
-    const next = firstUnansweredFrom(fromIndex + 1, answers, etageInRecap);
+  /** `override` : réponses à jour quand l'appel suit immédiatement un changement (le rendu n'a pas encore eu lieu). */
+  function goNext(fromIndex: number, override?: Answers) {
+    const next = firstUnansweredFrom(fromIndex + 1, override ?? answers, etageInRecap);
     goTo(next);
   }
 
@@ -354,18 +376,20 @@ function RechercheWizard() {
     const payload = {
       consoEp: answers.conso,
       emissionGes: answers.ges,
-      etage: answers.etage,
+      // Maison : ni étage, ni niveaux, ni lots (jamais envoyés, même saisis avant de changer de type).
+      etage: isHouse(answers) ? '' : answers.etage,
       codesPostaux: answers.codesPostaux,
       chercherToutMarseille: answers.chercherToutMarseille,
+      typeBien: answers.typeBien === 'maison' || answers.typeBien === 'appartement' ? answers.typeBien : null,
       surfaceApprox: answers.surfaceApprox,
       surfaceTolerancePct: answers.surfaceTolerancePct,
-      nbNiveauMax: answers.nbNiveauMax,
-      nbLotsMin: answers.nbLotsMin,
-      nbLotsMax: answers.nbLotsMax,
+      nbNiveauMax: isHouse(answers) ? '' : answers.nbNiveauMax,
+      nbLotsMin: isHouse(answers) ? '' : answers.nbLotsMin,
+      nbLotsMax: isHouse(answers) ? '' : answers.nbLotsMax,
       anneeConstruction: answers.anneeConstruction,
       dateDpe: answers.dateDpe,
       energieFinaleKwh: answers.energieFinaleKwh,
-      nbNiveaux: answers.nbNiveaux,
+      nbNiveaux: isHouse(answers) ? '' : answers.nbNiveaux,
       listingUrl: answers.listingUrl,
       listingAgence: answers.listingAgence,
       notes: answers.notes,
@@ -388,7 +412,8 @@ function RechercheWizard() {
         consoEp: 'conso',
         emissionGes: 'ges',
         etage: 'etage',
-        codesPostaux: 'quartier',
+        typeBien: 'typebien',
+        codesPostaux: 'lieu',
       };
       const erroredQuestion = Object.keys(errors)
         .map((key) => ERROR_KEY_TO_STEP[key])
@@ -530,6 +555,44 @@ function RechercheWizard() {
           />
         )}
 
+        {step === 'typebien' && (
+          <QuestionLayout
+            title={<>{COPY.typeBien.titleBefore}<Highlight>{COPY.typeBien.titleHighlight}</Highlight>{COPY.typeBien.titleMiddle}<Highlight>{COPY.typeBien.titleHighlight2}</Highlight>{COPY.typeBien.titleAfter}</>}
+            help={COPY.typeBien.help}
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="group" aria-label="Type de bien">
+              {(['maison', 'appartement'] as const).map((t) => (
+                <Button
+                  key={t}
+                  type="button"
+                  data-testid={`type-${t}`}
+                  aria-pressed={answers.typeBien === t}
+                  onClick={() => {
+                    const next = { ...answers, typeBien: t };
+                    setAnswers(next);
+                    goNext(stepIndexOf('typebien'), next);
+                  }}
+                >
+                  {COPY.typeBien[t]}
+                </Button>
+              ))}
+            </div>
+            <button
+              type="button"
+              data-testid="type-peu-importe"
+              onClick={() => {
+                const next: Answers = { ...answers, typeBien: 'peu-importe' };
+                setAnswers(next);
+                goNext(stepIndexOf('typebien'), next);
+              }}
+              className="mt-4 flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
+            >
+              {COPY.typeBien.peuImporte}
+            </button>
+            {fieldErrors.typeBien && <p className="mt-2 text-sm text-destructive">{fieldErrors.typeBien}</p>}
+          </QuestionLayout>
+        )}
+
         {step === 'conso' && (
           <QuestionLayout
             title={<>Quelle est la <Highlight>consommation</Highlight> du logement ?</>}
@@ -538,7 +601,7 @@ function RechercheWizard() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (answers.conso.trim() !== '') goNext(0);
+                if (answers.conso.trim() !== '') goNext(stepIndexOf('conso'));
               }}
             >
               <input
@@ -568,7 +631,7 @@ function RechercheWizard() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                goNext(1);
+                goNext(stepIndexOf('ges'));
               }}
             >
               <input
@@ -589,7 +652,7 @@ function RechercheWizard() {
                   type="button"
                   onClick={() => {
                     set('ges', '');
-                    goNext(1);
+                    goNext(stepIndexOf('ges'));
                   }}
                   className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
@@ -608,7 +671,7 @@ function RechercheWizard() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                goNext(2);
+                goNext(stepIndexOf('etage'));
               }}
             >
               <input
@@ -629,7 +692,7 @@ function RechercheWizard() {
                   type="button"
                   onClick={() => {
                     set('etage', '');
-                    goNext(2);
+                    goNext(stepIndexOf('etage'));
                   }}
                   className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
@@ -640,61 +703,22 @@ function RechercheWizard() {
           </QuestionLayout>
         )}
 
-        {step === 'quartier' && (
+        {step === 'lieu' && (
           <QuestionLayout
-            title={<>Dans quel <Highlight>quartier</Highlight> cherches-tu ?</>}
-            help="Coche un ou plusieurs arrondissements, ou cherche dans tout Marseille d'un coup."
+            title={<>{COPY.lieu.titleBefore}<Highlight>{COPY.lieu.titleHighlight}</Highlight>{COPY.lieu.titleAfter}</>}
+            help={COPY.lieu.help}
           >
-            <div className="space-y-3">
-              <ChoiceCard
-                type="checkbox"
-                name="tout-marseille"
-                label="Tout Marseille (16 arrondissements)"
-                checked={answers.chercherToutMarseille}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setAnswers((prev) => ({
-                    ...prev,
-                    chercherToutMarseille: checked,
-                    codesPostaux: checked ? [] : prev.codesPostaux,
-                  }));
-                }}
-              />
-              {answers.chercherToutMarseille && (
-                <p data-testid="tout-marseille-hint" className="text-xs text-muted-foreground">
-                  {COPY.arrondissementsHint}
-                </p>
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                {MARSEILLE_CODES_POSTAUX.map((cp) => (
-                  <ChoiceCard
-                    key={cp}
-                    type="checkbox"
-                    name={`cp-${cp}`}
-                    label={arrondissementOrdinal(cp)}
-                    description={cp}
-                    disabled={answers.chercherToutMarseille}
-                    checked={answers.codesPostaux.includes(cp)}
-                    onChange={(e) =>
-                      setAnswers((prev) => ({
-                        ...prev,
-                        codesPostaux: e.target.checked
-                          ? [...prev.codesPostaux, cp]
-                          : prev.codesPostaux.filter((existing) => existing !== cp),
-                        chercherToutMarseille: false,
-                      }))
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-            {fieldErrors.codesPostaux && <p className="mt-2 text-sm text-destructive">{fieldErrors.codesPostaux}</p>}
+            <LieuPicker
+              value={{ codesPostaux: answers.codesPostaux, chercherToutMarseille: answers.chercherToutMarseille, lieux: answers.lieux }}
+              onChange={(lieu) => setAnswers((prev) => ({ ...prev, ...lieu }))}
+              error={fieldErrors.codesPostaux}
+            />
             <div className="mt-8">
               <Button
                 type="button"
                 className="w-full"
                 disabled={!answers.chercherToutMarseille && answers.codesPostaux.length === 0}
-                onClick={() => goNext(3)}
+                onClick={() => goNext(stepIndexOf('lieu'))}
               >
                 Continuer
               </Button>
@@ -710,7 +734,7 @@ function RechercheWizard() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                goNext(4);
+                goNext(stepIndexOf('surface'));
               }}
             >
               <input
@@ -732,7 +756,7 @@ function RechercheWizard() {
                   type="button"
                   onClick={() => {
                     set('surfaceApprox', '');
-                    goNext(4);
+                    goNext(stepIndexOf('surface'));
                   }}
                   className="flex min-h-[44px] w-full items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
                 >
@@ -812,8 +836,11 @@ function RecapStep({
   const pills: { label: string }[] = [];
   if (answers.conso) pills.push({ label: `${answers.conso} kWh/m²/an` });
   if (answers.ges) pills.push({ label: `${answers.ges} kg CO₂/m²/an` });
-  if (answers.etage) pills.push({ label: `Étage ${answers.etage}` });
-  answers.codesPostaux.forEach((cp) => pills.push({ label: arrondissementLabel(cp) }));
+  if (answers.typeBien === 'maison' || answers.typeBien === 'appartement') pills.push({ label: COPY.typeBien.chip[answers.typeBien] });
+  if (answers.etage && !isHouse(answers)) pills.push({ label: `Étage ${answers.etage}` });
+  if (answers.chercherToutMarseille) pills.push({ label: 'Tout Marseille' });
+  else if (wholeBigCity(answers.codesPostaux)) pills.push({ label: `Tout ${districtLabel(answers.codesPostaux[0])?.split(' ')[0]}` });
+  else answers.codesPostaux.forEach((cp) => pills.push({ label: placeText(cp, answers.lieux) }));
 
   return (
     <div>
@@ -946,15 +973,17 @@ function CaptureRecapView({
     { id: 'niveaux', field: 'nbNiveaux', node: () => row('niveaux', 'nbNiveaux', C.nbNiveauxLabel, C.nbNiveauxExample, answers.nbNiveaux, (v) => set('nbNiveaux', v), 'numeric') },
     { id: 'energie', field: 'energieFinaleKwh', node: () => row('energie', 'energieFinaleKwh', C.energieFinaleLabel, C.energieFinaleExample, answers.energieFinaleKwh, (v) => set('energieFinaleKwh', v), 'numeric') },
   ];
-  const readOptional = optional.filter((o) => capture.reliability[o.field] !== 'absent');
-  const unreadOptional = optional.filter((o) => capture.reliability[o.field] === 'absent');
+  // Maison : l'étage et les niveaux n'existent pas ; on ne les affiche pas (même lus sur la page).
+  const shown = optional.filter((o) => !(isHouse(answers) && (o.id === 'etage' || o.id === 'niveaux')));
+  const readOptional = shown.filter((o) => capture.reliability[o.field] !== 'absent');
+  const unreadOptional = shown.filter((o) => capture.reliability[o.field] === 'absent');
   const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement', energieFinaleKwh: 'energie', nbNiveaux: 'niveaux' };
   const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
   const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
   // Arrondissement ambigu (la page en cite plusieurs) : message dédié, pas « valeur déduite de la position des chiffres ».
   const cites = capture.arrondissementsCites ?? [];
   const ambiguousArr = cites.length >= 2 && capture.reliability.arrondissement === 'repli' && !edited.has('arrondissement');
-  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && !(f === 'arrondissement' && cites.length >= 2)).map((f) => C.fieldLabels[f]);
+  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && !(f === 'arrondissement' && cites.length >= 2) && !(isHouse(answers) && (f === 'etage' || f === 'nbNiveaux'))).map((f) => C.fieldLabels[f]);
   const hasCheck = checkFields.length > 0;
 
   return (
@@ -1022,8 +1051,10 @@ function resumeSummary(a: Answers): string {
   const parts: string[] = [];
   if (a.conso) parts.push(`${a.conso} kWh/m²/an`);
   if (a.ges) parts.push(`${a.ges} kg CO₂/m²/an`);
-  if (a.chercherToutMarseille) parts.push('Tout Marseille');
-  else if (a.codesPostaux.length) parts.push(a.codesPostaux.map((cp) => districtLabel(cp) ?? cp).join(', '));
+  if (a.typeBien === 'maison' || a.typeBien === 'appartement') parts.push(COPY.typeBien.chip[a.typeBien]);
+  const whole = wholeCityOf(a);
+  if (whole) parts.push(`Tout ${whole === 'marseille' ? 'Marseille' : whole === 'paris' ? 'Paris' : 'Lyon'}`);
+  else if (a.codesPostaux.length) parts.push(a.codesPostaux.map((cp) => a.lieux[cp] ?? districtLabel(cp) ?? cp).join(', '));
   return parts.join(' · ');
 }
 
@@ -1151,6 +1182,7 @@ function DetailsFields({
         </DetailField>
       </div>
 
+      {!isHouse(answers) && (
       <DetailField label="Nb niveaux max de l'immeuble" error={fieldErrors.nbNiveauMax}>
         <input
           className="input"
@@ -1161,7 +1193,9 @@ function DetailsFields({
           onChange={(e) => set('nbNiveauMax', e.target.value)}
         />
       </DetailField>
+      )}
 
+      {!isHouse(answers) && (
       <div className="grid grid-cols-2 gap-4">
         <DetailField label="Nb de logements min" error={fieldErrors.nbLotsMin}>
           <input
@@ -1184,6 +1218,7 @@ function DetailsFields({
           />
         </DetailField>
       </div>
+      )}
 
       <DetailField label="Année de construction (±1 an)" error={fieldErrors.anneeConstruction}>
         <input
@@ -1204,6 +1239,7 @@ function DetailsFields({
           onChange={(e) => set('dateDpe', e.target.value)}
         />
       </DetailField>
+      {!isHouse(answers) && (
       <DetailField label={COPY.capture.nbNiveauxDetailLabel} error={fieldErrors.nbNiveaux}>
         <input
           className="input"
@@ -1215,6 +1251,7 @@ function DetailsFields({
           onChange={(e) => set('nbNiveaux', e.target.value)}
         />
       </DetailField>
+      )}
       <DetailField label={COPY.capture.energieFinaleDetailLabel} error={fieldErrors.energieFinaleKwh}>
         <input
           className="input"
@@ -1316,63 +1353,50 @@ function EditStep({
           </DetailField>
         </div>
 
-        <DetailField label="Étage (0 = rez-de-chaussée)" error={fieldErrors.etage}>
-          <input
-            className="input"
-            type="text"
-            inputMode="numeric"
-            placeholder="ex. 3"
-            value={answers.etage}
-            onChange={(e) => set('etage', e.target.value)}
-          />
-        </DetailField>
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium text-ink-secondary">Type de bien</legend>
+          <div className="grid grid-cols-3 gap-3" data-testid="edit-type-bien">
+            {(
+              [
+                ['maison', COPY.typeBien.maison],
+                ['appartement', COPY.typeBien.appartement],
+                ['peu-importe', COPY.typeBien.peuImporte],
+              ] as const
+            ).map(([t, label]) => (
+              <ChoiceCard
+                key={t}
+                type="radio"
+                name="type-bien"
+                label={label}
+                checked={answers.typeBien === t}
+                onChange={() => set('typeBien', t)}
+              />
+            ))}
+          </div>
+          {fieldErrors.typeBien && <p className="mt-2 text-sm text-destructive">{fieldErrors.typeBien}</p>}
+        </fieldset>
+
+        {!isHouse(answers) && (
+          <DetailField label="Étage (0 = rez-de-chaussée)" error={fieldErrors.etage}>
+            <input
+              className="input"
+              type="text"
+              inputMode="numeric"
+              placeholder="ex. 3"
+              value={answers.etage}
+              onChange={(e) => set('etage', e.target.value)}
+            />
+          </DetailField>
+        )}
 
         <fieldset>
-          <legend className="mb-2 text-sm font-medium text-ink-secondary">Arrondissements</legend>
-          <div className="space-y-3">
-            <ChoiceCard
-              type="checkbox"
-              name="tout-marseille"
-              label="Tout Marseille (16 arrondissements)"
-              checked={answers.chercherToutMarseille}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setAnswers((prev) => ({
-                  ...prev,
-                  chercherToutMarseille: checked,
-                  codesPostaux: checked ? [] : prev.codesPostaux,
-                }));
-              }}
-            />
-            {answers.chercherToutMarseille && (
-              <p data-testid="tout-marseille-hint" className="text-xs text-muted-foreground">
-                {COPY.arrondissementsHint}
-              </p>
-            )}
-            <div className="grid grid-cols-2 gap-3">
-              {MARSEILLE_CODES_POSTAUX.map((cp) => (
-                <ChoiceCard
-                  key={cp}
-                  type="checkbox"
-                  name={`cp-${cp}`}
-                  label={arrondissementOrdinal(cp)}
-                  description={cp}
-                  disabled={answers.chercherToutMarseille}
-                  checked={answers.codesPostaux.includes(cp)}
-                  onChange={(e) =>
-                    setAnswers((prev) => ({
-                      ...prev,
-                      codesPostaux: e.target.checked
-                        ? [...prev.codesPostaux, cp]
-                        : prev.codesPostaux.filter((existing) => existing !== cp),
-                      chercherToutMarseille: false,
-                    }))
-                  }
-                />
-              ))}
-            </div>
-          </div>
-          {fieldErrors.codesPostaux && <p className="mt-2 text-sm text-destructive">{fieldErrors.codesPostaux}</p>}
+          <legend className="mb-2 text-sm font-medium text-ink-secondary">{COPY.lieu.editLegend}</legend>
+          <LieuPicker
+            autoFocus={false}
+            value={{ codesPostaux: answers.codesPostaux, chercherToutMarseille: answers.chercherToutMarseille, lieux: answers.lieux }}
+            onChange={(lieu) => setAnswers((prev) => ({ ...prev, ...lieu }))}
+            error={fieldErrors.codesPostaux}
+          />
         </fieldset>
 
         <DetailsFields answers={answers} set={set} fieldErrors={fieldErrors} />

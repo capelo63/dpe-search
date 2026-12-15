@@ -9,6 +9,7 @@ import { Chip } from '@/components/ui/Chip';
 import { COPY, etageLabel } from '@/lib/copy';
 import { formatDate, surfaceTarget } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
+import { communesOfCandidates, placeLabels } from '@/lib/places';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
 
 // Titre générique, volontairement sans critère ni adresse : jamais indexé.
@@ -84,11 +85,10 @@ export default async function ShortlistPage({
       {query.dateDpe && <Chip>DPE du {formatDate(query.dateDpe)}</Chip>}
       {query.nbNiveaux != null && <Chip>{query.nbNiveaux} niveau{query.nbNiveaux > 1 ? 'x' : ''}</Chip>}
       {query.energieFinaleKwh != null && <Chip>{String(query.energieFinaleKwh).replace('.', ',')} kWh/an d'énergie finale</Chip>}
-      {query.chercherToutMarseille ? (
-        <Chip>Tout Marseille</Chip>
-      ) : (
-        (query.codesPostaux ?? [query.codePostal]).map((cp) => <Chip key={cp}>{cp}</Chip>)
-      )}
+      {query.typeBien && <Chip>{COPY.typeBien.chip[query.typeBien]}</Chip>}
+      {placeLabels(query).map((label) => (
+        <Chip key={label}>{label}</Chip>
+      ))}
       <Link
         href={`/recherche?queryId=${query.id}`}
         className="ml-1 inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
@@ -109,6 +109,7 @@ export default async function ShortlistPage({
         degradedEnergie={(degraded ?? '').split(',').includes('energie')}
         degradedNiveaux={(degraded ?? '').split(',').includes('niveaux')}
         degradedPortee={(degraded ?? '').split(',').includes('portee')}
+        communes={communesOfCandidates(candidates)}
         truncatedTotal={truncated && Number.isFinite(Number(truncated)) ? Number(truncated) : null}
       />
     </main>
