@@ -134,11 +134,11 @@ export function ResultCard({
       )}
 
       <div className="mt-4 space-y-1.5 border-t border-border pt-4 text-sm">
-        {candidate.etage && (
+        {candidate.etage && !['confirmed', 'unverified'].includes(candidate.etage.status) && (
           <p
             data-testid="etage-indicator"
             data-status={candidate.etage.status}
-            className={candidate.etage.status === 'confirmed' ? 'text-ink' : 'text-muted-foreground'}
+            className="text-muted-foreground"
           >
             {candidate.etage.label}
           </p>

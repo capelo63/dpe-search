@@ -88,33 +88,66 @@ test('surface inconnue : non vérifiée, ne contredit pas', () => {
   expect(s.level).toBe('possible');
 });
 
-test('étage : simple indicateur (confirmé / différent / non renseigné), sans effet sur le niveau ni le tri', () => {
-  const q = { ...BASE_QUERY, etageMin: 5 };
-  const sans = scoreCandidate(BASE_QUERY, candidate());
-  const confirme = scoreCandidate(q, candidate({ etageAdeme: 5 }));
-  const different = scoreCandidate(q, candidate({ etageAdeme: 3 }));
-  const absent = scoreCandidate(q, candidate({ etageAdeme: null }));
+test('étage : critère confirmé / non vérifié, jamais contredit, jamais discriminant ; libellés par cas', () => {
+  const at = (annonce: number | null, dpe: number | null, over: Partial<ScorableCandidate> = {}) =>
+    scoreCandidate({ ...BASE_QUERY, etageMin: annonce }, candidate({ etageAdeme: dpe, ...over }));
 
-  expect(confirme.etage).toEqual({ status: 'confirmed', label: 'Étage 5 confirmé' });
-  expect(different.etage).toEqual({ status: 'different', label: "Étage : 5 dans l'annonce, 3 dans le DPE, souvent peu fiable" });
-  expect(absent.etage).toEqual({ status: 'absent', label: 'Étage non renseigné' });
-  expect(sans.etage).toBeNull();
-  expect(scoreCandidate({ ...BASE_QUERY, etageMin: 0 }, candidate({ etageAdeme: 0 })).etage?.label).toBe('Rez-de-chaussée confirmé');
+  // Annonce ≥ 1 et DPE = même étage non nul : confirmé.
+  expect(at(5, 5).etage).toEqual({ status: 'confirmed', label: 'Étage 5 confirmé' });
+  expect(at(5, 5).confirmed.map((c) => c.key)).toContain('etage');
+  // Annonce 0 et DPE 0 : non vérifié, libellé neutre.
+  expect(at(0, 0).etage).toEqual({ status: 'unverified', label: "Rez-de-chaussée dans l'annonce et le DPE (valeur fréquente par défaut)" });
+  expect(at(0, 0).unverified.map((c) => c.key)).toContain('etage');
+  expect(at(0, 0).confirmed.map((c) => c.key)).not.toContain('etage');
+  // DPE à 0 et annonce ≥ 1 : non comparable (ligne d'information, pas un critère).
+  expect(at(5, 0).etage).toEqual({ status: 'non_comparable', label: 'Étage : non comparable (0 dans le DPE, valeur fréquente par défaut)' });
+  expect(at(5, 0).criteria.map((c) => c.key)).not.toContain('etage');
+  // DPE non nul et étage différent : non vérifié, « souvent peu fiable ».
+  expect(at(5, 3).etage).toEqual({ status: 'unverified', label: "Étage : 5 dans l'annonce, 3 dans le DPE, souvent peu fiable" });
+  expect(at(5, 3).unverified.map((c) => c.key)).toContain('etage');
+  // DPE sans étage ; annonce sans étage.
+  expect(at(5, null).etage).toEqual({ status: 'absent', label: 'Étage absent du DPE' });
+  expect(at(null, 3).etage).toEqual({ status: 'not_entered', label: 'Étage non renseigné' });
+  expect(at(null, null).etage.status).toBe('not_entered');
+  // DPE d'immeuble : non comparable, quelle que soit la valeur.
+  for (const dpe of [0, 5, null]) expect(at(5, dpe, { ademePortee: 'immeuble' }).etage).toEqual({ status: 'non_comparable', label: "Étage : non comparable (DPE d'immeuble)" });
 
-  // Jamais un critère : aucun effet sur confirmé / contredit / niveau / tri.
-  for (const s of [confirme, different, absent]) {
-    expect(s.criteria.map((c) => c.key)).toEqual(sans.criteria.map((c) => c.key));
-    expect(s.level).toBe(sans.level);
+  // Jamais de contradiction, jamais discriminant, aucun effet sur le niveau.
+  const sans = at(null, null);
+  for (const [a, d] of [[5, 5], [0, 0], [5, 0], [5, 3], [5, null], [0, 4]] as const) {
+    const s = at(a, d);
     expect(s.contradicted).toHaveLength(0);
-    expect(compareRelevance(s, sans)).toBe(0);
+    expect(s.criteria.filter((c) => c.key === 'etage').every((c) => !c.discriminating)).toBe(true);
+    expect(s.level).toBe(sans.level);
   }
-  // Même avec une surface à ±2 % : l'étage différent ne fait pas descendre un « Très probable ».
-  const withSurface = scoreCandidate(
-    { ...BASE_QUERY, etageMin: 5, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15 },
-    candidate({ surfaceHabitable: 55, etageAdeme: 0 })
-  );
-  expect(withSurface.level).toBe('tres_probable');
-  expect(withSurface.etage?.status).toBe('different');
+  // Même avec une surface à ±2 % : un étage non vérifié ne fait pas descendre un « Très probable » ; un étage confirmé seul n'en crée pas.
+  const q = { ...BASE_QUERY, etageMin: 5, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15 };
+  expect(scoreCandidate(q, candidate({ surfaceHabitable: 55, etageAdeme: 3 })).level).toBe('tres_probable');
+  expect(scoreCandidate(q, candidate({ surfaceHabitable: 55, etageAdeme: 0 })).level).toBe('tres_probable');
+  expect(at(5, 5).level).toBe(at(5, 3).level);
+});
+
+test('étage confirmé : sans poids de preuve, hors décompte ; passe avant les autres à confiance égale seulement', () => {
+  const q = { ...BASE_QUERY, etageMin: 5 };
+  const conf = scoreCandidate(q, candidate({ etageAdeme: 5 }));
+  const diff = scoreCandidate(q, candidate({ etageAdeme: 3 }));
+  const none = scoreCandidate(q, candidate({ etageAdeme: 0 }));
+  expect(evidenceWeight(conf)).toBe(evidenceWeight(diff));
+  // À confiance égale : l'étage confirmé d'abord (même avec un DPE plus ancien), dans les deux comparateurs.
+  const recent = (s: ReturnType<typeof scoreCandidate>) => ({ ...s, dpeDate: '2026-06-01', dpeNumero: 'A' });
+  const old = (s: ReturnType<typeof scoreCandidate>) => ({ ...s, dpeDate: '2024-01-01', dpeNumero: 'B' });
+  expect(compareRelevance(old(conf), recent(diff))).toBeLessThan(0);
+  expect(compareRelevance(old(conf), recent(none))).toBeLessThan(0);
+  expect(comparePreRank(old(conf), recent(diff))).toBeLessThan(0);
+  // Sans étage confirmé de part et d'autre : le départage par date reste inchangé.
+  expect(compareRelevance(recent(diff), old(none))).toBeLessThan(0);
+  // Un niveau supérieur passe toujours avant un étage confirmé.
+  const qs = { ...q, surfaceMin: 54.98 * 0.85, surfaceMax: 54.98 * 1.15 };
+  const tres = scoreCandidate(qs, candidate({ surfaceHabitable: 55, etageAdeme: 3 }));
+  const possible = scoreCandidate(qs, candidate({ surfaceHabitable: 62, etageAdeme: 5 }));
+  expect(tres.level).toBe('tres_probable');
+  expect(possible.level).not.toBe('tres_probable');
+  expect(compareRelevance(tres, possible)).toBeLessThan(0);
 });
 
 test('ADEME : l\'étage n\'est jamais dans la requête, valeurs invalides -> null', () => {
@@ -653,7 +686,7 @@ test.describe('DPE d’immeuble', () => {
     expect(scoreCandidate(Q, candidate({ surfaceHabitable: 55, ademePortee: 'logement', anneeConstructionAdeme: 1950 })).level).toBe('tres_probable');
     expect(scoreCandidate(Q, imm()).level).toBe('possible');
   });
-  test('étage : « non comparable (DPE d’immeuble) », jamais « différent » ni « non renseigné » ; un « 0 » dans les données ne change rien (score identique)', () => {
+  test('étage : « non comparable (DPE d’immeuble) », jamais « différent » ni « absent » ; un « 0 » dans les données ne change rien (score identique)', () => {
     const q = { ...Q, etageMin: 5 };
     const avec0 = scoreCandidate(q, imm({ etageAdeme: 0 }));
     const sans = scoreCandidate(q, imm({ etageAdeme: null }));
@@ -661,11 +694,11 @@ test.describe('DPE d’immeuble', () => {
     expect(avec0.etage).toEqual(attendu);
     expect(sans.etage).toEqual(attendu);
     expect(avec0).toEqual(sans); // niveau, critères, écart, tout est identique
-    // Le même « 0 » sur un logement reste « différent » (comportement inchangé).
-    expect(scoreCandidate(q, candidate({ etageAdeme: 0, ademePortee: 'logement' })).etage).toEqual({ status: 'different', label: "Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable" });
+    // Le même « 0 » sur un logement reste « non comparable » (0 = valeur par défaut du DPE).
+    expect(scoreCandidate(q, candidate({ etageAdeme: 0, ademePortee: 'logement' })).etage.status).toBe('non_comparable');
     // L'étage n'a jamais pesé dans le score : même niveau et mêmes critères avec ou sans étage saisi.
     expect(scoreCandidate(Q, imm({ etageAdeme: 0 })).level).toBe(avec0.level);
-    expect(scoreCandidate({ ...Q, etageMin: null }, imm({ etageAdeme: 0 })).etage).toBeNull();
+    expect(scoreCandidate({ ...Q, etageMin: null }, imm({ etageAdeme: 0 })).etage.status).toBe('not_entered');
   });
   test('classement : à contradictions égales, un DPE d’immeuble passe après les logements (même avec plus de critères confirmés)', () => {
     const qd = { ...Q, dateDpe: '2026-05-19' };
@@ -704,17 +737,14 @@ test.describe('DPE d’immeuble', () => {
   });
 });
 
-test('étage différent : libellé neutre qui cite les deux sources, jamais une contradiction, sans effet sur le score', () => {
+test('étage différent : libellé neutre qui cite les deux sources, jamais une contradiction, même niveau', () => {
   const q = { ...BASE_QUERY, etageMin: 5 };
-  const different = scoreCandidate(q, candidate({ etageAdeme: 0 }));
-  expect(different.etage?.label).toBe("Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable");
-  expect(different.etage?.label).not.toMatch(/diff[ée]rent|contredit/i);
+  const different = scoreCandidate(q, candidate({ etageAdeme: 3 }));
+  expect(different.etage.label).toBe("Étage : 5 dans l'annonce, 3 dans le DPE, souvent peu fiable");
+  expect(different.etage.label).not.toMatch(/diff[ée]rent|contredit/i);
   expect(different.contradicted).toHaveLength(0);
-  // Même niveau, mêmes critères, même rang qu'avec un étage confirmé, absent ou sans étage saisi.
-  for (const other of [scoreCandidate(q, candidate({ etageAdeme: 5 })), scoreCandidate(q, candidate({ etageAdeme: null })), scoreCandidate(BASE_QUERY, candidate({ etageAdeme: 0 }))]) {
+  for (const other of [scoreCandidate(q, candidate({ etageAdeme: 5 })), scoreCandidate(q, candidate({ etageAdeme: null })), scoreCandidate(BASE_QUERY, candidate({ etageAdeme: 3 }))]) {
     expect(other.level).toBe(different.level);
-    expect(other.criteria).toEqual(different.criteria);
-    expect(compareRelevance(other, different)).toBe(0);
   }
 });
 

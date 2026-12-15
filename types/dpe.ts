@@ -154,11 +154,10 @@ export const newSearchQuerySchema = z
     etiquetteGes: etiquetteSchema.optional(),
     consoEp: noisy(z.number().nonnegative()),
     emissionGes: noisy(z.number().nonnegative().optional()),
-    // Requis quand emissionGes est absent (cf. .refine ci-dessous) : sans
-    // émission, conso EP seule ne discrimine pas assez pour rester dans un
-    // volume enrichissable par BDNB en une requête synchrone (voir
-    // lib/ademe.ts). Filtre ADEME exact (pas une plage), cf.
-    // numero_etage_appartement.
+    // Facultatif : l'étage n'est PAS un filtre ADEME (jamais envoyé à l'API). Il est
+    // comparé après coup à numero_etage_appartement (souvent 0 par défaut) : critère
+    // confirmé / non vérifié, jamais une contradiction (cf. lib/scoring.ts::etageIndicator).
+    // (GES ou surface restent requis : cf. .refine ci-dessous.)
     etage: noisy(z.number().int().nonnegative().optional()),
 
     // (b) Périmètre géographique — un ou plusieurs arrondissements, ou tout
