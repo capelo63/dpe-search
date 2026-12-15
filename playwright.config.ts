@@ -111,7 +111,7 @@ export default defineConfig({
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

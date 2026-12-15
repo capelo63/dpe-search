@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { COPY } from '@/lib/copy';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
+import { SiteFooter } from '@/components/SiteFooter';
 
 // Rendu dynamique forcé (sinon prerendu statiquement au build, puisque
 // app/recherche/page.tsx est un Client Component sans dépendance serveur) :
@@ -22,6 +23,12 @@ export const metadata: Metadata = {
   robots: PRIVATE_PAGE_ROBOTS,
 };
 
+// Pied de page (liens légaux + sources) sous le parcours : le parcours garde son propre en-tête (pas de header global).
 export default function RechercheLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return (
+    <>
+      {children}
+      <SiteFooter />
+    </>
+  );
 }

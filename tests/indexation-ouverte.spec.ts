@@ -18,7 +18,7 @@ test('indexation ouverte : pages publiques indexables, robots.txt et sitemap.xml
   expect(robots).toContain('Sitemap: https://whereislebien.fr/sitemap.xml');
 
   const xml = await (await request.get('/sitemap.xml')).text();
-  for (const p of ['https://whereislebien.fr', 'https://whereislebien.fr/comment-ca-marche', 'https://whereislebien.fr/mentions-legales']) {
+  for (const p of ['https://whereislebien.fr', 'https://whereislebien.fr/comment-ca-marche', 'https://whereislebien.fr/mentions-legales', 'https://whereislebien.fr/confidentialite', 'https://whereislebien.fr/cgu']) {
     expect(xml, p).toContain(`<loc>${p}</loc>`);
   }
   for (const p of ['/recherche', '/shortlist', '/login', '/auth', '/historique']) {

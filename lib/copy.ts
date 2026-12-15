@@ -260,7 +260,7 @@ export const COPY = {
   footer: {
     legal: 'Mentions légales',
     privacy: 'Politique de confidentialité',
-    terms: "Conditions d'utilisation",
+    terms: 'CGU',
     contact: 'Contact',
   },
   legalPlaceholder: {
@@ -306,8 +306,8 @@ export const COPY = {
       description: 'Politique de confidentialité du site Where is le bien ?',
     },
     terms: {
-      title: "Conditions d'utilisation",
-      description: "Conditions d'utilisation du site Where is le bien ?",
+      title: "Conditions générales d'utilisation",
+      description: "Conditions générales d'utilisation du site Where is le bien ?",
     },
     contact: {
       title: 'Contact',

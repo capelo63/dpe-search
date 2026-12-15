@@ -11,12 +11,12 @@ test('contact : mailto configuré par variable d’environnement, pages légales
   await expect(page.getByRole('link', { name: 'contact@example.test' })).toHaveAttribute('href', 'mailto:contact@example.test');
 
   // Indexation ouverte : les pages légales sont indexables et dans le sitemap ; /contact reste hors sitemap.
-  for (const path of ['/mentions-legales', '/confidentialite', '/conditions-utilisation']) {
+  for (const path of ['/mentions-legales', '/confidentialite', '/cgu']) {
     await page.goto(path);
     await expect(page.locator('meta[name="robots"]'), path).toHaveAttribute('content', /^index, follow/);
   }
   const xml = await (await request.get('/sitemap.xml')).text();
-  for (const p of ['/mentions-legales', '/confidentialite', '/conditions-utilisation']) {
+  for (const p of ['/mentions-legales', '/confidentialite', '/cgu']) {
     expect(xml).toContain(`<loc>https://whereislebien.fr${p}</loc>`);
   }
 });
