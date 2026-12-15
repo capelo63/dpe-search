@@ -178,6 +178,7 @@ export const COPY = {
     refineCriteria: (list: string) => `Tu as indiqué ${list} : applique-les pour affiner.`,
     buildingError: 'Données du bâtiment indisponibles, réessaie.',
     buildingRateLimited: 'Trop de demandes aux données du bâtiment en ce moment : réessaie dans une minute.',
+    buildingReused: 'Reprises de ta recherche précédente',
     viewBuilding: 'Voir le bâtiment',
     viewBuildingLoading: 'Chargement…',
     buildingAbsent: 'Bâtiment absent de la base nationale.',

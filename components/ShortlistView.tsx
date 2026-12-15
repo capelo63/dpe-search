@@ -1,5 +1,6 @@
 'use client';
 
+import { isReusedFromPrevious } from '@/lib/building-reuse';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
 import { fmt, scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
@@ -475,6 +476,7 @@ export function ShortlistView({
                   onToggleKept={() => handleToggleKept(g)}
                   onToggleDiscarded={() => handleToggleDiscarded(g)}
                   buildingState={cardState[g.primary.id] ?? (g.primary.bdnbEnrichedAt != null ? 'loaded' : 'idle')}
+                  buildingReused={isReusedFromPrevious(g.primary.bdnbEnrichedAt, query.createdAt)}
                   onViewBuilding={() => handleViewBuilding(g)}
                 />
               ))}
