@@ -4,7 +4,12 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { candidateFromRow, searchQueryFromRow, type CandidateRow, type SearchQueryRow } from '@/lib/db';
 import { enrichBuildingsDetailed, targetKey } from '@/lib/bdnb';
 import { planEnrichment } from '@/lib/enrich-plan';
+
 import type { ScoringQuery } from '@/lib/scoring';
+
+// Durée maximale (secondes) : 60 s = plafond du plan Hobby de Vercel (sans Fluid Compute). Les requêtes BDNB sont limitées
+// à 15 s chacune et l'appel entier à un budget de 40 s (BDNB_BUDGET_MS) : il rend la main avant la coupure.
+export const maxDuration = 60;
 
 const bodySchema = z.object({ candidateId: z.string().min(1).optional() }).strict();
 
@@ -68,7 +73,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const empty = { updated: [] as CandidateRow[], requests: 0, found: 0, absent: 0, failed: 0, rateLimited: false, noNumber: plan.noNumber };
   if (plan.targets.length === 0) return NextResponse.json(empty);
 
-  const { outcomes, requests, rateLimited } = await enrichBuildingsDetailed(plan.targets);
+  const { outcomes, requests, rateLimited } = await enrichBuildingsDetailed(plan.targets, { typeBien: q.typeBien });
 
   const now = new Date().toISOString();
   const updated: CandidateRow[] = [];

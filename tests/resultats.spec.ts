@@ -1227,3 +1227,73 @@ test('reprise : « absent de la BDNB » (daté) est repris ; un échec ne l’es
   expect(await bdnbCounts(page, keys)).toEqual([1, 2]); // seul l'échec est redemandé
   await expect(rpa2.getByTestId('building-facts')).toContainText('1960');
 });
+
+// --- Fondations « France entière » : type de bien, code postal inconnu, plafond de codes, liste tronquée ---------------
+
+async function savedQuery(page: Page, id: string) {
+  const res = await page.request.get(`http://127.0.0.1:4010/rest/v1/dpe_search_query?id=eq.${id}&select=*`, { headers: { Accept: 'application/vnd.pgrst.object+json' } });
+  return res.json();
+}
+
+test('type de bien : « maison » exclut les DPE d’immeuble et d’appartement ; « appartement » garde logements et immeubles ; absent = comme avant', async ({ page }) => {
+  const peuImporte = await createQuery(page, IMMEUBLE);
+  expect(peuImporte.status).toBe(201);
+  expect(peuImporte.body.candidateCount).toBe(3); // 2 DPE d'immeuble + 1 logement (aucune maison dans cette zone)
+  const appart = await createQuery(page, { ...IMMEUBLE, typeBien: 'appartement' });
+  expect(appart.status).toBe(201);
+  expect(appart.body.candidateCount).toBe(3); // immeubles gardés pour un appartement
+  const maison = await createQuery(page, { ...IMMEUBLE, typeBien: 'maison' });
+  expect(maison.status).toBe(201);
+  expect(maison.body.candidateCount).toBe(0); // ni immeuble ni appartement pour une maison
+  expect(maison.body.truncated).toBeUndefined();
+  // Le choix est mémorisé ; absent = null.
+  expect((await savedQuery(page, maison.body.queryId)).type_bien).toBe('maison');
+  expect((await savedQuery(page, appart.body.queryId)).type_bien).toBe('appartement');
+  expect((await savedQuery(page, peuImporte.body.queryId)).type_bien ?? null).toBeNull();
+});
+
+test('type de bien : colonne type_bien absente de la base (migration non jouée) → la recherche aboutit, signalée par « degraded », sans bandeau', async ({ page }) => {
+  const { status, body } = await createQuery(page, { ...IMMEUBLE, typeBien: 'appartement', notes: '__colonne-typebien-absente__' });
+  expect(status).toBe(201);
+  expect(body.degraded).toEqual(['typeBien']);
+  expect(body.candidateCount).toBe(3); // le filtre s'applique quand même côté ADEME
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.getByTestId('result-card')).toHaveCount(3);
+  await expect(page.getByTestId('degraded-notice')).toHaveCount(0);
+});
+
+test('code postal : inconnu → 400 clair ; connu hors Marseille → accepté ; plus de 5 codes → 400, sauf l’ancien parcours Marseille', async ({ page }) => {
+  const inconnu = await createQuery(page, { ...IMMEUBLE, chercherToutMarseille: false, codesPostaux: ['99999'] });
+  expect(inconnu.status).toBe(400);
+  expect(inconnu.body.error).toContain('Code postal inconnu : 99999');
+  const paris = await createQuery(page, { ...IMMEUBLE, chercherToutMarseille: false, codesPostaux: ['75015'] });
+  expect(paris.status).toBe(201);
+  expect((await savedQuery(page, paris.body.queryId)).code_postal).toBe('75015');
+  const six = await createQuery(page, { ...IMMEUBLE, chercherToutMarseille: false, codesPostaux: ['75015', '69003', '33000', '31000', '46100', '77700'] });
+  expect(six.status).toBe(400);
+  const seize = await createQuery(page, { ...IMMEUBLE, chercherToutMarseille: false, codesPostaux: Array.from({ length: 16 }, (_, i) => `130${String(i + 1).padStart(2, '0')}`) });
+  expect(seize.status).toBe(201);
+});
+
+test('tout Marseille sans arrondissement coché : plus de code postal arbitraire (13001) enregistré', async ({ page }) => {
+  const { status, body } = await createQuery(page, { ...IMMEUBLE, chercherToutMarseille: true, codesPostaux: [] });
+  expect(status).toBe(201);
+  // Le code principal vient du premier DPE trouvé (13004 dans ces lignes), jamais d'un arrondissement choisi d'office.
+  expect((await savedQuery(page, body.queryId)).code_postal).toBe('13004');
+});
+
+test('liste ADEME tronquée (20 000 lignes annoncées, 6 000 lues) : alerte visible sur les résultats ; absente sinon', async ({ page }) => {
+  const { status, body } = await createQuery(page, { consoEp: 3000, emissionGes: 60, chercherToutMarseille: true, codesPostaux: [] });
+  expect(status).toBe(201);
+  expect(body.truncated).toEqual({ total: 20000, read: 6000 });
+  expect(body.totalAddresses).toBe(6000);
+  // Même chemin que le client : le total annoncé passe en paramètre à la page de résultats.
+  await page.goto(`/shortlist/${body.queryId}?truncated=${body.truncated.total}&total=${body.totalAddresses}`);
+  await expect(page.getByTestId('truncated-notice')).toContainText('20');
+  await expect(page.getByTestId('truncated-notice')).toContainText('liste est incomplète');
+  const normal = await createQuery(page, IMMEUBLE);
+  expect(normal.body.truncated).toBeUndefined();
+  await page.goto(`/shortlist/${normal.body.queryId}`);
+  await expect(page.getByTestId('result-card').first()).toBeVisible();
+  await expect(page.getByTestId('truncated-notice')).toHaveCount(0);
+});

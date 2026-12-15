@@ -5,7 +5,7 @@
 // Sécurité : liste blanche de champs, formats stricts, bornes de valeurs, taille limitée ; tout champ
 // inconnu est ignoré, et un champ présent mais invalide (ou en double) invalide l'ensemble — on retombe
 // alors sur le comportement sans critères (accueil).
-import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { MARSEILLE_CODES_POSTAUX } from '@/lib/arrondissements';
 import { normalizeEnergieFinale, parseEnergieFinaleStrict } from '@/lib/energie-finale';
 
 /** Taille maximale de la chaîne de critères (octets) : bien en deçà des limites d'URL. */

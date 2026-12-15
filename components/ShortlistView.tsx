@@ -40,6 +40,7 @@ export function ShortlistView({
   degradedEnergie = false,
   degradedNiveaux = false,
   degradedPortee = false,
+  truncatedTotal = null,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -53,6 +54,8 @@ export function ShortlistView({
   degradedNiveaux?: boolean;
   /** La portée du DPE (immeuble / logement) n'a pas pu être enregistrée (colonne facultative absente). */
   degradedPortee?: boolean;
+  /** Nombre de DPE que l'ADEME annonce quand la liste lue a été tronquée (plafond de lignes) ; `null` : liste complète. */
+  truncatedTotal?: number | null;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -354,6 +357,11 @@ export function ShortlistView({
           {COPY.results.bestAddresses(new Set(candidates.map((c) => groupKey(c))).size, totalAddresses)}
         </p>
       )}
+      {truncatedTotal != null && (
+        <p data-testid="truncated-notice" role="status" className="mt-1 text-sm font-bold text-ink-secondary">
+          {COPY.results.truncated(truncatedTotal)}
+        </p>
+      )}
       {degradedEnergie && (
         <p data-testid="degraded-notice" role="status" className="mt-1 text-sm text-muted-foreground">
           {COPY.results.degradedEnergie}
@@ -491,7 +499,7 @@ export function ShortlistView({
           </div>
 
           <div className={mobileView === 'list' ? 'hidden lg:block' : 'lg:sticky lg:top-6'}>
-            <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} />
+            <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} firstCodePostal={query.codesPostaux?.[0] ?? query.codePostal} />
             <CarteLegende />
             <button
               type="button"

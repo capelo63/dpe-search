@@ -3,9 +3,9 @@
 // (la recherche aboutit, le critère concerné est « non vérifié ») et on le signale (`degraded`).
 
 /** Colonnes facultatives de `dpe_search_query`. */
-export const QUERY_OPTIONAL_COLUMNS = ['energie_finale_kwh', 'nb_niveaux'] as const;
+export const QUERY_OPTIONAL_COLUMNS = ['energie_finale_kwh', 'nb_niveaux', 'type_bien'] as const;
 /** Nom (côté `degraded` de l'API) du critère perdu quand la colonne est absente. */
-export const DEGRADED_NAME: Record<string, string> = { energie_finale_kwh: 'energieFinale', ademe_conso_ef: 'energieFinale', nb_niveaux: 'nbNiveaux', ademe_portee: 'portee' };
+export const DEGRADED_NAME: Record<string, string> = { energie_finale_kwh: 'energieFinale', ademe_conso_ef: 'energieFinale', nb_niveaux: 'nbNiveaux', ademe_portee: 'portee', type_bien: 'typeBien' };
 /** Colonnes facultatives de `dpe_candidate`. */
 export const CANDIDATE_OPTIONAL_COLUMNS = ['ademe_conso_ef', 'ademe_portee'] as const;
 

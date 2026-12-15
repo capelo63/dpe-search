@@ -21,6 +21,7 @@ export type BdnbEnrichment = {
 };
 
 export type RawBdnbLine = {
+  usage_principal_bdnb_open?: string | null;
   batiment_groupe_id: string;
   libelle_adr_principale_ban: string | null;
   hauteur_mean: number | null;
@@ -76,6 +77,41 @@ export function normalizeBdnbLine(line: RawBdnbLine): BdnbEnrichment {
   };
 }
 
+/**
+ * Code INSEE de la commune d'une adresse = préfixe de `identifiant_ban` (« 33281_1530_00009 » → « 33281 »). C'est le
+ * `code_commune_insee` que la BDNB attend, y compris pour Paris, Lyon et Marseille (codes d'arrondissement : 75115,
+ * 69383, 13204). Plus fiable que de le déduire du code postal (un code postal couvre parfois plusieurs communes) ;
+ * vérifié sans écart sur 55 000 lignes ADEME réelles. `null` si la clé n'a pas ce format.
+ */
+export function inseeFromIdentifiantBan(identifiantBan: string | null): string | null {
+  if (identifiantBan == null) return null;
+  const prefix = identifiantBan.split('_')[0];
+  return /^(\d{5}|2[AB]\d{3})$/.test(prefix) ? prefix : null;
+}
+
+const isResidential = (r: RawBdnbLine) => /^résidentiel/i.test(r.usage_principal_bdnb_open ?? '');
+const isIndividual = (r: RawBdnbLine) => /individuel/i.test(r.usage_principal_bdnb_open ?? '');
+
+/**
+ * Choisit le bâtiment quand la BDNB en renvoie plusieurs pour une même adresse (maison + garage, annexes : ~25 % des
+ * adresses de maisons mesurées). Pour une maison : le bâtiment « Résidentiel individuel », sinon un bâtiment
+ * résidentiel, sinon celui qui a le plus d'emprise au sol — jamais une annexe sans usage. Sans type de bien : le
+ * premier bâtiment résidentiel, sinon le premier (comportement historique).
+ */
+export function pickBuilding(rows: RawBdnbLine[], typeBien?: 'maison' | 'appartement' | null): RawBdnbLine | null {
+  if (rows.length === 0) return null;
+  if (rows.length === 1) return rows[0];
+  const byEmprise = (list: RawBdnbLine[]) => [...list].sort((a, b) => (b.surface_emprise_sol ?? 0) - (a.surface_emprise_sol ?? 0))[0];
+  const residential = rows.filter(isResidential);
+  if (typeBien === 'maison') {
+    const individual = residential.filter(isIndividual);
+    if (individual.length > 0) return byEmprise(individual);
+    if (residential.length > 0) return byEmprise(residential);
+    return byEmprise(rows);
+  }
+  return residential[0] ?? rows[0];
+}
+
 /** Erreur HTTP de l'API BDNB (le statut permet de reconnaître le plafond 429). */
 export class BdnbHttpError extends Error {
   constructor(
@@ -106,23 +142,28 @@ function parseRetryAfter(value: string | null): number | null {
  */
 export async function enrichBuilding(
   codeInsee: string,
-  identifiantBan: string
+  identifiantBan: string,
+  typeBien?: 'maison' | 'appartement' | null
 ): Promise<BdnbEnrichment | null> {
   const url = new URL(BDNB_BASE);
   url.searchParams.set('code_commune_insee', `eq.${codeInsee}`);
   url.searchParams.set('cle_interop_adr_principale_ban', `eq.${identifiantBan}`);
   url.searchParams.set(
     'select',
-    'batiment_groupe_id,libelle_adr_principale_ban,hauteur_mean,annee_construction,nb_log,nb_log_rnc,nb_niveau,surface_emprise_sol,classe_bilan_dpe'
+    'batiment_groupe_id,libelle_adr_principale_ban,hauteur_mean,annee_construction,nb_log,nb_log_rnc,nb_niveau,surface_emprise_sol,classe_bilan_dpe,usage_principal_bdnb_open'
   );
 
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+  // Délai maximal : la BDNB coupe ses requêtes lentes à ~10 s (« statement timeout ») ; au-delà, on abandonne cette clé.
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(BDNB_REQUEST_TIMEOUT_MS) });
   if (!res.ok) {
     throw new BdnbHttpError(res.status, `BDNB ${res.status}: ${await res.text()}`, parseRetryAfter(res.headers.get('retry-after')));
   }
   const body = (await res.json()) as RawBdnbLine[];
-  return body[0] ? normalizeBdnbLine(body[0]) : null;
+  const picked = pickBuilding(body, typeBien);
+  return picked ? normalizeBdnbLine(picked) : null;
 }
+
+const BDNB_REQUEST_TIMEOUT_MS = 15_000;
 
 export type EnrichmentTarget = { codeInsee: string; identifiantBan: string | null };
 
@@ -171,7 +212,17 @@ export type EnrichOptions = {
   concurrency?: number;
   /** Clés distinctes au plus (défaut BDNB_ENRICHMENT_LIMIT). */
   limit?: number;
+  /** Type de bien de la recherche : pour une maison, choisit le bâtiment résidentiel individuel (cf. pickBuilding). */
+  typeBien?: 'maison' | 'appartement' | null;
+  /**
+   * Budget de temps de l'appel (défaut BDNB_BUDGET_MS) : passé ce délai, plus aucune requête n'est lancée ; les clés
+   * restantes sont « échec » (jamais enregistrées : un nouveau clic les reprend). Garde l'appel sous le maxDuration de la route.
+   */
+  budgetMs?: number;
 };
+
+/** Budget de temps d'un enrichissement : les requêtes lentes (timeout BDNB ~10 s) ne doivent pas dépasser le maxDuration (60 s) de la route. */
+export const BDNB_BUDGET_MS = 40_000;
 
 const RETRY_MAX_WAIT_MS = 5000;
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -205,6 +256,10 @@ export async function enrichBuildingsDetailed(
   const outcomes = new Map<string, BdnbOutcome>();
   const state = { requests: 0, rateLimited: false };
   const now = Date.now();
+  const deadline = now + (opts.budgetMs ?? BDNB_BUDGET_MS);
+  const typeBien = opts.typeBien ?? null;
+  // Le choix du bâtiment dépend du type de bien : une maison ne partage pas le cache d'un appartement à la même adresse.
+  const cacheKey = (key: string) => (typeBien === 'maison' ? `${key}|maison` : key);
 
   const todo: { key: string; codeInsee: string; identifiantBan: string }[] = [];
   const seen = new Set<string>();
@@ -214,7 +269,7 @@ export async function enrichBuildingsDetailed(
     if (seen.has(key)) continue;
     if (seen.size >= limit) continue;
     seen.add(key);
-    const hit = cache.get(key);
+    const hit = cache.get(cacheKey(key));
     if (hit && now - hit.at < CACHE_TTL_MS) {
       outcomes.set(key, hit.value ? { status: 'found', value: hit.value } : { status: 'absent' });
       continue;
@@ -228,11 +283,15 @@ export async function enrichBuildingsDetailed(
       return;
     }
     for (let attempt = 0; ; attempt++) {
+      if (Date.now() > deadline) {
+        outcomes.set(item.key, { status: 'failed', rateLimited: false, message: 'BDNB : délai de la recherche dépassé, requête non envoyée' });
+        return;
+      }
       try {
         state.requests += 1;
-        const value = await enrichBuilding(item.codeInsee, item.identifiantBan);
+        const value = await enrichBuilding(item.codeInsee, item.identifiantBan, typeBien);
         if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
-        cache.set(item.key, { at: Date.now(), value });
+        cache.set(cacheKey(item.key), { at: Date.now(), value });
         outcomes.set(item.key, value ? { status: 'found', value } : { status: 'absent' });
         return;
       } catch (err) {

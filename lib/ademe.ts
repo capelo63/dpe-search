@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { cpToInsee, MARSEILLE_CODES_POSTAUX } from './marseille';
+import { inseeCodesForPostalCode } from './communes';
+import { MARSEILLE_CODES_POSTAUX } from './arrondissements';
+import type { TypeBien } from '@/types/dpe';
 import { readingRangeClause } from './reading-window';
 
 // Voir docs/api-notes.md pour le détail des pièges (WAF, champ de filtre
@@ -95,7 +97,7 @@ export type RawAdemeLine = {
   _geopoint?: string; // "lat,lon"
 };
 
-// Plus grand qu'aucun logement individuel plausible à Marseille : au-delà,
+// Plus grand qu'aucun logement individuel plausible : au-delà,
 // il s'agit très probablement d'une confusion diagnostiqueur avec la surface
 // de l'immeuble entier plutôt que du logement (même logique que
 // MAX_PLAUSIBLE_NB_NIVEAU dans lib/bdnb.ts). La comparaison arrondit d'abord
@@ -204,67 +206,108 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
   };
 }
 
-async function runAdemeQuery(qs: string): Promise<AdemeMatch[]> {
-  const url = new URL(ADEME_BASE);
-  url.searchParams.set('qs', qs);
-  // Le repli tolérance (ci-dessous) peut remonter des centaines de lignes
-  // sur "tout Marseille" — 2000 laisse de la marge par rapport aux ~1300
-  // observés en vérification ; ADEME accepte des size bien plus grands sans
-  // broncher (testé jusqu'à 5000).
-  url.searchParams.set('size', '2000');
-  url.searchParams.set('select', SELECT_FIELDS);
+/** Lignes par page ADEME (`size`). */
+const PAGE_SIZE = 2000;
+/** Plafond de lignes lues par recherche (3 pages) : au-delà, la liste est tronquée et l'utilisateur en est averti. */
+export const MAX_ADEME_ROWS = 6000;
+/** Au plus 8 pages suivies (garde-fou si `total` est incohérent). */
+const MAX_PAGES = 8;
 
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
-  if (!res.ok) {
-    throw new Error(`ADEME ${res.status}: ${await res.text()}`);
+/** Erreur HTTP de l'ADEME (le statut permet de reconnaître le pare-feu : 403). */
+export class AdemeHttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'AdemeHttpError';
   }
-  const body = (await res.json()) as { results: RawAdemeLine[] };
-  return body.results.map(normalizeAdemeLine);
 }
 
-function buildClauses(inseeClause: string, parsed: AdemeSignature): string {
-  const clauses = [`(${inseeClause})`, readingRangeClause('conso_5_usages_par_m2_ep', parsed.consoEp)];
+export type AdemePage = { matches: AdemeMatch[]; total: number; truncated: boolean };
+
+/**
+ * Lit les pages d'une requête ADEME en suivant `next` (pagination par curseur de data-fair), jusqu'à `maxRows`
+ * lignes. `truncated` est vrai si l'ADEME annonce plus de lignes que celles lues : la liste est alors incomplète,
+ * l'appelant doit le dire à l'utilisateur.
+ */
+async function runAdemeQuery(qs: string, maxRows: number = MAX_ADEME_ROWS): Promise<AdemePage> {
+  const first = new URL(ADEME_BASE);
+  first.searchParams.set('qs', qs);
+  first.searchParams.set('size', String(PAGE_SIZE));
+  first.searchParams.set('select', SELECT_FIELDS);
+
+  const matches: AdemeMatch[] = [];
+  let total = 0;
+  let url: URL | null = first;
+  for (let page = 0; url && page < MAX_PAGES; page++) {
+    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+    if (!res.ok) {
+      throw new AdemeHttpError(res.status, `ADEME ${res.status}: ${await res.text()}`);
+    }
+    const body = (await res.json()) as { total?: number; results: RawAdemeLine[]; next?: string };
+    total = typeof body.total === 'number' ? body.total : Math.max(total, matches.length + body.results.length);
+    for (const line of body.results) matches.push(normalizeAdemeLine(line));
+    url = body.next && body.results.length > 0 && matches.length < maxRows ? new URL(body.next) : null;
+  }
+  const kept = matches.slice(0, maxRows);
+  return { matches: kept, total: Math.max(total, kept.length), truncated: total > kept.length };
+}
+
+function buildClauses(geoClause: string, parsed: AdemeSignature, typeBien?: TypeBien | null): string {
+  const clauses = [`(${geoClause})`, readingRangeClause('conso_5_usages_par_m2_ep', parsed.consoEp)];
   if (parsed.emissionGes != null) {
     clauses.push(readingRangeClause('emission_ges_5_usages_par_m2', parsed.emissionGes));
   }
+  const type = typeClause(typeBien);
+  if (type) clauses.push(type);
   return clauses.join(' AND ');
 }
 
 /**
+ * Filtre sur `type_batiment` (valeurs réelles : appartement, maison, immeuble) :
+ *  - maison : `maison` seulement — les DPE d'immeuble entier ne sont pas des maisons ;
+ *  - appartement : `appartement` ET `immeuble` — un DPE d'immeuble entier peut être celui du bon appartement (il est
+ *    gardé, plafonné à « Possible » sans date confirmée : cf. lib/scoring.ts) ;
+ *  - absent : aucun filtre (comportement historique).
+ */
+export function typeClause(typeBien?: TypeBien | null): string | null {
+  if (typeBien === 'maison') return 'type_batiment:maison';
+  if (typeBien === 'appartement') return '(type_batiment:appartement OR type_batiment:immeuble)';
+  return null;
+}
+
+/**
  * Recherche par signature numérique (conso EP obligatoire, émission GES
- * optionnelle ; l'étage n'est JAMAIS un filtre), sur un ensemble de codes
- * INSEE arrondissement donné. Une seule requête, fenêtre de lecture [n − 0,5 ; n + 1,0[ sur
- * la conso et sur le GES (arrondi ou troncature d'affichage des annonces), sans repli.
+ * optionnelle ; l'étage n'est JAMAIS un filtre), sur des codes postaux
+ * (`code_postal_ban`) ou, en repli, des codes INSEE (`code_insee_ban`).
+ * Une seule requête paginée, fenêtre de lecture [n − 0,5 ; n + 1,0[ sur
+ * la conso et sur le GES (arrondi ou troncature d'affichage des annonces), sans repli de tolérance.
  * Ne filtre pas sur les étiquettes DPE/GES : elles sont calculées à partir
  * des mêmes valeurs numériques (lib/dpe-labels.ts).
  */
 export async function searchDpeBySignature(
   signature: AdemeSignature,
-  codesInsee: string[]
-): Promise<AdemeMatch[]> {
+  geo: { codesPostaux: string[] } | { codesInsee: string[] },
+  options: { typeBien?: TypeBien | null; maxRows?: number } = {}
+): Promise<AdemePage> {
   const parsed = ademeSignatureSchema.parse(signature);
-  if (codesInsee.length === 0) {
-    throw new Error('codesInsee ne peut pas être vide');
+  const field = 'codesPostaux' in geo ? 'code_postal_ban' : 'code_insee_ban';
+  const values = 'codesPostaux' in geo ? geo.codesPostaux : geo.codesInsee;
+  if (values.length === 0) {
+    throw new Error('Le périmètre géographique ne peut pas être vide');
   }
-
-  // code_insee_ban est le champ de filtre retenu : code_postal_ban est bloqué
-  // par le WAF ademe (403 systématique), code_postal_brut est une saisie
-  // diagnostiqueur peu fiable qui fait perdre ~1-2% de lignes légitimes en
-  // bordure d'arrondissement. Voir docs/api-notes.md.
-  const inseeClause = codesInsee.map((c) => `code_insee_ban:${c}`).join(' OR ');
-  return runAdemeQuery(buildClauses(inseeClause, parsed));
+  const geoClause = values.map((c) => `${field}:${c}`).join(' OR ');
+  return runAdemeQuery(buildClauses(geoClause, parsed, options.typeBien), options.maxRows);
 }
 
 export type SearchDpeParams = {
-  /** Un ou plusieurs arrondissements (13001-13016) — searchDpeBySignature
-   *  accepte déjà une liste de codes INSEE, simplement dérivée ici de un ou
-   *  plusieurs codes postaux plutôt que d'un seul. */
+  /** Codes postaux (5 au plus, cf. MAX_CODES_POSTAUX) ; l'ancien parcours Marseille en passe jusqu'à 16 (arrondissements). */
   codesPostaux: string[];
   consoEp: number;
   /** Facultative (V1.1) : absente, l'axe émission est simplement retiré de la requête ADEME. */
   emissionGes?: number;
   /** Case à cocher formulaire "chercher dans tout Marseille" (13001-13016) — prioritaire sur codesPostaux. */
   chercherToutMarseille?: boolean;
+  /** Type de bien : maison (sans immeuble) ou appartement (immeuble gardé) ; absent = peu importe. */
+  typeBien?: TypeBien | null;
   /** Contraintes annonce. surfaceMin/Max en post-filtrage (champ peu fiable
    *  selon le type de DPE côté ADEME pour un filtrage qs direct). L'étage
    *  n'est volontairement PAS un paramètre : absent ou numéroté autrement
@@ -272,32 +315,53 @@ export type SearchDpeParams = {
    *  seulement d'indicateur d'affichage, cf. lib/scoring.ts). */
   surfaceMin?: number | null;
   surfaceMax?: number | null;
+  /** Plafond de lignes lues (défaut MAX_ADEME_ROWS) ; injectable pour les tests. */
+  maxRows?: number;
+};
+
+export type SearchDpeResult = {
+  matches: AdemeMatch[];
+  /** Lignes que l'ADEME annonce pour la requête (avant le post-filtrage surface). */
+  total: number;
+  /** Vrai si la liste est incomplète (plafond de lignes atteint) : à signaler à l'utilisateur. */
+  truncated: boolean;
+  /** Vrai si le pare-feu (403) a refusé `code_postal_ban` et que la recherche est passée par `code_insee_ban`. */
+  usedInseeFallback: boolean;
 };
 
 /**
  * Point d'entrée applicatif : dérive le scope géographique (un ou plusieurs
  * codes postaux, ou les 16 arrondissements Marseille si chercherToutMarseille),
  * interroge ADEME sur la signature numérique (conso, GES — jamais l'étage),
- * puis applique la contrainte surface de la query en
- * post-filtrage.
+ * puis applique la contrainte surface de la query en post-filtrage.
+ *
+ * Filtre principal : `code_postal_ban`. Si le pare-feu de l'ADEME le refuse (403 — il l'a fait jusqu'en 2026 pour ce seul
+ * champ), repli sur `code_insee_ban` avec les communes de la table La Poste (lib/communes.ts), puis tri par
+ * `code_postal_ban` pour ne garder que les codes demandés (une commune peut couvrir plusieurs codes postaux).
  */
-export async function searchDpe(params: SearchDpeParams): Promise<AdemeMatch[]> {
+export async function searchDpeDetailed(params: SearchDpeParams): Promise<SearchDpeResult> {
   if (!params.chercherToutMarseille && params.codesPostaux.length === 0) {
     throw new Error('codesPostaux ne peut pas être vide sans chercherToutMarseille');
   }
-  const codesInsee = params.chercherToutMarseille
-    ? MARSEILLE_CODES_POSTAUX.map(cpToInsee)
-    : params.codesPostaux.map(cpToInsee);
+  const codesPostaux = params.chercherToutMarseille ? MARSEILLE_CODES_POSTAUX : params.codesPostaux;
+  const signature = { consoEp: params.consoEp, emissionGes: params.emissionGes };
+  const options = { typeBien: params.typeBien, maxRows: params.maxRows };
 
-  const matches = await searchDpeBySignature(
-    {
-      consoEp: params.consoEp,
-      emissionGes: params.emissionGes,
-    },
-    codesInsee
-  );
+  let page: AdemePage;
+  let usedInseeFallback = false;
+  try {
+    page = await searchDpeBySignature(signature, { codesPostaux }, options);
+  } catch (err) {
+    if (!(err instanceof AdemeHttpError) || err.status !== 403) throw err;
+    usedInseeFallback = true;
+    const codesInsee = [...new Set(codesPostaux.flatMap(inseeCodesForPostalCode))];
+    if (codesInsee.length === 0) throw new Error(`Code postal inconnu : ${codesPostaux.join(', ')}`);
+    page = await searchDpeBySignature(signature, { codesInsee }, options);
+    const wanted = new Set(codesPostaux);
+    page = { ...page, matches: page.matches.filter((m) => m.codePostalBan == null || wanted.has(m.codePostalBan)) };
+  }
 
-  return matches.filter((m) => {
+  const matches = page.matches.filter((m) => {
     // Un DPE d'immeuble entier n'est pas écarté par la surface (elle n'est pas celle d'un logement) : il est gardé, non vérifié.
     if (m.surfaceHabitable != null && m.portee !== 'immeuble') {
       if (params.surfaceMin != null && m.surfaceHabitable < params.surfaceMin) return false;
@@ -305,4 +369,10 @@ export async function searchDpe(params: SearchDpeParams): Promise<AdemeMatch[]> 
     }
     return true;
   });
+  return { matches, total: page.total, truncated: page.truncated, usedInseeFallback };
+}
+
+/** Variante historique : seulement les lignes (e2e, tests). */
+export async function searchDpe(params: SearchDpeParams): Promise<AdemeMatch[]> {
+  return (await searchDpeDetailed(params)).matches;
 }

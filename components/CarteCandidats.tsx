@@ -6,6 +6,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { ScoredCandidate } from '@/lib/scoring';
 import { toTitleCase, streetOnly, hasStreetNumber } from '@/lib/format-address';
 import { COPY } from '@/lib/copy';
+import { initialMapCenter } from '@/lib/map-center';
 
 // Tuiles IGN Plan v2, Géoplateforme, licence ouverte — aucune clé requise.
 // ⚠️ Piège vérifié empiriquement (curl direct, tuiles réelles récupérées) :
@@ -78,11 +79,14 @@ export function CarteCandidats({
   candidates,
   selectedId,
   onMarkerClick,
+  firstCodePostal,
 }: {
   /** Déjà triés par probabilité décroissante — le rang affiché = position + 1. */
   candidates: ScoredCandidate[];
   selectedId: string | null;
   onMarkerClick: (id: string) => void;
+  /** Premier code postal de la recherche : centre de départ de la carte (avant le cadrage sur les repères). */
+  firstCodePostal?: string | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -94,6 +98,7 @@ export function CarteCandidats({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    const start = initialMapCenter(candidates, firstCodePostal);
     mapRef.current = new maplibregl.Map({
       container: containerRef.current,
       style: {
@@ -108,8 +113,8 @@ export function CarteCandidats({
         },
         layers: [{ id: 'ign', type: 'raster', source: 'ign' }],
       },
-      center: [5.37, 43.3], // Marseille — écrasé par le fitBounds au 1er rendu des candidats
-      zoom: 12,
+      center: start.center, // écrasé par le fitBounds au 1er rendu des repères
+      zoom: start.zoom,
     });
     mapRef.current.addControl(new maplibregl.NavigationControl(), 'top-right');
 
