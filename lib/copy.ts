@@ -182,6 +182,9 @@ export const COPY = {
     viewBuilding: 'Voir le bâtiment',
     viewBuildingLoading: 'Chargement…',
     buildingAbsent: 'Bâtiment absent de la base nationale.',
+    // Plafond de lignes lues atteint : la liste est incomplète, on le dit et on propose de restreindre la recherche.
+    truncated: (total: number) =>
+      `Cette recherche correspond à ${total.toLocaleString('fr-FR')} diagnostics : seuls les premiers ont été lus, la liste est incomplète. Ajoute le GES, la surface ou un code postal pour la restreindre.`,
     // Étage : jamais une contradiction (l'étage du DPE est souvent 0 par défaut ou peu fiable).
     etageNotEntered: 'Étage non renseigné',
     etageAbsentDpe: 'Étage absent du DPE',

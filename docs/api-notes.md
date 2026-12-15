@@ -79,13 +79,17 @@ Réponse (200, GeoJSON) :
 
 Sans en-tête `User-Agent`, l'API renvoie **403 Forbidden** (WAF nginx devant data-fair). Toujours envoyer un UA explicite et identifiable : `dpe-search/0.1 (+contact: cyril@hugon.link)`.
 
-### ⚠️ Piège découvert : le champ `code_postal_ban` est bloqué par le WAF dans `qs`
+### ✅ Mise à jour (décembre 2026) : `code_postal_ban` n'est PLUS bloqué par le WAF
+
+Revérifié en lecture seule : `qs=code_postal_ban:75015` renvoie **200** (97 341 lignes), de même `69003` (37 978), `46100` (3 654), `77700` (7 747), `13005` (16 856 = exactement `code_insee_ban:13205`). Le filtre principal de `lib/ademe.ts` est donc `code_postal_ban` (un `OR` par code postal, 5 au plus). Le blocage ci-dessous est conservé pour mémoire : **si le pare-feu le rétablit (403)**, `searchDpeDetailed` rebascule automatiquement sur `code_insee_ban` avec les communes de la table La Poste (`lib/communes.ts`) et écarte ensuite les lignes d'autres codes postaux (`usedInseeFallback`). Les INSEE de Paris, Lyon et Marseille sont ceux des arrondissements (75101-75120, 69381-69389, 13201-13216), côté ADEME comme côté BDNB.
+
+### (Historique) Piège découvert : le champ `code_postal_ban` était bloqué par le WAF dans `qs`
 
 Le paramètre `qs` (syntaxe Lucene, ex. `champ:valeur AND champ2:valeur2`) est bien celui à utiliser pour filtrer (le filtre "par colonnes" simple `?champ=valeur` n'existe pas côté data-fair — testé, ignoré silencieusement avec un `hint`).
 
 Mais **toute requête `qs` contenant `code_postal_ban:<valeur>` renvoie systématiquement 403**, quelle que soit la valeur (`13001`, `13002`, `75001` testés → tous 403), alors que `etiquette_dpe:D`, `numero_dpe:123`, `code_insee_ban:13201` fonctionnent (200). Cause probable : règle WAF spécifique sur ce nom de champ (pas un problème de syntaxe ni de rate-limit — confirmé par répétition après délai).
 
-### Champ de filtre retenu : `code_insee_ban` (pas `code_postal_brut`)
+### (Historique) Champ de filtre retenu à l'époque : `code_insee_ban` (pas `code_postal_brut`) — aujourd'hui : repli seulement
 
 Deux candidats de repli testés : `code_postal_brut` (CP tel que saisi par le diagnostiqueur) et `code_insee_ban` (code INSEE issu du géocodage BAN — même pipeline que `code_postal_ban`, juste pas bloqué par le WAF).
 
@@ -107,7 +111,7 @@ curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" -G "https://data.ademe.fr/
 
 → des adresses réellement au 13005 (`code_postal_ban: "13005"`, adresse BAN cohérente, ex. `"34 Rue madon 13005 Marseille"`) où le diagnostiqueur a saisi un `code_postal_brut` **voisin plausible mais faux** (`13004`, `13006`, `13001`) — confusion de bord d'arrondissement, pas une faute de frappe grossière type `13OO5`. Filtrer sur `code_postal_brut` aurait fait perdre ces ~200 candidats légitimes rien que sur cet arrondissement.
 
-**`code_insee_ban` est donc le filtre retenu** : il vient du même géocodage BAN fiable que `code_postal_ban`, n'est pas bloqué par le WAF, et correspond exactement au `code_commune_insee` qu'on doit de toute façon calculer pour interroger BDNB (`cpToInsee()` dans `/lib/marseille.ts`, voir plus bas) — un seul mapping CP→INSEE sert aux deux APIs.
+**`code_insee_ban` est donc le filtre retenu** : il vient du même géocodage BAN fiable que `code_postal_ban`, n'est pas bloqué par le WAF, et correspond exactement au `code_commune_insee` qu'on doit de toute façon calculer pour interroger BDNB (voir plus bas : l'INSEE de la BDNB est le préfixe de `identifiant_ban`) — un seul mapping CP→INSEE sert aux deux APIs.
 
 ```bash
 curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" -G "https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines" \
@@ -118,7 +122,9 @@ curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" -G "https://data.ademe.fr/
 
 → 200, résultats cohérents pour CP/arrondissement 13001 (`code_insee_ban:13201`) / DPE D / GES D.
 
-### Stratégie de recherche : repli sur tout Marseille si 0 résultat sur l'arrondissement exact
+### (Historique, ne correspond plus au code) Stratégie de recherche : repli sur tout Marseille si 0 résultat sur l'arrondissement exact
+
+> **Ce repli n'existe plus.** `lib/ademe.ts` fait UNE requête paginée sur les codes postaux demandés, sans élargissement automatique ; « Tout Marseille » est une case que l'utilisateur coche (16 codes postaux). Pagination : `size=2000` et suivi du lien `next` (curseur `after` de data-fair) jusqu'à 6 000 lignes (`MAX_ADEME_ROWS`) ; au-delà, la liste est tronquée et l'interface l'annonce.
 
 Confirmé par le test end-to-end (`scripts/e2e-test.ts`, voir aussi ce script pour le détail) : le CP affiché sur une annonce (zone de distribution postale) et le `code_insee_ban` (secteur électoral issu du géocodage BAN) peuvent diverger près d'une frontière d'arrondissement — cf. le check de contenance ci-dessus. Sur le cas réel testé (CP 13005, signature exacte), 0 résultat dans `code_insee_ban:13205` mais **1 résultat exact en élargissant aux 16 arrondissements de Marseille** (le bâtiment était en réalité `code_insee_ban:13204`).
 
@@ -216,7 +222,7 @@ curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" \
 
 → 200, résultat unique retourné en < 1s.
 
-Le code INSEE Marseille se déduit du CP : arrondissement `13001` → `13201`, `13002` → `13202`, … `13016` → `13216` (16 mappings 1:1, à encoder en dur dans `/lib/marseille.ts`, fonction `cpToInsee(cp: string): string`). ⚠️ Le code commune global de Marseille (`13055`) ne fonctionne pas ici — BDNB (comme le champ `code_insee_ban` d'ADEME) raisonne au niveau **arrondissement** (secteurs électoraux, codes `13201`–`13216`), pas au niveau commune.
+Le code INSEE Marseille se déduit du CP : arrondissement `13001` → `13201`, `13002` → `13202`, … `13016` → `13216` (16 mappings 1:1, `lib/arrondissements.ts` ; la table France entière est `lib/communes.ts`). Pour la BDNB, l'INSEE envoyé est désormais **le préfixe de `identifiant_ban`** (`33281_1530_00009` → `33281`), vérifié sans aucun écart avec `code_insee_ban` sur 55 000 lignes réelles (Paris : `75115`, pas `75056`). ⚠️ Le code commune global de Marseille (`13055`) ne fonctionne pas ici — BDNB (comme le champ `code_insee_ban` d'ADEME) raisonne au niveau **arrondissement** (secteurs électoraux, codes `13201`–`13216`), pas au niveau commune.
 
 ### Champs confirmés à mapper
 
@@ -260,7 +266,7 @@ Conséquence en prod : insert Supabase en échec (`invalid input syntax for type
 | Point du plan | Réalité vérifiée |
 |---|---|
 | Dataset ADEME "à confirmer" | Confirmé : slug `dpe03existant` |
-| Filtre direct `code_postal_ban` dans `qs` | **Bloqué par le WAF (403)** → utiliser `code_insee_ban` (fiable, non filtré par WAF, réutilise le mapping CP→INSEE de `/lib/marseille.ts`) |
+| Filtre direct `code_postal_ban` dans `qs` | Bloqué par le WAF (403) à l'origine ; **de nouveau accepté (200) en décembre 2026** : filtre principal, avec repli automatique sur `code_insee_ban` (table `lib/communes.ts`) si le 403 revient |
 | BDNB sur `bdnb.io`, "clé API possiblement requise" | API réelle sur `api.bdnb.io`, offre **Open gratuite sans clé**, 120 req/min |
 | Endpoint BDNB par adresse | Table `batiment_groupe_complet`, filtrer par `code_commune_insee` + `cle_interop_adr_principale_ban` (pas par adresse texte) |
 | Matching adresse ADEME ↔ BDNB par normalisation texte | Un identifiant commun existe (`identifiant_ban` / `cle_interop_adr_principale_ban`), pas besoin de matching flou pour la majorité des cas |
@@ -279,3 +285,13 @@ where table_schema = 'public' and table_name like 'dpe_%';
 ## Colonnes facultatives (repli d'insertion) — `POST /api/queries`
 
 `dpe_search_query.energie_finale_kwh`, `dpe_search_query.nb_niveaux` , `dpe_candidate.ademe_conso_ef` et `dpe_candidate.ademe_portee` viennent de migrations récentes. Si une migration n'a pas été jouée, l'insertion échoue (Postgres `42703` / PostgREST `PGRST204`) et bloquait toute la recherche. `lib/optional-columns.ts` liste ces colonnes (`QUERY_OPTIONAL_COLUMNS`, `CANDIDATE_OPTIONAL_COLUMNS`) ; sur une telle erreur — désignant une de ces colonnes, jamais une autre —, la route retire **la colonne désignée** (PostgREST n'en nomme qu'une à la fois), réessaie, journalise côté serveur et renvoie `degraded: ['energieFinale']` et/ou `['nbNiveaux']` et/ou `['portee']` (201). Le client ajoute `?degraded=energie`, `?degraded=niveaux` ou `?degraded=energie,niveaux,portee` (ou une partie) à l'URL des résultats : la page affiche une note discrète par critère perdu (« L'énergie finale n'a pas pu être prise en compte… », « Le nombre de niveaux de l'immeuble n'a pas pu être pris en compte… ») ; le critère est « non vérifié ». Toute autre erreur reste une 500.
+
+
+## Maisons : plusieurs bâtiments BDNB par adresse
+
+Mesure (lecture seule, 20 clés d'adresse de maisons) : 11 clés renvoient 1 bâtiment, 4 aucun, 5 deux à quatre. Les bâtiments supplémentaires sont des annexes (garage, abri : `usage_principal_bdnb_open` nul, pas de `nb_log` ni de `nb_niveau`) à côté de la maison (`Résidentiel individuel`). `lib/bdnb.ts::pickBuilding` choisit, pour une recherche « maison », le bâtiment résidentiel individuel (le plus grand par `surface_emprise_sol` s'il y en a plusieurs), sinon un bâtiment résidentiel, sinon la plus grande emprise ; sans type de bien : le premier bâtiment résidentiel, sinon le premier.
+
+## Limites de temps (mesurées)
+
+- ADEME : 0,4 à 1,3 s par page de 2 000 lignes ; 3 pages au plus (6 000 lignes).
+- BDNB : médiane 0,9 à 1,3 s par clé, queue à 4-5 s (premier appel) et « statement timeout » à ~10 s sur certaines clés. Chaque requête est abandonnée à 15 s ; un appel d'enrichissement (25 clés, 5 en parallèle) a un budget de 40 s (`BDNB_BUDGET_MS`), les clés restantes sont des échecs rejouables. Les routes `POST /api/queries` et `POST /api/queries/[id]/enrich` déclarent `maxDuration = 60` (plafond du plan Hobby de Vercel sans Fluid Compute ; à relever, jusqu'à 300 s, sur un plan qui le permet — non vérifié depuis ce dépôt).

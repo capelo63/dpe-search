@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { allMarseille } from '@/lib/arrondissements';
 import { ENERGIE_FINALE_MAX, ENERGIE_FINALE_MIN, normalizeEnergieFinale } from '@/lib/energie-finale';
 
 export const etiquetteSchema = z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
@@ -29,6 +29,8 @@ export type SearchQuery = {
   // (plusieurs arrondissements possibles depuis le checkpoint refonte UI) ;
   // reste `null` pour les queries créées avant cette migration, ou quand
   // chercherToutMarseille est vrai (les 16 codes sont alors implicites).
+  // Codes postaux français quelconques (5 au plus, cf. MAX_CODES_POSTAUX) ; les anciennes recherches Marseille
+  // (arrondissements, chercherToutMarseille) restent lisibles telles quelles.
   codePostal: string;
   codesPostaux: string[] | null;
   etiquetteDpe: Etiquette;
@@ -61,6 +63,8 @@ export type SearchQuery = {
   // BDNB), jamais éliminatoire sauf impossibilité (immeuble plus bas que l'étage). Distinct du plafond historique nbNiveauMax.
   nbNiveaux: number | null;
   chercherToutMarseille: boolean;
+  // Type de bien recherché (colonne facultative `type_bien`, migration 20261212) ; null = peu importe / anciennes recherches.
+  typeBien: TypeBien | null;
   listingUrl: string | null;
   listingAgence: string | null;
   notes: string | null;
@@ -137,9 +141,15 @@ function noisy<T extends z.ZodTypeAny>(schema: T) {
   return z.preprocess(cleanNoisyNumber, schema);
 }
 
-export const codePostalSchema = z.enum(MARSEILLE_CODES_POSTAUX as [string, ...string[]], {
-  errorMap: () => ({ message: 'Code postal Marseille (13001-13016) uniquement' }),
-});
+/** Un code postal français : 5 chiffres. L'existence du code (table La Poste) est vérifiée côté serveur (lib/communes.ts, hors bundle client). */
+export const codePostalSchema = z.string().regex(/^\d{5}$/, { message: 'Code postal à 5 chiffres' });
+
+/** Plafond de codes postaux par recherche (hors « toute la ville » et hors ancien parcours Marseille : jusqu'à 16 arrondissements). */
+export const MAX_CODES_POSTAUX = 5;
+
+/** Type de bien recherché : filtre `type_batiment` de l'ADEME. `null` / absent = peu importe. */
+export const typeBienSchema = z.enum(['maison', 'appartement']);
+export type TypeBien = z.infer<typeof typeBienSchema>;
 
 export const newSearchQuerySchema = z
   .object({
@@ -164,6 +174,8 @@ export const newSearchQuerySchema = z
     // Marseille (cf. .refine ci-dessous : l'un des deux est obligatoire).
     codesPostaux: z.array(codePostalSchema).default([]),
     chercherToutMarseille: z.boolean().default(false),
+    // Type de bien (facultatif) : maison ou appartement ; `null` / absent = peu importe (aucun filtre, comportement historique).
+    typeBien: typeBienSchema.nullish().transform((v) => v ?? null),
 
     // (c) Contraintes contexte — optionnelles, repliables dans le formulaire
     surfaceApprox: noisy(z.number().positive().optional()),
@@ -217,6 +229,15 @@ export const newSearchQuerySchema = z
   })
   .refine((data) => data.chercherToutMarseille || data.codesPostaux.length > 0, {
     message: 'Sélectionne au moins un arrondissement, ou "Tout Marseille"',
+    path: ['codesPostaux'],
+  })
+  .refine((data) => new Set(data.codesPostaux).size === data.codesPostaux.length, {
+    message: 'Un code postal ne peut être choisi qu\'une fois',
+    path: ['codesPostaux'],
+  })
+  // Plafond de 5 codes postaux ; l'ancien parcours Marseille (arrondissements à cocher, jusqu'à 16) reste permis.
+  .refine((data) => data.codesPostaux.length <= MAX_CODES_POSTAUX || allMarseille(data.codesPostaux), {
+    message: `Cinq codes postaux au plus par recherche`,
     path: ['codesPostaux'],
   });
 

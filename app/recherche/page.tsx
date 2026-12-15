@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
-import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { MARSEILLE_CODES_POSTAUX } from '@/lib/arrondissements';
 import { MAX_ADDRESSES } from '@/lib/group';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { readAndClearRechercheDraft, writeRechercheDraft } from '@/lib/recherche-draft';
@@ -450,6 +450,8 @@ function RechercheWizard() {
         const lost = [body.degraded.includes('energieFinale') && 'energie', body.degraded.includes('nbNiveaux') && 'niveaux', body.degraded.includes('portee') && 'portee'].filter(Boolean);
         if (lost.length) shortlistParams.set('degraded', lost.join(','));
       }
+      // Liste ADEME tronquée (plafond de lignes) : le nombre total annoncé passe à la page de résultats, qui l'affiche.
+      if (body.truncated && Number.isFinite(Number(body.truncated.total))) shortlistParams.set('truncated', String(Number(body.truncated.total)));
       const qs = shortlistParams.toString();
       router.push(`/shortlist/${body.queryId}${qs ? `?${qs}` : ''}`);
     } catch (err) {

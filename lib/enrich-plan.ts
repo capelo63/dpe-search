@@ -1,6 +1,5 @@
 import type { Candidate } from '@/types/dpe';
-import { cpToInsee } from '@/lib/marseille';
-import { hasHouseNumber, BDNB_ENRICHMENT_LIMIT, targetKey, type EnrichmentTarget } from '@/lib/bdnb';
+import { hasHouseNumber, inseeFromIdentifiantBan, BDNB_ENRICHMENT_LIMIT, targetKey, type EnrichmentTarget } from '@/lib/bdnb';
 import { comparePreRank, scoreCandidate, type ScoringQuery } from '@/lib/scoring';
 
 /**
@@ -39,12 +38,9 @@ export function planEnrichment(
   const seen = new Set<string>();
   for (const c of chosen) {
     if (c.bdnbEnrichedAt != null || !hasHouseNumber(c.identifiantBan)) continue;
-    let codeInsee: string;
-    try {
-      codeInsee = cpToInsee(c.codePostal);
-    } catch {
-      continue;
-    }
+    // L'INSEE envoyé à la BDNB est le préfixe de la clé d'adresse (jamais déduit du code postal).
+    const codeInsee = inseeFromIdentifiantBan(c.identifiantBan);
+    if (codeInsee == null) continue;
     const t = { codeInsee, identifiantBan: c.identifiantBan };
     const key = targetKey(t);
     if (seen.has(key)) continue;
@@ -57,12 +53,9 @@ export function planEnrichment(
   for (const t of targets) candidateIdsByKey.set(targetKey(t), []);
   for (const c of candidates) {
     if (!hasHouseNumber(c.identifiantBan)) continue;
-    try {
-      const key = targetKey({ codeInsee: cpToInsee(c.codePostal), identifiantBan: c.identifiantBan });
-      candidateIdsByKey.get(key)?.push(c.id);
-    } catch {
-      /* code postal hors périmètre : jamais enrichi */
-    }
+    const codeInsee = inseeFromIdentifiantBan(c.identifiantBan);
+    if (codeInsee == null) continue;
+    candidateIdsByKey.get(targetKey({ codeInsee, identifiantBan: c.identifiantBan }))?.push(c.id);
   }
   return { targets, candidateIdsByKey, noNumber };
 }

@@ -35,10 +35,10 @@ export default async function ShortlistPage({
   searchParams,
 }: {
   params: Promise<{ queryId: string }>;
-  searchParams: Promise<{ total?: string; degraded?: string }>;
+  searchParams: Promise<{ total?: string; degraded?: string; truncated?: string }>;
 }) {
   const { queryId } = await params;
-  const { total, degraded } = await searchParams;
+  const { total, degraded, truncated } = await searchParams;
   const supabase = await getSupabaseServerClient();
 
   const { data: queryRow, error: queryError } = await supabase
@@ -109,6 +109,7 @@ export default async function ShortlistPage({
         degradedEnergie={(degraded ?? '').split(',').includes('energie')}
         degradedNiveaux={(degraded ?? '').split(',').includes('niveaux')}
         degradedPortee={(degraded ?? '').split(',').includes('portee')}
+        truncatedTotal={truncated && Number.isFinite(Number(truncated)) ? Number(truncated) : null}
       />
     </main>
   );

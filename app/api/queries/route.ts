@@ -1,16 +1,21 @@
 import { NextResponse } from 'next/server';
 import { newSearchQuerySchema, type NewCandidate, type NewSearchQuery } from '@/types/dpe';
-import { searchDpe } from '@/lib/ademe';
+import { searchDpeDetailed } from '@/lib/ademe';
 import { scoreCandidate, type ScoringQuery } from '@/lib/scoring';
 import { keepBestAddresses } from '@/lib/group';
 import type { AdemeMatch } from '@/lib/ademe';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
-import { MARSEILLE_CODES_POSTAUX } from '@/lib/marseille';
+import { isKnownPostalCode } from '@/lib/communes';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { loadReusableBuildings, type ReusedBuilding } from '@/lib/building-reuse';
 import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, missingColumn, stripColumns } from '@/lib/optional-columns';
+
+// Durée maximale de la fonction (secondes). 60 s est le plafond du plan Hobby de Vercel (sans Fluid Compute) et
+// reste valable sur Pro : une recherche (ADEME paginée : 3 pages au plus, ~1 s chacune ; Supabase) tient très largement
+// dedans ; la BDNB, elle, n'est jamais appelée ici (cf. /enrich). À relever (jusqu'à 300 s) seulement sur un plan qui le permet.
+export const maxDuration = 60;
 
 /**
  * Flow synchrone V0 (budget round-trip cible : ≤4s) : valide la saisie,
@@ -61,21 +66,35 @@ export async function POST(request: Request) {
   }
   const input = parsed.data;
 
+  // Un code postal doit exister dans la table La Poste (lib/communes.ts : serveur seulement, hors bundle client).
+  const unknown = input.codesPostaux.filter((cp) => !isKnownPostalCode(cp));
+  if (unknown.length > 0) {
+    return NextResponse.json(
+      { error: `Code postal inconnu : ${unknown.join(', ')}`, issues: { fieldErrors: { codesPostaux: [`Code postal inconnu : ${unknown.join(', ')}`] } } },
+      { status: 400 }
+    );
+  }
+
   const surfaceMin =
     input.surfaceApprox != null ? input.surfaceApprox * (1 - input.surfaceTolerancePct / 100) : null;
   const surfaceMax =
     input.surfaceApprox != null ? input.surfaceApprox * (1 + input.surfaceTolerancePct / 100) : null;
 
   let ademeMatches;
+  let ademeTruncated: { total: number; read: number } | null = null;
   try {
-    ademeMatches = await searchDpe({
+    const result = await searchDpeDetailed({
       codesPostaux: input.codesPostaux,
       consoEp: input.consoEp,
       emissionGes: input.emissionGes,
       chercherToutMarseille: input.chercherToutMarseille,
+      typeBien: input.typeBien,
       surfaceMin,
       surfaceMax,
     });
+    ademeMatches = result.matches;
+    // Liste incomplète (plafond de lignes atteint) : la réponse le dit, l'interface l'affiche.
+    if (result.truncated) ademeTruncated = { total: result.total, read: result.matches.length };
   } catch (err) {
     return NextResponse.json(
       { error: `Recherche ADEME impossible : ${(err as Error).message}` },
@@ -113,9 +132,8 @@ export async function POST(request: Request) {
   // code_postal (colonne NOT NULL historique) sert d'affichage "principal"
   // compact (historique, en-tête shortlist) — jamais lu quand
   // chercherToutMarseille est vrai (l'UI affiche "Tout Marseille" à la
-  // place, cf. app/(app)/historique et app/(app)/shortlist), d'où le repli
-  // arbitraire si aucun arrondissement individuel n'a été coché en plus.
-  const primaryCodePostal = input.codesPostaux[0] ?? MARSEILLE_CODES_POSTAUX[0];
+  // place). Sans code coché, on prend celui du premier DPE trouvé (jamais un arrondissement arbitraire), sinon vide.
+  const primaryCodePostal = input.codesPostaux[0] ?? ademeMatches.find((m) => m.codePostalBan)?.codePostalBan ?? '';
 
   const newQuery: NewSearchQuery = {
     userId: user.id,
@@ -139,6 +157,7 @@ export async function POST(request: Request) {
     energieFinaleKwh: input.energieFinaleKwh ?? null,
     nbNiveaux: input.nbNiveaux ?? null,
     chercherToutMarseille: input.chercherToutMarseille,
+    typeBien: input.typeBien,
     listingUrl: input.listingUrl ?? null,
     listingAgence: input.listingAgence ?? null,
     notes: input.notes ?? null,
@@ -211,7 +230,7 @@ export async function POST(request: Request) {
   // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
   // `totalAddresses` : adresses trouvées avant la limite des 100 meilleures.
   return NextResponse.json(
-    { queryId, candidateCount: keptCandidates.length, totalAddresses, ...(degraded.length ? { degraded } : {}) },
+    { queryId, candidateCount: keptCandidates.length, totalAddresses, ...(degraded.length ? { degraded } : {}), ...(ademeTruncated ? { truncated: ademeTruncated } : {}) },
     { status: 201 }
   );
 }

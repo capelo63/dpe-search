@@ -304,6 +304,16 @@ http
     }
     if (p === '/ademe') {
       const qs = u.searchParams.get('qs') || '';
+      // Pagination (data-fair : `size`, curseur `after`, lien `next`) : une signature à 3000 kWh/m²/an renvoie 20 000 lignes
+      // sur autant d'adresses distinctes, pour tester le plafond de lecture et l'alerte de liste tronquée.
+      if (/conso_5_usages_par_m2_ep:\[2999/.test(qs)) {
+        const size = Number(u.searchParams.get('size') || 10);
+        const after = Number(u.searchParams.get('after') || 0);
+        const results = Array.from({ length: Math.max(0, Math.min(size, 20000 - after)) }, (_, i) =>
+          ademe({ numero_dpe: `2613EPAGE${String(after + i).padStart(6, '0')}`, identifiant_ban: `13204_P${after + i}_00001`, adresse_ban: `${after + i + 1} Rue de la pagination 13004 Marseille`, conso_5_usages_par_m2_ep: 3000, emission_ges_5_usages_par_m2: 60 }));
+        const hasNext = after + size < 20000;
+        return send(res, 200, { total: 20000, results, ...(hasNext ? { next: `https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines?qs=${encodeURIComponent(qs)}&size=${size}&after=${after + size}` } : {}) });
+      }
       // Fidèle à l'ADEME : filtre sur conso / GES en plage [a TO b] (ou égalité) quand la requête en porte une.
       const inRange = (field, v) => {
         // Bornes `[a TO b]` (b inclus) ou `[a TO b}` (b EXCLU) : syntaxe Lucene acceptée par l'ADEME réelle.
@@ -317,6 +327,9 @@ http
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.
       // L'application ne doit JAMAIS l'envoyer (l'étage n'élimine pas) : si elle le fait, les résultats se vident.
+      // Filtre de type de bien (lib/ademe.ts::typeClause) : maison seule, ou appartement + immeuble.
+      if (/type_batiment:maison/.test(qs)) rows = rows.filter((r) => r.type_batiment === 'maison');
+      else if (qs.includes('(type_batiment:appartement OR type_batiment:immeuble)')) rows = rows.filter((r) => r.type_batiment === 'appartement' || r.type_batiment === 'immeuble');
       const m = /numero_etage_appartement:(\d+)/.exec(qs);
       if (m) rows = rows.filter((r) => r.numero_etage_appartement === Number(m[1]));
       return send(res, 200, { total: rows.length, results: rows });
@@ -356,6 +369,7 @@ http
         // Simulation d'une migration non jouée : colonne facultative inconnue (PostgREST PGRST204) quand la recherche porte ce marqueur.
         if (row && row.notes === '__colonne-energie-absente__' && 'energie_finale_kwh' in row) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'energie_finale_kwh' column of 'dpe_search_query' in the schema cache" });
         if (row && row.notes === '__colonne-niveaux-absente__' && 'nb_niveaux' in row) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'nb_niveaux' column of 'dpe_search_query' in the schema cache" });
+        if (row && row.notes === '__colonne-typebien-absente__' && 'type_bien' in row) return send(res, 400, { code: 'PGRST204', details: null, hint: null, message: "Could not find the 'type_bien' column of 'dpe_search_query' in the schema cache" });
         const id = `q-created-${++seq}`;
         store.dpe_search_query.set(id, { ...query(id), created_at: new Date().toISOString(), ...row, id });
         return send(res, 201, { id });

@@ -29,6 +29,7 @@ export type SearchQueryRow = {
   energie_finale_kwh?: number | null;
   nb_niveaux?: number | null;
   chercher_tout_marseille: boolean;
+  type_bien?: string | null;
   listing_url: string | null;
   listing_agence: string | null;
   // Ancienne colonne « prix affiché » : conservée en base (nullable), plus remplie ni lue par l'application.
@@ -61,6 +62,7 @@ export function searchQueryFromRow(row: SearchQueryRow): SearchQuery {
     energieFinaleKwh: row.energie_finale_kwh ?? null,
     nbNiveaux: row.nb_niveaux ?? null,
     chercherToutMarseille: row.chercher_tout_marseille,
+    typeBien: row.type_bien === 'maison' || row.type_bien === 'appartement' ? row.type_bien : null,
     listingUrl: row.listing_url,
     listingAgence: row.listing_agence,
     notes: row.notes,
@@ -90,6 +92,7 @@ export function searchQueryToInsertRow(q: NewSearchQuery): Omit<SearchQueryRow, 
     energie_finale_kwh: q.energieFinaleKwh,
     nb_niveaux: q.nbNiveaux,
     chercher_tout_marseille: q.chercherToutMarseille,
+    type_bien: q.typeBien,
     listing_url: q.listingUrl,
     listing_agence: q.listingAgence,
     notes: q.notes,

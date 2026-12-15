@@ -37,6 +37,7 @@ function mockQuery(index: number): SearchQuery {
     dateDpe: null,
     energieFinaleKwh: null, nbNiveaux: null,
     chercherToutMarseille: false,
+    typeBien: null,
     listingUrl: null,
     listingAgence: null,
     notes: null,
