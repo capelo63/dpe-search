@@ -177,7 +177,10 @@ test('cas Boisson (parcours réel, aucun appel BDNB) : la recherche aboutit, res
 test('étage seul : indicateur « confirmé » mais le candidat reste « Possible »', async ({ page }) => {
   await page.goto('/shortlist/q-etage-seul');
   const card = page.locator('[data-testid="result-card"]').first();
-  await expect(card.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
+  // Annonce 0 et DPE 0 : valeur par défaut fréquente, donc non vérifié (jamais « confirmé »), listé parmi les critères non vérifiés.
+  await expect(card).toContainText("Rez-de-chaussée dans l'annonce et le DPE (valeur fréquente par défaut)");
+  await expect(card).not.toContainText('Rez-de-chaussée confirmé');
+  await expect(card.locator('[data-testid="etage-indicator"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
 });
 
@@ -279,7 +282,9 @@ test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat q
   await page.goto(`/shortlist/${sans.body.queryId}`);
   const cardsSans = page.locator('[data-testid="result-card"]');
   await expect(cardsSans).toHaveCount(6);
-  await expect(page.locator('[data-testid="etage-indicator"]')).toHaveCount(0);
+  // Annonce sans étage : « Étage non renseigné » sur chaque carte (conseil du bandeau conservé).
+  await expect(page.locator('[data-testid="etage-indicator"]')).toHaveCount(6);
+  for (const t of await page.locator('[data-testid="etage-indicator"]').allInnerTexts()) expect(t).toBe('Étage non renseigné');
   const badgesSans = await page.locator('[data-testid="confidence-badge"]').allInnerTexts();
   const titresSans = await cardsSans.locator('p.font-extrabold').allInnerTexts();
 
@@ -305,16 +310,23 @@ test('cas SeLoger : avec « Étage 5 » les candidats restent (même résultat q
   // Chave : étage du DPE (0) différent de 5, sans effet sur le niveau.
   const chave = cards.filter({ hasText: '301 Boulevard Chave' });
   await expect(chave.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
-  await expect(chave.locator('[data-testid="etage-indicator"]')).toHaveText("Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable");
+  await expect(chave.locator('[data-testid="etage-indicator"]')).toHaveText('Étage : non comparable (0 dans le DPE, valeur fréquente par défaut)');
   await expect(chave).not.toContainText('Contredit');
-  // DPE sans étage : « non renseigné ».
-  await expect(cards.filter({ hasText: 'Rue Bonnefoy' }).locator('[data-testid="etage-indicator"]')).toHaveText('Étage non renseigné');
+  // Étage du DPE = annonce (5, non nul) : critère confirmé, listé avec les critères (pas de ligne d'information) ; étage 2 : non vérifié, « souvent peu fiable ».
+  const arrondieE = cards.filter({ hasText: '12 Rue Arrondie' });
+  await expect(arrondieE).toContainText('Étage 5 confirmé');
+  await expect(arrondieE.locator('[data-testid="etage-indicator"]')).toHaveCount(0);
+  await expect(cards.filter({ hasText: '3 Rue Limite' })).toContainText("Étage : 5 dans l'annonce, 2 dans le DPE, souvent peu fiable");
+  await expect(cards.filter({ hasText: '3 Rue Limite' })).not.toContainText('Contredit');
+  // DPE sans étage : « absent du DPE ».
+  await expect(cards.filter({ hasText: 'Rue Bonnefoy' }).locator('[data-testid="etage-indicator"]')).toHaveText('Étage absent du DPE');
 
-  // Étage correspondant au DPE (0) : « confirmé », toujours sans effet sur le niveau.
+  // Annonce 0 et DPE 0 : non vérifié (valeur par défaut), toujours sans effet sur le niveau.
   const rdc = await createQuery(page, { ...SELOGER, etage: 0 });
   await page.goto(`/shortlist/${rdc.body.queryId}`);
   const chaveRdc = page.locator('[data-testid="result-card"]').filter({ hasText: '301 Boulevard Chave' });
-  await expect(chaveRdc.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
+  await expect(chaveRdc).toContainText("Rez-de-chaussée dans l'annonce et le DPE (valeur fréquente par défaut)");
+  await expect(chaveRdc).not.toContainText('Rez-de-chaussée confirmé');
   await expect(chaveRdc.locator('[data-testid="confidence-badge"]')).toHaveText('Possible');
 });
 
@@ -575,7 +587,8 @@ test('marge de lecture : Duclaux (148,9 / 32,1 pour 148 / 32) apparaît, date co
   await expect(duclaux).toContainText('DPE du 19/05/2026');
   await expect(duclaux).toContainText('surface proche : 51,2 m² dans le DPE');
   await expect(duclaux).not.toContainText('ce logement : 51,2 m²');
-  await expect(duclaux.locator('[data-testid="etage-indicator"]')).toHaveText('Rez-de-chaussée confirmé');
+  await expect(duclaux).toContainText("Rez-de-chaussée dans l'annonce et le DPE (valeur fréquente par défaut)");
+  await expect(duclaux).not.toContainText('Rez-de-chaussée confirmé');
   // L'année saisie (1950) contredit l'année du DPE (1920) : seule contradiction, donc plafond « Possible » (et non « Très probable »).
   await expect(duclaux).toContainText('année différente : 1920 (DPE)');
   await expect(duclaux.locator('[data-testid="confidence-badge"]')).toHaveText('Possible'); // année contredite seule : plafond « Possible »
@@ -707,7 +720,7 @@ test('DPE d’immeuble : badge + phrase, surface « DPE de l’immeuble entier (
   await expect(cards.nth(0)).toContainText('Rue du Logement');
 });
 
-test('DPE d’immeuble avec étage 0 dans les données : « Étage : non comparable (DPE d’immeuble) », comme sans étage ; le logement garde un libellé neutre « Étage : 5 dans l’annonce, 0 dans le DPE, souvent peu fiable »', async ({ page }) => {
+test('DPE d’immeuble avec étage 0 dans les données : « Étage : non comparable (DPE d’immeuble) », comme sans étage ; le logement à 0 reste « non comparable (0 dans le DPE, valeur fréquente par défaut) »', async ({ page }) => {
   const { body } = await createQuery(page, { ...IMMEUBLE, etage: 5 });
   await page.goto(`/shortlist/${body.queryId}`);
   const cards = page.locator('[data-testid="result-card"]');
@@ -720,7 +733,7 @@ test('DPE d’immeuble avec étage 0 dans les données : « Étage : non compara
     await expect(c).not.toContainText('Étage non renseigné');
   }
   await expect(etageZero).toContainText("Surface : DPE de l'immeuble entier (2859,3 m²), non comparable");
-  await expect(cards.filter({ hasText: 'Rue Du Logement' }).getByTestId('etage-indicator')).toHaveText("Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable");
+  await expect(cards.filter({ hasText: 'Rue Du Logement' }).getByTestId('etage-indicator')).toHaveText('Étage : non comparable (0 dans le DPE, valeur fréquente par défaut)');
   // Les deux immeubles ont le même niveau, que le DPE indique un étage 0 ou rien.
   await expect(etageZero.locator('[data-testid="confidence-badge"]')).toHaveText(await sansEtage.locator('[data-testid="confidence-badge"]').innerText());
 });
@@ -849,7 +862,7 @@ test('cas Leboncoin : 301 Bd Chave « Très probable » en tête avec la surface
   let cards = page.locator('[data-testid="result-card"]');
   await expect(cards.first()).toContainText('301 Boulevard Chave');
   await expect(cards.first().locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
-  await expect(cards.first().getByTestId('etage-indicator')).toHaveText("Étage : 5 dans l'annonce, 0 dans le DPE, souvent peu fiable");
+  await expect(cards.first().getByTestId('etage-indicator')).toHaveText('Étage : non comparable (0 dans le DPE, valeur fréquente par défaut)');
   await expect(cards.first()).not.toContainText('Contredit');
   await expect(page.getByTestId('add-surface-notice')).toHaveCount(0);
 

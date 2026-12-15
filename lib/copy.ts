@@ -182,6 +182,14 @@ export const COPY = {
     viewBuilding: 'Voir le bâtiment',
     viewBuildingLoading: 'Chargement…',
     buildingAbsent: 'Bâtiment absent de la base nationale.',
+    // Étage : jamais une contradiction (l'étage du DPE est souvent 0 par défaut ou peu fiable).
+    etageNotEntered: 'Étage non renseigné',
+    etageAbsentDpe: 'Étage absent du DPE',
+    etageNonComparableImmeuble: "Étage : non comparable (DPE d'immeuble)",
+    etageNonComparableZero: 'Étage : non comparable (0 dans le DPE, valeur fréquente par défaut)',
+    etageGroundBoth: 'Rez-de-chaussée dans l\'annonce et le DPE (valeur fréquente par défaut)',
+    etageConfirmed: (label: string) => `${label} confirmé`,
+    etageDifferent: (annonce: number, dpe: number) => `Étage : ${annonce} dans l'annonce, ${dpe} dans le DPE, souvent peu fiable`,
     buildingNoNumber: 'Numéro non précisé : bâtiment non identifiable.',
     diagnostics: (n: number) => `${n} diagnostics`,
     // Plus d'adresses trouvées que la limite : seules les meilleures sont gardées.
