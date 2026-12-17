@@ -162,6 +162,9 @@ qs=code_insee_ban:13201 AND etiquette_dpe:D AND conso_5_usages_par_m2_ep:[160 TO
 | Nb lots (proxy) | `nombre_appartement` |
 | Nb niveaux immeuble | `nombre_niveau_immeuble` |
 | Géolocalisation | `_geopoint` (`"lat,lon"` string) |
+| Géocodage BAN (Lambert-93) | `coordonnee_cartographique_x_ban`, `coordonnee_cartographique_y_ban`, `score_ban` |
+
+**Piège : `_geopoint` est toujours rempli, même sans géocodage.** Les lignes dont l'adresse n'a pas été géocodée portent `coordonnee_cartographique_x_ban = coordonnee_cartographique_y_ban = 0` (et `score_ban = 0`, pas de `identifiant_ban` ni de numéro) ; leur `_geopoint` est la reprojection de Lambert (0, 0) : `"-5.98385630920877,-1.363081210117898"`, en plein golfe de Guinée. Mesuré le 17/12/2026 sur 2 000 lignes de 63000 : 82 lignes (4 %), toutes dans ce cas, toutes hors de France. `normalizeAdemeLine` les ramène à « pas de position » (`lib/geo-france.ts`).
 
 `identifiant_ban` étant identique en format à `cle_interop_adr_principale_ban` de BDNB, c'est la clé de jointure à privilégier pour l'enrichissement (plus fiable qu'un géocodage BAN redondant, cf. point d'attention normalisation adresses du brief).
 

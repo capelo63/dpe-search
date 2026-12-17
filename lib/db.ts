@@ -1,4 +1,5 @@
 import type { Candidate, CandidateStatus, Etiquette, NewCandidate, NewSearchQuery, SearchQuery } from '@/types/dpe';
+import { validPosition } from './geo-france';
 
 // Mapping camelCase (types/dpe.ts) <-> snake_case (colonnes Supabase), voir
 // supabase/migrations/20260815_dpe_v0.sql + 20260816_dpe_v0_context_constraints.sql
@@ -139,8 +140,9 @@ export function candidateFromRow(row: CandidateRow): Candidate {
     identifiantBan: row.identifiant_ban,
     adresse: row.adresse,
     codePostal: row.code_postal,
-    latitude: row.latitude,
-    longitude: row.longitude,
+    // Positions déjà enregistrées avant le contrôle d'emprise (adresse non géocodée : point en plein golfe de Guinée) : écartées à la lecture.
+    latitude: validPosition(row.latitude, row.longitude)?.latitude ?? null,
+    longitude: validPosition(row.latitude, row.longitude)?.longitude ?? null,
     consoEp: row.conso_ep,
     emissionGes: row.emission_ges,
     surfaceHabitable: row.surface_habitable,

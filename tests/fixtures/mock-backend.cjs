@@ -59,6 +59,33 @@ const fixtures = {
       }),
     ],
   },
+  // Carte : 63000, 3 adresses localisées + 4 sans position exploitable (point du golfe de Guinée = adresse non géocodée,
+  // (0, 0), hors de France, absente). Valeurs inventées.
+  'q-carte-mixte': {
+    q: query('q-carte-mixte', { code_postal: '63000', codes_postaux: ['63000'], conso_ep_min: 150, conso_ep_max: 150, emission_ges_min: 20, emission_ges_max: 20 }),
+    cands: [
+      cand('q-carte-mixte', 1, { adresse: '3 RUE DES TESTS 63000 CLERMONT-FERRAND', identifiant_ban: 'cm1', code_postal: '63000', latitude: 45.78, longitude: 3.08 }),
+      cand('q-carte-mixte', 2, { adresse: '5 RUE DES TESTS 63000 CLERMONT-FERRAND', identifiant_ban: 'cm2', code_postal: '63000', latitude: 45.79, longitude: 3.09 }),
+      cand('q-carte-mixte', 3, { adresse: '9 AVENUE DES ESSAIS 63000 CLERMONT-FERRAND', identifiant_ban: 'cm3', code_postal: '63000', latitude: 45.77, longitude: 3.1 }),
+      cand('q-carte-mixte', 4, { adresse: 'RUE SANS POSITION 63000 CLERMONT-FERRAND', identifiant_ban: 'cm4', code_postal: '63000', latitude: -5.98385630920877, longitude: -1.363081210117898 }),
+      cand('q-carte-mixte', 5, { adresse: 'RUE ZERO 63000 CLERMONT-FERRAND', identifiant_ban: 'cm5', code_postal: '63000', latitude: 0, longitude: 0 }),
+      cand('q-carte-mixte', 6, { adresse: 'RUE LONDRES 63000 CLERMONT-FERRAND', identifiant_ban: 'cm6', code_postal: '63000', latitude: 51.5, longitude: -0.12 }),
+      cand('q-carte-mixte', 7, { adresse: 'RUE ABSENTE 63000 CLERMONT-FERRAND', identifiant_ban: 'cm7', code_postal: '63000', latitude: null, longitude: null }),
+    ],
+  },
+  // Carte : aucun candidat localisable → carte centrée sur la commune (faux BAN), jamais sur l'Europe.
+  'q-carte-aucune': {
+    q: query('q-carte-aucune', { code_postal: '63000', codes_postaux: ['63000'], conso_ep_min: 150, conso_ep_max: 150, emission_ges_min: 20, emission_ges_max: 20 }),
+    cands: [
+      cand('q-carte-aucune', 1, { adresse: 'RUE SANS POSITION 63000 CLERMONT-FERRAND', identifiant_ban: 'ca1', code_postal: '63000', latitude: -5.98385630920877, longitude: -1.363081210117898 }),
+      cand('q-carte-aucune', 2, { adresse: 'RUE ZERO 63000 CLERMONT-FERRAND', identifiant_ban: 'ca2', code_postal: '63000', latitude: 0, longitude: 0 }),
+    ],
+  },
+  // Carte : aucun candidat localisable et commune introuvable → France entière.
+  'q-carte-france': {
+    q: query('q-carte-france', { code_postal: '99999', codes_postaux: ['99999'], conso_ep_min: 150, conso_ep_max: 150, emission_ges_min: 20, emission_ges_max: 20 }),
+    cands: [cand('q-carte-france', 1, { adresse: 'RUE SANS POSITION 99999 NULLE-PART', identifiant_ban: 'cf1', code_postal: '99999', latitude: 0, longitude: 0 })],
+  },
   // Ancienne recherche enregistrée AVEC un prix affiché (colonne listing_prix, plus remplie aujourd'hui).
   'q-ancien-prix': {
     q: query('q-ancien-prix', { listing_prix: 154000, listing_agence: 'Agence Test', conso_ep_min: 206, conso_ep_max: 206, emission_ges_min: 8, emission_ges_max: 8 }),
@@ -353,6 +380,12 @@ http
       let total = 0; const byKey = {};
       for (const [k, n] of bdnb.counts) if (k.startsWith(prefix)) { total += n; byKey[k] = n; }
       return send(res, 200, { total, byKey });
+    }
+    // Faux BAN (centre de commune, `type=municipality`) : 63000 → Clermont-Ferrand ; tout autre code → aucun résultat.
+    if (p === '/ban') {
+      const q = u.searchParams.get('q');
+      const features = q === '63000' ? [{ geometry: { coordinates: [3.107055, 45.786671] }, properties: { label: 'Clermont-Ferrand', postcode: '63000' } }] : [];
+      return send(res, 200, { type: 'FeatureCollection', features, query: q });
     }
     if (p === '/bdnb') {
       const cle = (u.searchParams.get('cle_interop_adr_principale_ban') || '').replace('eq.', '');

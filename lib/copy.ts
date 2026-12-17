@@ -224,6 +224,7 @@ export const COPY = {
     noNumberHelp:
       'Le diagnostic ne précise pas le numéro. Cherche les résidences de cette rue ou ajoute l\'étage et l\'année.',
     approxPosition: 'Position approximative (numéro non précisé)',
+    noMapPosition: 'Position non disponible sur la carte',
     confirmed: 'Confirmé',
     contradicted: 'Contredit',
     unverified: 'Non vérifié',
