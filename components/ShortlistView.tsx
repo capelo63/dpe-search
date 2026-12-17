@@ -43,6 +43,7 @@ export function ShortlistView({
   degradedPortee = false,
   truncatedTotal = null,
   communes = {},
+  communeCenter = null,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -60,6 +61,8 @@ export function ShortlistView({
   truncatedTotal?: number | null;
   /** Commune de chaque candidat (id → libellé), calculée côté serveur d'après la table des codes postaux. */
   communes?: Record<string, string>;
+  /** Centre de la commune [lng, lat], calculé côté serveur : seulement quand aucun candidat n'est localisable. */
+  communeCenter?: [number, number] | null;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -508,7 +511,7 @@ export function ShortlistView({
           </div>
 
           <div className={mobileView === 'list' ? 'hidden lg:block' : 'lg:sticky lg:top-6'}>
-            <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} firstCodePostal={query.codesPostaux?.[0] ?? query.codePostal} />
+            <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} firstCodePostal={query.codesPostaux?.[0] ?? query.codePostal} communeCenter={communeCenter} />
             <CarteLegende />
             <button
               type="button"

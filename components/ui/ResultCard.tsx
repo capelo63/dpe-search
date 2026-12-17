@@ -4,6 +4,7 @@ import { PROBABILITY_LABELS, PROBABILITY_STYLES } from '@/lib/probability';
 import { formatDate, type Criterion } from '@/lib/scoring';
 import type { CandidateGroup } from '@/lib/group';
 import { COPY } from '@/lib/copy';
+import { hasMapPosition } from '@/lib/geo-france';
 import { Button } from './Button';
 
 /**
@@ -57,6 +58,7 @@ export function ResultCard({
   isHouse?: boolean;
 }) {
   const candidate = group.primary;
+  const located = hasMapPosition(candidate);
   const style = PROBABILITY_STYLES[candidate.level];
   const noNumber = !hasStreetNumber(candidate.adresse);
 
@@ -194,9 +196,18 @@ export function ResultCard({
       </div>
 
       <div className="mt-4 flex flex-wrap gap-3">
-        <Button variant="secondary" type="button" onClick={onLocate} className="flex-1">
-          Voir sur la carte
-        </Button>
+        {located ? (
+          <Button variant="secondary" type="button" onClick={onLocate} className="flex-1">
+            Voir sur la carte
+          </Button>
+        ) : (
+          <div className="flex flex-1 flex-col gap-1">
+            <Button variant="secondary" type="button" disabled data-testid="locate-disabled" className="w-full">
+              Voir sur la carte
+            </Button>
+            <p data-testid="no-position" className="text-xs italic text-muted-foreground">{COPY.results.noMapPosition}</p>
+          </div>
+        )}
         <Button
           variant={kept ? 'primary' : 'secondary'}
           type="button"

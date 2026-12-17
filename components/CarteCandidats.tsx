@@ -7,6 +7,7 @@ import type { ScoredCandidate } from '@/lib/scoring';
 import { toTitleCase, streetOnly, hasStreetNumber } from '@/lib/format-address';
 import { COPY } from '@/lib/copy';
 import { initialMapCenter } from '@/lib/map-center';
+import { hasMapPosition } from '@/lib/geo-france';
 
 // Tuiles IGN Plan v2, Géoplateforme, licence ouverte — aucune clé requise.
 // ⚠️ Piège vérifié empiriquement (curl direct, tuiles réelles récupérées) :
@@ -19,7 +20,7 @@ const IGN_ATTRIBUTION = '© <a href="https://www.ign.fr/" target="_blank" rel="n
 
 function popupHtml(c: ScoredCandidate, rank: number): string {
   const streetView =
-    c.latitude != null && c.longitude != null
+    hasMapPosition(c)
       ? `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c.latitude},${c.longitude}`
       : null;
   // URL de recherche Pappers Immobilier construite à partir de l'adresse —
@@ -80,6 +81,7 @@ export function CarteCandidats({
   selectedId,
   onMarkerClick,
   firstCodePostal,
+  communeCenter,
 }: {
   /** Déjà triés par probabilité décroissante — le rang affiché = position + 1. */
   candidates: ScoredCandidate[];
@@ -87,6 +89,8 @@ export function CarteCandidats({
   onMarkerClick: (id: string) => void;
   /** Premier code postal de la recherche : centre de départ de la carte (avant le cadrage sur les repères). */
   firstCodePostal?: string | null;
+  /** Centre de la commune [lng, lat] (serveur) : utilisé seulement si aucun candidat n'est localisable. */
+  communeCenter?: [number, number] | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -98,7 +102,7 @@ export function CarteCandidats({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const start = initialMapCenter(candidates, firstCodePostal);
+    const start = initialMapCenter(candidates, firstCodePostal, communeCenter);
     mapRef.current = new maplibregl.Map({
       container: containerRef.current,
       style: {
@@ -118,6 +122,18 @@ export function CarteCandidats({
     });
     mapRef.current.addControl(new maplibregl.NavigationControl(), 'top-right');
 
+    // État de la caméra exposé en attributs (lecture par les tests et le diagnostic) : centre [lng, lat] et zoom.
+    const el = containerRef.current;
+    const sync = () => {
+      const m = mapRef.current;
+      if (!m) return;
+      const c = m.getCenter();
+      el.dataset.center = `${c.lng.toFixed(4)},${c.lat.toFixed(4)}`;
+      el.dataset.zoom = m.getZoom().toFixed(2);
+    };
+    mapRef.current.on('moveend', sync);
+    sync();
+
     const map = mapRef.current;
     return () => {
       map.remove();
@@ -136,10 +152,9 @@ export function CarteCandidats({
 
       const withCoords = candidates
         .map((c, index) => ({ c, rank: index + 1 }))
-        .filter(
-          (e): e is { c: ScoredCandidate & { latitude: number; longitude: number }; rank: number } =>
-            e.c.latitude != null && e.c.longitude != null
-        );
+        // Position absente, nulle, non finie ou hors de France (adresse non géocodée : point du golfe de Guinée) :
+        // ni repère, ni cadrage. Le candidat reste dans la liste (« Position non disponible sur la carte »).
+        .filter((e): e is { c: ScoredCandidate & { latitude: number; longitude: number }; rank: number } => hasMapPosition(e.c));
 
       for (const { c, rank } of withCoords) {
         const element = createMarkerElement(rank, rank === 1, !hasStreetNumber(c.adresse));
@@ -191,5 +206,5 @@ export function CarteCandidats({
     });
   }, [selectedId]);
 
-  return <div ref={containerRef} className="h-[500px] w-full rounded-card border border-border lg:h-[640px]" />;
+  return <div ref={containerRef} data-testid="map" className="h-[500px] w-full rounded-card border border-border lg:h-[640px]" />;
 }

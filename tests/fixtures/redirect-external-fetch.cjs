@@ -13,6 +13,7 @@ globalThis.fetch = function patchedFetch(input, init) {
     return realFetch(input, init);
   }
   if (url.hostname === 'data.ademe.fr') return realFetch(`${MOCK}/ademe${url.search}`, init);
+  if (url.hostname === 'api-adresse.data.gouv.fr') return realFetch(`${MOCK}/ban${url.search}`, init);
   if (url.hostname === 'api.bdnb.io') return realFetch(`${MOCK}/bdnb${url.search}`, init);
   return realFetch(input, init);
 };

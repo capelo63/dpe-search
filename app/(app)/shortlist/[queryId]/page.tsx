@@ -9,6 +9,8 @@ import { Chip } from '@/components/ui/Chip';
 import { COPY, etageLabel } from '@/lib/copy';
 import { formatDate, surfaceTarget } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
+import { hasMapPosition } from '@/lib/geo-france';
+import { municipalityCenter } from '@/lib/ban';
 import { communesOfCandidates, placeLabels } from '@/lib/places';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
 
@@ -74,6 +76,9 @@ export default async function ShortlistPage({
   const totalParam = Number(total);
   const totalAddresses = Number.isInteger(totalParam) && totalParam > distinctLogements.length ? totalParam : null;
 
+  // Aucun candidat localisable (adresses non géocodées) : la carte part du centre de la commune plutôt que de la France entière.
+  const communeCenter = candidates.some(hasMapPosition) ? null : await municipalityCenter(query.codesPostaux?.[0] ?? query.codePostal);
+
   const surface = surfaceTarget(query);
   const chips = (
     <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -110,6 +115,7 @@ export default async function ShortlistPage({
         degradedNiveaux={(degraded ?? '').split(',').includes('niveaux')}
         degradedPortee={(degraded ?? '').split(',').includes('portee')}
         communes={communesOfCandidates(candidates)}
+        communeCenter={communeCenter}
         truncatedTotal={truncated && Number.isFinite(Number(truncated)) ? Number(truncated) : null}
       />
     </main>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validPosition } from './geo-france';
 import { inseeCodesForPostalCode } from './communes';
 import { MARSEILLE_CODES_POSTAUX } from './arrondissements';
 import type { TypeBien } from '@/types/dpe';
@@ -72,6 +73,8 @@ const SELECT_FIELDS = [
   'numero_etage_appartement',
   'conso_5_usages_ef',
   '_geopoint',
+  'coordonnee_cartographique_x_ban',
+  'coordonnee_cartographique_y_ban',
 ].join(',');
 
 export type RawAdemeLine = {
@@ -95,6 +98,9 @@ export type RawAdemeLine = {
   numero_etage_appartement?: number | string;
   conso_5_usages_ef?: number | string | null;
   _geopoint?: string; // "lat,lon"
+  /** Lambert-93 de l'adresse BAN : 0 et 0 quand l'adresse n'a pas été géocodée (le `_geopoint` est alors la reprojection de (0, 0)). */
+  coordonnee_cartographique_x_ban?: number | string | null;
+  coordonnee_cartographique_y_ban?: number | string | null;
 };
 
 // Plus grand qu'aucun logement individuel plausible : au-delà,
@@ -170,8 +176,8 @@ export function sanitizeAdemeConsoEf(value: unknown): number | null {
 
 export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
   const [latStr, lonStr] = (line._geopoint ?? '').split(',');
-  const lat = latStr ? Number(latStr) : NaN;
-  const lon = lonStr ? Number(lonStr) : NaN;
+  const notGeocoded = Number(line.coordonnee_cartographique_x_ban) === 0 && Number(line.coordonnee_cartographique_y_ban) === 0;
+  const pos = notGeocoded ? null : validPosition(latStr ? Number(latStr) : NaN, lonStr ? Number(lonStr) : NaN);
   const portee = detectPortee(line);
   const surfaceHabitable = sanitizeSurfaceHabitable(
     // DPE d'immeuble : la surface affichée est celle de l'immeuble (29 lignes réelles à Marseille portent aussi une surface de logement).
@@ -201,8 +207,8 @@ export function normalizeAdemeLine(line: RawAdemeLine): AdemeMatch {
     periodeConstruction: line.periode_construction ?? null,
     numeroEtageAppartement: sanitizeAdemeEtage(line.numero_etage_appartement),
     consoEf: sanitizeAdemeConsoEf(line.conso_5_usages_ef),
-    latitude: Number.isFinite(lat) ? lat : null,
-    longitude: Number.isFinite(lon) ? lon : null,
+    latitude: pos?.latitude ?? null,
+    longitude: pos?.longitude ?? null,
   };
 }
 
