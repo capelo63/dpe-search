@@ -150,6 +150,20 @@ Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers
 - **Date de réalisation du DPE** sur deux lignes (« … : 24 septembre » / « 2026 ») : l'année est cherchée sous le mois ; si elle
   n'a pas été lue, la cellule est relue (×3). « Diagnostic réalisé après le 1er juillet 2021 » n'est jamais la date du DPE.
 
+## DPE après juillet 2021 : gros chiffres coupés, indices, astérisque
+
+Symptôme (capture à deux jauges côte à côte, « 212 kWh/m²/an » et « 46* kg CO₂/m²/an ») : le récap lisait 21 et 2, tous deux « à vérifier ».
+
+**Cause.** Tesseract coupe parfois un gros nombre en deux mots de même hauteur, séparés d'un souffle (« 212 » → `2` + `12`, ou `21` + `2`). Le parseur ne gardait qu'un morceau : la valeur perdait un chiffre, et l'autre morceau pouvait être pris pour une valeur (ou pour le GES). L'indice de « CO₂ » / « m² », lu à part comme un « 2 », était un autre candidat parasite.
+
+**Correctifs (`lib/capture/parser.ts`).**
+- `mergeDigitFragments` (appelée par `splitBars`, donc partout : parseur, relectures, diagnostic) recolle deux mots numériques de même rangée (écart vertical < 0,3 h), de même hauteur (≥ 80 %), quasi contigus (écart < 0,35 h), **seulement quand ils sont nettement plus hauts que le texte courant** (≥ 1,4 × la hauteur médiane : badge, flèche de l'échelle), jamais au-delà de 4 chiffres. « 1 180 € », « 12 30 » (petits caractères) ne sont pas touchés. L'astérisque reste ignoré (il s'efface comme avant).
+- `numberTokens` écarte un chiffre isolé collé à un mot « CO », « m », « kg », « kWh » (ou suivi de « /m… »), plus petit : c'est un indice d'unité, jamais une valeur.
+- Cohérence avec la lettre de classe (déjà présente dans `crossCheckPanels`, bandes `classOf` : conso D 181–250, GES D 31–50) : une valeur contraire à la lettre lue près de la flèche est « à vérifier » avec le message « classe D lue près de la flèche mais 21 relève de la classe A » ; sans unité lue, elle est refusée (« non lu »).
+
+**Tests.** `tests/fixtures/ocr/dpe2021-*.json` : quatre images synthétiques (valeurs inventées : 212/46 D, 95/8 B, 305/62 E, 146/24 C) passées dans le vrai OCR, seuls les mots et boîtes sont gardés ; un test OCR réel (`import-capture.spec.ts`, canvas) ; tests de recollage, de non-recollage des petits nombres, d'indice et de lettre contraire (`capture-parser.spec.ts`).
+**Non vérifié** : la capture réelle de l'utilisateur n'est pas dans le dépôt ; la segmentation de son OCR peut différer de celle des images synthétiques.
+
 ## Rééchantillonnage déterministe (`lib/capture/resample.ts`)
 
 `drawImage` + `imageSmoothingQuality` n'est pas identique d'un navigateur à l'autre (« high » ignoré ou dégradé en « low » sur certains) : le même fichier donnait `161|24*` chez l'un et `161j24` chez l'autre, et la capture était refusée. Tous les agrandissements (page, zone du diagnostic, chiffres seuls ×3/×4, année de la date) passent donc par un **Lanczos 3 séparable en JavaScript** sur des niveaux de gris (transparence composée sur blanc).

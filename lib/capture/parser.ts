@@ -70,6 +70,50 @@ function splitBars(words: OcrWord[]): OcrWord[] {
       }
     } else out.push({ ...w, text: t });
   }
+  return mergeDigitFragments(out);
+}
+
+const hOf = (w: OcrWord) => w.y1 - w.y0;
+const isDigitsOnly = (t: string) => /^\d{1,3}$/.test(t);
+const isDigitsStar = (t: string) => /^\d{1,3}\*?$/.test(t);
+
+/**
+ * Gros chiffres coupés par l'OCR : l'encadré « 212 » sort parfois en « 2 » + « 12 » (ou « 21 » + « 2 »), deux mots de même
+ * hauteur séparés d'un souffle. Le parseur ne gardait qu'un des morceaux (« 12 », « 21 ») : la valeur perdait un chiffre.
+ * On recolle deux mots numériques de même rangée, de même hauteur, quasi contigus (écart < 0,35 × hauteur) quand ils
+ * sont nettement plus hauts que le texte courant (≥ 1,4 × la médiane : badge, flèche de l'échelle) ; jamais au-delà
+ * de 4 chiffres. Les petits caractères (« 1 180 € », « 12 30 ») ne sont pas touchés.
+ */
+function mergeDigitFragments(words: OcrWord[]): OcrWord[] {
+  if (words.length < 2) return words;
+  const hs = words.map(hOf).sort((a, b) => a - b);
+  const med = hs[Math.floor(hs.length / 2)];
+  const used = new Set<number>();
+  const out: OcrWord[] = [];
+  words.forEach((a, i) => {
+    if (used.has(i)) return;
+    let cur = a;
+    // Chaîne : « 2 » + « 1 » + « 2 » → « 212 ».
+    for (let guard = 0; guard < 3; guard++) {
+      if (!isDigitsOnly(cur.text) || hOf(cur) < 1.4 * med) break;
+      let bj = -1;
+      words.forEach((b, j) => {
+        if (j === i || used.has(j) || b === cur || !isDigitsStar(b.text)) return;
+        const ha = hOf(cur), hb = hOf(b);
+        const gap = b.x0 - cur.x1;
+        if (gap < -0.1 * ha || gap >= 0.35 * Math.max(ha, hb)) return;
+        if (Math.abs((cur.y0 + cur.y1) / 2 - (b.y0 + b.y1) / 2) > 0.3 * Math.max(ha, hb)) return;
+        if (Math.min(ha, hb) < 0.8 * Math.max(ha, hb)) return;
+        if ((cur.text + b.text).replace('*', '').length > 4) return;
+        if (bj < 0 || b.x0 < words[bj].x0) bj = j;
+      });
+      if (bj < 0) break;
+      const b = words[bj];
+      used.add(bj);
+      cur = { ...cur, text: cur.text + b.text, x0: Math.min(cur.x0, b.x0), y0: Math.min(cur.y0, b.y0), x1: Math.max(cur.x1, b.x1), y1: Math.max(cur.y1, b.y1), conf: Math.min(cur.conf, b.conf), doubt: cur.doubt || b.doubt };
+    }
+    out.push(cur);
+  });
   return out;
 }
 
@@ -177,6 +221,13 @@ function numberTokens(lines: W[][]): Num[] {
       if (/€$/.test(w.text)) continue;
       const prev = info[i - 1];
       const nextI = info[i + 1];
+      // Indice de l'unité : le « 2 » de « CO₂ » ou de « m² » lu comme un chiffre à part n'est jamais une valeur.
+      if (c.digits.length === 1 && !c.star) {
+        const before = ln[i - 1];
+        const after = ln[i + 1];
+        if (before && /(?:co|m|kg|kwh)[.,]?$/i.test(before.text) && !/\d/.test(before.text) && w.x0 - before.x1 < 0.6 * Math.max(w.h, before.h)) continue;
+        if (after && /^[/.]m/i.test(after.text) && after.x0 - w.x1 < 0.6 * Math.max(w.h, after.h) && w.h < 0.9 * (before?.h ?? after.h)) continue;
+      }
       // milliers : « 7 415 » = 7415, jamais 415 ; le premier groupe est exclu aussi
       if (prev?.c && prev.c.digits.length <= 2 && !prev.c.digits.includes('.') && !prev.c.digits.includes(',') && c.digits.length === 3 && w.x0 - prev.w.x1 < 0.8 * w.h) continue;
       if (nextI?.c && c.digits.length <= 2 && nextI.c.digits.length === 3 && nextI.w.x0 - w.x1 < 0.8 * w.h) continue;

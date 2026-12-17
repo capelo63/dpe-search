@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { diagnosticZoneOf, findDateRereadBox, parseCapture, plausible } from '../lib/capture/parser';
+import { classOf, diagnosticZoneOf, findDateRereadBox, parseCapture, plausible } from '../lib/capture/parser';
 import { workScale } from '../lib/capture/preprocess';
 import { resizeGray } from '../lib/capture/resample';
 import { ExtractedDpeSchema } from '../lib/capture/types';
@@ -921,3 +921,53 @@ function describe_layout() {
     });
   });
 }
+
+// ---------- DPE après juillet 2021 : deux jauges côte à côte (gros chiffres coupés, astérisque, indices) ----------
+// Fixtures `dpe2021-*.json` : images SYNTHÉTIQUES dessinées pour ces tests (valeurs inventées, aucune annonce réelle),
+// passées dans le vrai OCR ; seuls les mots et leurs boîtes sont gardés.
+test.describe('DPE 2021 à deux jauges : le chiffre perdu, l’indice, l’astérisque', () => {
+  const cas: [string, number, number, string, string][] = [
+    ['dpe2021-d-212-46', 212, 46, 'D', 'D'],
+    ['dpe2021-b-95-8', 95, 8, 'B', 'B'],
+    ['dpe2021-e-305-62', 305, 62, 'E', 'E'],
+    ['dpe2021-c-146-24', 146, 24, 'C', 'C'],
+  ];
+  for (const [n, conso, ges, lc, lg] of cas) {
+    test(`${n} : conso ${conso} (${lc}) et GES ${ges}* (${lg}) lus entiers`, () => {
+      const out = parseCapture(load(n), TODAY);
+      expect(out.extracted.consoKwh).toBe(conso);
+      expect(out.extracted.gesKg).toBe(ges);
+      expect(out.extracted.reliability.consoKwh).not.toBe('absent');
+      expect(classOf('conso', conso)).toBe(lc);
+      expect(classOf('ges', ges)).toBe(lg);
+    });
+  }
+
+  test('« 212 » coupé en « 2 » + « 12 » (même hauteur, écart minime) est recollé ; « 21 » + « 2 » aussi', () => {
+    for (const [a, b, v] of [['2', '12', 212], ['21', '2', 212], ['2', '1', 21]] as const) {
+      const w1 = { text: a, x0: 100, y0: 300, x1: 100 + 28 * a.length, y1: 360, conf: 96 };
+      const w2 = { text: b, x0: w1.x1 + 8, y0: 300, x1: w1.x1 + 8 + 28 * b.length, y1: 360, conf: 96 };
+      const out = parseCapture(ocr(wd('Diagnostic', 40, 20, 24), wd('kWh/m²/an', 100, 365, 24), w1, w2, wd('Le', 40, 500, 22), wd('texte', 120, 500, 22), wd('courant', 220, 500, 22)), TODAY);
+      expect(out.extracted.consoKwh).toBe(v);
+    }
+  });
+
+  test('des petits nombres voisins ne sont pas recollés (« 1 180 € », « 12 30 »)', () => {
+    const out = parseCapture(ocr(wd('entre', 40, 500, 22), wd('12', 140, 500, 22), wd('30', 190, 500, 22), wd('kWh/m²/an', 250, 500, 22)), TODAY);
+    expect(out.extracted.consoKwh).toBe(30);
+  });
+
+  test('l’indice « 2 » de « CO₂ » ou de « m² » lu à part n’est jamais le GES', () => {
+    const out = parseCapture(ocr(wd('kg', 700, 365, 22), wd('CO', 740, 365, 22), { text: '2', x0: 770, y0: 372, x1: 780, y1: 388, conf: 90 }, wd('/m²/an', 785, 365, 22)), TODAY);
+    expect(out.extracted.gesKg).toBeNull();
+  });
+
+  test('lettre de classe contraire à la valeur : « à vérifier » avec un message explicite', () => {
+    // Conso lue 21 : la flèche porte la lettre D (181 à 250) → incohérent, jamais « lu ».
+    const w = (t: string, x: number, y: number, h: number) => wd(t, x, y, h);
+    const out = parseCapture(ocr(w('DIAGNOSTIC', 40, 20, 24), w('DE', 200, 20, 24), w('PERFORMANCE', 260, 20, 24), w('ÉNERGÉTIQUE', 460, 20, 24), w('Emission', 700, 120, 24), w('D', 60, 300, 40), w('21', 300, 290, 60), w('kWh/m²/an', 300, 355, 24)), TODAY);
+    expect(out.extracted.consoKwh).toBe(21);
+    expect(out.extracted.reliability.consoKwh).not.toBe('ancre');
+    expect(JSON.stringify(out.decisions)).toMatch(/classe D lue près de la flèche mais 21 relève de la classe A/);
+  });
+});
