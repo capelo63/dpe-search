@@ -792,3 +792,100 @@ for (const quality of ['low', 'medium', 'high'] as const) {
     await expect(page.locator('#recap-ges')).toHaveValue('24');
   });
 }
+
+test('OCR réel, DPE après 2021 à deux jauges (image synthétique) : 212 kWh/m²/an et 46* kg CO₂/m²/an lus entiers', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('/');
+  // Image dessinée ici, valeurs inventées : deux jauges côte à côte, GES suivi d'un astérisque.
+  const b64 = await page.evaluate(([conso, ges, cL, gL]) => {
+    const W = 1400, H = 800; const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d')!;
+        x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+        const cols = ['#319834', '#33cc31', '#cbfc34', '#fbfe06', '#fccc02', '#fc9935', '#fc0205'];
+        const L = 'ABCDEFG';
+        x.fillStyle='#111'; x.font='bold 18px Arial'; x.fillText('DIAGNOSTIC DE PERFORMANCE ÉNERGÉTIQUE', 40, 28);
+        const gauge = (x0: number, title: string, unit: { sub: string; u: string }, val: string, letter: string, star: boolean, bounds: string[]) => {
+          x.fillStyle = '#111'; x.font = 'bold 22px Arial'; x.fillText(title, x0, 66);
+          x.font = '16px Arial'; x.fillText(unit.sub, x0, 86);
+          for (let i = 0; i < 7; i++) {
+            const y = 120 + i * 62, w = 120 + i * 50;
+            x.fillStyle = cols[i]; x.fillRect(x0, y, w, 46);
+            x.fillStyle = '#111'; x.font = 'bold 26px Arial'; x.fillText(L[i], x0 + 12, y + 33);
+            x.font = '16px Arial'; x.fillText(bounds[i], x0 + w + 14, y + 30);
+            if (L[i] === letter) {
+              x.fillStyle = '#111'; x.beginPath(); x.moveTo(x0 + 420, y + 23); x.lineTo(x0 + 450, y - 6); x.lineTo(x0 + 450, y + 52); x.fill();
+              x.fillRect(x0 + 450, y - 6, 190, 58);
+              x.fillStyle = '#fff'; x.font = 'bold 40px Arial'; x.fillText(val + (star ? '*' : ''), x0 + 462, y + 30);
+              x.font = '15px Arial'; x.fillText(unit.u, x0 + 462, y + 48);
+            }
+          }
+        };
+        gauge(40, 'Consommation énergétique', { sub: '(en énergie primaire)', u: 'kWh/m²/an' }, conso, cL, false, ['≤ 70', '71 à 110', '111 à 180', '181 à 250', '251 à 330', '331 à 420', '> 420']);
+        gauge(740, 'Emission de gaz à effet de serre', { sub: '(GES)', u: 'kg CO₂/m²/an' }, ges, gL, true, ['≤ 6', '7 à 11', '12 à 30', '31 à 50', '51 à 70', '71 à 100', '> 100']);
+        x.fillStyle = '#111'; x.font = '18px Arial';
+        x.fillText("Montant estimé des dépenses annuelles d'énergie pour l'usage", 40, 600);
+        x.fillText('du logement : entre 1 180 € et 1 640 € par an (prix moyens 2021)', 40, 626);
+        x.fillText('Diagnostic réalisé le 12/03/2024 - valable jusqu\'au 11/03/2034', 40, 680);
+        
+    return c.toDataURL('image/png').split(',')[1];
+  }, ['212', '46', 'D', 'D']);
+  await untilNavigated(page, () =>
+    page.setInputFiles('[data-testid=capture-file]', { name: 'dpe-2021.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') })
+  );
+  await page.waitForURL(/\/recherche/, { timeout: 90_000 });
+  await expect(page.locator('#recap-conso')).toHaveValue('212');
+  await expect(page.locator('#recap-ges')).toHaveValue('46');
+});
+
+// Petite fenêtre DPE recadrée (format après 2021) : cadre « conso | GES* », unités sous les chiffres, flèche de classe,
+// jauge de droite. Dessinée ici (valeurs inventées) à la taille d'une vraie capture (627 × 238) et en plus petit (330 × 125,
+// chiffres de ~13 px). Aucune image n'est versionnée.
+const FENETRE = [
+  { w: 627, conso: '212', ges: '46', lettre: 'D' },
+  { w: 627, conso: '95', ges: '8', lettre: 'B' },
+  { w: 627, conso: '305', ges: '62', lettre: 'E' },
+  { w: 627, conso: '142', ges: '22', lettre: 'C' },
+  { w: 330, conso: '212', ges: '46', lettre: 'D' },
+  { w: 330, conso: '95', ges: '8', lettre: 'B' },
+  { w: 330, conso: '142', ges: '22', lettre: 'C' },
+];
+for (const cas of FENETRE) {
+  test(`OCR réel, fenêtre DPE recadrée ${cas.w} px : ${cas.conso} kWh/m²/an et ${cas.ges}* kg CO₂/m²/an (classe ${cas.lettre})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    const b64 = await page.evaluate(([conso, ges, letter, width]) => {
+          const W = Number(width); const s = W / 627, H = Math.round(238 * s);
+          const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d')!; x.scale(s, s);
+          x.fillStyle = '#fff'; x.fillRect(0, 0, 627, 238);
+          const cols: Record<string, string> = { A: '#319834', B: '#33cc31', C: '#cbfc34', D: '#fbe106', E: '#fccc02', F: '#fc9935', G: '#fc0205' };
+          const T = (t: string, px: number, py: number, size: number, bold: boolean, color = '#33415c') => { x.fillStyle = color; x.font = `${bold ? 'bold ' : ''}${size}px Arial Narrow, Arial`; x.fillText(t, px, py); };
+          T('Performance énergétique', 13, 50, 17, true); T('Performance climatique', 388, 50, 17, true);
+          T('Consommation', 17, 66, 8, false); T('(énergie primaire)', 17, 76, 7, false); T('Émissions', 86, 70, 8, false);
+          // cadre
+          x.strokeStyle = '#33415c'; x.lineWidth = 2; x.strokeRect(13, 88, 118, 50);
+          x.beginPath(); x.moveTo(66, 90); x.lineTo(66, 136); x.stroke();
+          T(conso, 17, 116, 25, true); T(ges + '*', 72, 116, 25, true);
+          T('kWh/m².an', 21, 132, 8, true); T('kgCO₂/m².an', 71, 132, 8, true);
+          // flèche de classe
+          x.fillStyle = cols[letter]; x.beginPath(); x.moveTo(131, 88); x.lineTo(210, 88); x.lineTo(232, 113); x.lineTo(210, 138); x.lineTo(131, 138); x.fill();
+          T(letter, 140, 130, 40, true, '#fff');
+          // jauge de droite
+          x.strokeStyle = '#8fd0ee'; x.lineWidth = 2; x.strokeRect(385, 62, 238, 94);
+          T('* Dont émissions de gaz à effet de serre', 394, 80, 11, true);
+          x.fillStyle = '#4d5d82'; x.beginPath(); x.roundRect(394, 90, 120, 38, 18); x.fill();
+          T(letter, 404, 120, 28, true, '#fff');
+          x.strokeStyle = '#33415c'; x.beginPath(); x.moveTo(520, 112); x.lineTo(548, 112); x.stroke();
+          T(ges, 554, 124, 28, true); T('kgCO₂/m².an', 556, 140, 8, true);
+          T('Diagnostic réalisé après le 1er juillet 2021 (afficher le schéma complet)', 13, 172, 11, false);
+          T("Montant estimé des dépenses annuelles d'énergie pour un usage standard :", 13, 196, 11, true);
+          T('Entre 1 490 € et 2 020 € par an', 13, 210, 11, false);
+      
+      return c.toDataURL('image/png').split(',')[1];
+    }, [cas.conso, cas.ges, cas.lettre, String(cas.w)]);
+    await untilNavigated(page, () =>
+      page.setInputFiles('[data-testid=capture-file]', { name: 'fenetre-dpe.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') })
+    );
+    await page.waitForURL(/\/recherche/, { timeout: 90_000 });
+    await expect(page.locator('#recap-conso')).toHaveValue(cas.conso);
+    await expect(page.locator('#recap-ges')).toHaveValue(cas.ges);
+  });
+}

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { diagnosticZoneOf, findDateRereadBox, parseCapture, plausible } from '../lib/capture/parser';
+import { classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, parseCapture, plausible, withFrameWords } from '../lib/capture/parser';
 import { workScale } from '../lib/capture/preprocess';
 import { resizeGray } from '../lib/capture/resample';
 import { ExtractedDpeSchema } from '../lib/capture/types';
@@ -921,3 +921,115 @@ function describe_layout() {
     });
   });
 }
+
+// ---------- DPE après juillet 2021 : deux jauges côte à côte (gros chiffres coupés, astérisque, indices) ----------
+// Fixtures `dpe2021-*.json` : images SYNTHÉTIQUES dessinées pour ces tests (valeurs inventées, aucune annonce réelle),
+// passées dans le vrai OCR ; seuls les mots et leurs boîtes sont gardés.
+test.describe('DPE 2021 à deux jauges : le chiffre perdu, l’indice, l’astérisque', () => {
+  const cas: [string, number, number, string, string][] = [
+    ['dpe2021-d-212-46', 212, 46, 'D', 'D'],
+    ['dpe2021-b-95-8', 95, 8, 'B', 'B'],
+    ['dpe2021-e-305-62', 305, 62, 'E', 'E'],
+    ['dpe2021-c-146-24', 146, 24, 'C', 'C'],
+  ];
+  for (const [n, conso, ges, lc, lg] of cas) {
+    test(`${n} : conso ${conso} (${lc}) et GES ${ges}* (${lg}) lus entiers`, () => {
+      const out = parseCapture(load(n), TODAY);
+      expect(out.extracted.consoKwh).toBe(conso);
+      expect(out.extracted.gesKg).toBe(ges);
+      expect(out.extracted.reliability.consoKwh).not.toBe('absent');
+      expect(classOf('conso', conso)).toBe(lc);
+      expect(classOf('ges', ges)).toBe(lg);
+    });
+  }
+
+  test('« 212 » coupé en « 2 » + « 12 » (même hauteur, écart minime) est recollé ; « 21 » + « 2 » aussi', () => {
+    for (const [a, b, v] of [['2', '12', 212], ['21', '2', 212], ['2', '1', 21]] as const) {
+      const w1 = { text: a, x0: 100, y0: 300, x1: 100 + 28 * a.length, y1: 360, conf: 96 };
+      const w2 = { text: b, x0: w1.x1 + 8, y0: 300, x1: w1.x1 + 8 + 28 * b.length, y1: 360, conf: 96 };
+      const out = parseCapture(ocr(wd('Diagnostic', 40, 20, 24), wd('kWh/m²/an', 100, 365, 24), w1, w2, wd('Le', 40, 500, 22), wd('texte', 120, 500, 22), wd('courant', 220, 500, 22)), TODAY);
+      expect(out.extracted.consoKwh).toBe(v);
+    }
+  });
+
+  test('des petits nombres voisins ne sont pas recollés (« 1 180 € », « 12 30 »)', () => {
+    const out = parseCapture(ocr(wd('entre', 40, 500, 22), wd('12', 140, 500, 22), wd('30', 190, 500, 22), wd('kWh/m²/an', 250, 500, 22)), TODAY);
+    expect(out.extracted.consoKwh).toBe(30);
+  });
+
+  test('l’indice « 2 » de « CO₂ » ou de « m² » lu à part n’est jamais le GES', () => {
+    const out = parseCapture(ocr(wd('kg', 700, 365, 22), wd('CO', 740, 365, 22), { text: '2', x0: 770, y0: 372, x1: 780, y1: 388, conf: 90 }, wd('/m²/an', 785, 365, 22)), TODAY);
+    expect(out.extracted.gesKg).toBeNull();
+  });
+
+  test('lettre de classe contraire à la valeur : « à vérifier » avec un message explicite', () => {
+    // Conso lue 21 : la flèche porte la lettre D (181 à 250) → incohérent, jamais « lu ».
+    const w = (t: string, x: number, y: number, h: number) => wd(t, x, y, h);
+    const out = parseCapture(ocr(w('DIAGNOSTIC', 40, 20, 24), w('DE', 200, 20, 24), w('PERFORMANCE', 260, 20, 24), w('ÉNERGÉTIQUE', 460, 20, 24), w('Emission', 700, 120, 24), w('D', 60, 300, 40), w('21', 300, 290, 60), w('kWh/m²/an', 300, 355, 24)), TODAY);
+    expect(out.extracted.consoKwh).toBe(21);
+    expect(out.extracted.reliability.consoKwh).not.toBe('ancre');
+    expect(JSON.stringify(out.decisions)).toMatch(/classe D lue près de la flèche mais 21 relève de la classe A/);
+  });
+});
+
+// ---------- Petite fenêtre DPE recadrée : cadre « 212 | 46* », chiffres de 12 à 14 px ----------
+// Segmentation observée sur une vraie capture (627 × 238, agrandie ×2 par l'OCR) : « 212 » sort en « 21 » + « 2] » (le trait
+// du cadre collé au dernier chiffre, boîte deux fois trop haute) et le « 2] » devenait le GES (unité « kgCO2 » dessous).
+// Positions inventées, même structure.
+test.describe('Cadre « consommation | GES » : trait collé, nombres séparés par une barre, lettre de classe', () => {
+  const W = (text: string, x0: number, y0: number, x1: number, y1: number, conf = 90) => ({ text, x0, y0, x1, y1, conf });
+  const entete = [
+    W('Performance', 26, 75, 250, 101, 96), W('énergétique', 262, 75, 450, 101, 96), W('Performance', 770, 75, 980, 101, 96), W('climatique', 990, 75, 1130, 101, 96),
+    W('Consommation', 34, 122, 150, 138, 96), W('Emissi', 170, 142, 215, 156, 84), W('(énergie', 34, 146, 110, 160, 80), W('primaire)', 116, 146, 160, 160, 93),
+  ];
+  const unites = [W('kWh/m2.an', 42, 240, 126, 254, 10), W('kgCOz/m*an', 150, 240, 248, 256, 8), W('kgCO,/m2.an', 1098, 240, 1200, 258, 0)];
+  const pied = [
+    W('Diagnostic', 26, 310, 124, 326, 96), W('réalisé', 132, 310, 190, 326, 96), W('après', 200, 310, 250, 326, 96), W('le', 258, 310, 276, 326, 96), W('juillet', 292, 310, 360, 326, 96), W('2021', 370, 310, 412, 326, 96),
+    W('Montant', 26, 380, 100, 396, 96), W('estimé', 108, 380, 160, 396, 96), W('des', 168, 380, 200, 396, 96), W('dépenses', 208, 380, 290, 396, 96),
+  ];
+  // « 21 » (hauteur 40) + « 2] » (hauteur 76, trait collé) ; « 46* » ; barre ; lettre « D) » ; jauge de droite « 46 ».
+  const reel = [W('21', 44, 190, 90, 230, 96), W('2]', 100, 182, 140, 258, 69), W('46*', 162, 190, 215, 230, 92), W('|', 252, 186, 276, 258, 55), W('D)', 281, 190, 326, 250, 55), W('46', 1104, 194, 1156, 234, 95)];
+
+  test('« 21 » + « 2] » : 212 recollé, jamais « 21 » ni un GES de 2', () => {
+    const e = parseCapture({ width: 1254, height: 476, words: [...entete, ...reel, ...unites, ...pied] }, TODAY).extracted;
+    expect(e.consoKwh).toBe(212);
+    expect(e.gesKg).toBe(46);
+    expect(e.reliability.consoKwh).not.toBe('absent');
+  });
+
+  test('deux nombres séparés par une barre (« 95 | 8* ») ne sont jamais recollés en « 958 »', () => {
+    const e = parseCapture({ width: 1254, height: 476, words: [...entete, W('95', 27, 197, 130, 232, 70), W('|', 131, 197, 132, 232, 90), W('8*', 133, 197, 191, 232, 70), ...unites] }, TODAY).extracted;
+    expect([e.consoKwh, e.gesKg]).toEqual([95, 8]);
+  });
+
+  test('lettre de classe contraire à la consommation relue : « à vérifier », message explicite', () => {
+    const mots = [...entete, W('405', 27, 197, 130, 227, 70), W('|', 131, 197, 132, 227, 90), W('62*', 133, 196, 216, 231, 70), W('E', 268, 181, 358, 280, 89), ...unites];
+    const out = parseCapture({ width: 1254, height: 476, words: mots }, TODAY);
+    expect(out.extracted.consoKwh).toBe(405);
+    expect(out.extracted.reliability.consoKwh).not.toBe('ancre');
+    expect(out.decisions.find((d) => d.field === 'consoKwh')!.why).toMatch(/classe E lue près de la flèche mais 405 relève de la classe F : à vérifier/);
+  });
+
+  test('lettre de classe cohérente : notée, valeur inchangée', () => {
+    const mots = [...entete, W('305', 27, 197, 130, 227, 92), W('|', 131, 197, 132, 227, 90), W('62*', 133, 196, 216, 231, 70), W('E', 268, 181, 358, 280, 89), ...unites];
+    const out = parseCapture({ width: 1254, height: 476, words: mots }, TODAY);
+    expect([out.extracted.consoKwh, out.extracted.gesKg]).toEqual([305, 62]);
+    expect(out.decisions.find((d) => d.field === 'consoKwh')!.why).toMatch(/classe E cohérente/);
+  });
+
+  test('fixture synthétique « 305 | 62* » : le cadre est repéré ; relu, il remplace le bruit de la page entière (« 05 », « 5| »)', () => {
+    const page = load('dpe2021-cadre-305-62-page');
+    expect(findNumberFrameBox(page)).not.toBeNull();
+    const relu = withFrameWords(page, [W('305', 27, 197, 130, 227, 92), W('|', 131, 197, 132, 227, 90), W('62*', 133, 196, 216, 231, 70), W('E', 268, 181, 358, 280, 89)]);
+    expect(relu.words.some((w) => /^(05|5\|)$/.test(w.text))).toBe(false);
+    const e = parseCapture(relu, TODAY).extracted;
+    expect([e.consoKwh, e.gesKg]).toEqual([305, 62]);
+  });
+
+  test('fusion : à fiabilité égale, la lecture qui respecte la lettre de classe l’emporte', () => {
+    const mauvaise = parseCapture({ width: 1254, height: 476, words: [...entete, W('405', 27, 197, 130, 227, 70), W('|', 131, 197, 132, 227, 90), W('62*', 133, 196, 216, 231, 70), W('E', 268, 181, 358, 280, 89), ...unites] }, TODAY);
+    const bonne = parseCapture({ width: 1254, height: 476, words: [...entete, W('305', 27, 197, 130, 227, 70), W('|', 131, 197, 132, 227, 90), W('62*', 133, 196, 216, 231, 70), W('E', 268, 181, 358, 280, 89), ...unites] }, TODAY);
+    expect(mergeParse(mauvaise, bonne).extracted.consoKwh).toBe(305);
+    expect(mergeParse(bonne, mauvaise).extracted.consoKwh).toBe(305);
+  });
+});

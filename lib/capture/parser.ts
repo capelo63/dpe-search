@@ -58,6 +58,12 @@ function splitBars(words: OcrWord[]): OcrWord[] {
     if (!t) continue;
     // « 161j24* » : la barre verticale lue comme j, I, l ou ! entre deux nombres est une barre.
     if (/^\d{1,3}[jIl!]\d{1,3}\*?$/.test(t)) t = t.replace(/[jIl!]/, '|');
+    // « 2] » : le dernier chiffre de « 212 » lu avec le trait vertical du cadre collé (crochet, parenthèse) : chiffre + barre.
+    let glued = false;
+    if (/^\d{1,3}[\]\[)(]$/.test(t)) {
+      t = t.slice(0, -1) + '|';
+      glued = true;
+    }
     if (t.length > 1 && /\d[|¦]\d|[|¦]$|^[|¦]/.test(t)) {
       const total = t.length;
       let i = 0;
@@ -65,11 +71,69 @@ function splitBars(words: OcrWord[]): OcrWord[] {
         if (part === '') continue;
         const x0 = w.x0 + ((w.x1 - w.x0) * i) / total;
         const x1 = w.x0 + ((w.x1 - w.x0) * (i + part.length)) / total;
-        out.push({ ...w, text: part, x0, x1 });
+        out.push({ ...w, text: part, x0, x1, ...(glued && part !== '|' ? { barGlued: true } : {}) });
         i += part.length;
       }
     } else out.push({ ...w, text: t });
   }
+  return mergeDigitFragments(out);
+}
+
+const hOf = (w: OcrWord) => w.y1 - w.y0;
+const isDigitsOnly = (t: string) => /^\d{1,3}$/.test(t);
+const isDigitsStar = (t: string) => /^\d{1,3}\*?$/.test(t);
+
+/**
+ * Gros chiffres coupés par l'OCR : l'encadré « 212 » sort parfois en « 2 » + « 12 » (ou « 21 » + « 2 »), deux mots de même
+ * hauteur séparés d'un souffle. Le parseur ne gardait qu'un des morceaux (« 12 », « 21 ») : la valeur perdait un chiffre.
+ * On recolle deux mots numériques de même rangée, de même hauteur, quasi contigus (écart < 0,35 × hauteur) quand ils
+ * sont nettement plus hauts que le texte courant (≥ 1,4 × la médiane : badge, flèche de l'échelle) ; jamais au-delà
+ * de 4 chiffres. Les petits caractères (« 1 180 € », « 12 30 ») ne sont pas touchés.
+ */
+function mergeDigitFragments(words: OcrWord[]): OcrWord[] {
+  if (words.length < 2) return words;
+  const hs = words.map(hOf).sort((a, b) => a - b);
+  const med = hs[Math.floor(hs.length / 2)];
+  const used = new Set<number>();
+  const out: OcrWord[] = [];
+  words.forEach((a, i) => {
+    if (used.has(i)) return;
+    let cur = a;
+    // Chaîne : « 2 » + « 1 » + « 2 » → « 212 ».
+    for (let guard = 0; guard < 3; guard++) {
+      if (!isDigitsOnly(cur.text)) break;
+      let bj = -1;
+      words.forEach((b, j) => {
+        if (j === i || used.has(j) || b === cur || !isDigitsStar(b.text)) return;
+        // Un chiffre collé au trait du cadre a une boîte trop haute : sa hauteur est celle de son voisin.
+        const ha = cur.barGlued && !b.barGlued ? hOf(b) : hOf(cur);
+        const hb = b.barGlued && !cur.barGlued ? hOf(cur) : hOf(b);
+        if (ha < 1.4 * med) return;
+        const gap = b.x0 - cur.x1;
+        if (gap < -0.1 * ha || gap >= 0.35 * Math.max(ha, hb)) return;
+        const tol = cur.barGlued || b.barGlued ? 0.5 : 0.3;
+        if (Math.abs((cur.y0 + cur.y1) / 2 - (b.y0 + b.y1) / 2) > tol * Math.max(ha, hb)) return;
+        if (Math.min(ha, hb) < 0.8 * Math.max(ha, hb)) return;
+        if ((cur.text + b.text).replace('*', '').length > 4) return;
+        // Un trait (barre du cadre « 95 | 8* ») ou un autre mot entre les deux : ce sont deux nombres, jamais un seul.
+        const between = words.some((m, k) => {
+          if (m === cur || m === b || k === j) return false;
+          const mx = (m.x0 + m.x1) / 2;
+          return mx > cur.x1 - 0.1 * ha && mx < b.x0 + 0.1 * ha && m.y0 < cur.y1 && m.y1 > cur.y0;
+        });
+        if (between) return;
+        if (bj < 0 || b.x0 < words[bj].x0) bj = j;
+      });
+      if (bj < 0) break;
+      const b = words[bj];
+      used.add(bj);
+      // La boîte recollée reprend la hauteur du morceau non collé au trait.
+      const ref = cur.barGlued && !b.barGlued ? b : cur;
+      const { barGlued: _g, ...rest } = cur;
+      cur = { ...rest, text: cur.text + b.text, x0: Math.min(cur.x0, b.x0), y0: ref.y0, x1: Math.max(cur.x1, b.x1), y1: ref.y1, conf: Math.min(cur.conf, b.conf), doubt: cur.doubt || b.doubt };
+    }
+    out.push(cur);
+  });
   return out;
 }
 
@@ -177,6 +241,13 @@ function numberTokens(lines: W[][]): Num[] {
       if (/€$/.test(w.text)) continue;
       const prev = info[i - 1];
       const nextI = info[i + 1];
+      // Indice de l'unité : le « 2 » de « CO₂ » ou de « m² » lu comme un chiffre à part n'est jamais une valeur.
+      if (c.digits.length === 1 && !c.star) {
+        const before = ln[i - 1];
+        const after = ln[i + 1];
+        if (before && /(?:co|m|kg|kwh)[.,]?$/i.test(before.text) && !/\d/.test(before.text) && w.x0 - before.x1 < 0.6 * Math.max(w.h, before.h)) continue;
+        if (after && /^[/.]m/i.test(after.text) && after.x0 - w.x1 < 0.6 * Math.max(w.h, after.h) && w.h < 0.9 * (before?.h ?? after.h)) continue;
+      }
       // milliers : « 7 415 » = 7415, jamais 415 ; le premier groupe est exclu aussi
       if (prev?.c && prev.c.digits.length <= 2 && !prev.c.digits.includes('.') && !prev.c.digits.includes(',') && c.digits.length === 3 && w.x0 - prev.w.x1 < 0.8 * w.h) continue;
       if (nextI?.c && c.digits.length <= 2 && nextI.c.digits.length === 3 && nextI.w.x0 - w.x1 < 0.8 * w.h) continue;
@@ -366,12 +437,58 @@ export function findRereadTargets(ocr: OcrResult): RereadTarget[] {
     .map((n) => {
       // Exclut du recadrage les caractères parasites (astérisque, trait, crochet…) collés au chiffre :
       // la liste blanche les lirait sinon comme un chiffre (« 32* » → « 327 »).
-      const len = Math.max(n.text.length, 1);
-      const left = n.text.length - n.text.replace(EDGE_LEFT, '').length;
-      const right = n.text.length - n.text.replace(EDGE_RIGHT, '').length;
+      // Largeurs relatives : un chiffre vaut 1, un astérisque ou un trait ~0,45 (sans cela « 46* » perdait son « 6 » au recadrage).
+      const wOf = (t: string) => [...t].reduce((a, ch) => a + (/\d/.test(ch) ? 1 : 0.45), 0);
+      const total = wOf(n.text) || 1;
+      const leftTxt = n.text.length - n.text.replace(EDGE_LEFT, '').length;
+      const rightTxt = n.text.length - n.text.replace(EDGE_RIGHT, '').length;
+      const left = wOf(n.text.slice(0, leftTxt));
+      const right = wOf(n.text.slice(n.text.length - rightTxt));
       const w = n.x1 - n.x0;
-      return { id: n.id, x0: n.x0 + (w * left) / len, y0: n.y0, x1: n.x1 - (w * right) / len, y1: n.y1, h: n.h, text: n.text };
+      return { id: n.id, x0: n.x0 + (w * left) / total, y0: n.y0, x1: n.x1 - (w * right) / total, y1: n.y1, h: n.h, text: n.text };
     });
+}
+
+/**
+ * Cadre des deux gros nombres (« 212 | 46* ») du DPE après 2021 : la zone sous le titre « Performance énergétique »,
+ * sur la hauteur de ~8 lignes de titre. Sert à relire ce cadre seul (agrandi, chiffres seulement) quand la lecture de la
+ * page entière n'y a trouvé aucun nombre. Null si le titre n'est pas lu.
+ */
+export function findNumberFrameBox(ocr: OcrResult): { x0: number; y0: number; x1: number; y1: number; h: number } | null {
+  const words = splitBars(ocr.words).map(mk);
+  for (const ln of groupLines(words)) {
+    for (let i = 0; i < ln.length - 1; i++) {
+      if (/^perf/.test(norm(ln[i].text)) && /^[eé]?n[eé]rg/.test(norm(ln[i + 1].text).replace(/^e/, 'e'))) {
+        const a = ln[i];
+        const b = ln[i + 1];
+        const hh = Math.max(a.h, b.h);
+        const x0 = Math.max(0, a.x0 - 0.5 * hh);
+        return { x0, y0: Math.max(0, Math.min(a.y1, b.y1) - 0.2 * hh), x1: Math.min(ocr.width, x0 + 1.15 * (b.x1 - a.x0) + hh), y1: Math.min(ocr.height, Math.max(a.y1, b.y1) + 7.5 * hh), h: hh };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Intègre les nombres relus dans le cadre « consommation | GES » : tout ce que la page entière avait lu dans la rangée des
+ * gros chiffres (« s », « [= », « 05 », « 5| ») n'était que du bruit et disparaît, pour ne laisser aucun doublon ; la lettre
+ * de classe et les traits relus s'ajoutent. Sans nombre relu, l'OCR est rendu tel quel.
+ */
+export function withFrameWords(ocr: OcrResult, extra: OcrWord[]): OcrResult {
+  const nums = extra.filter((x) => /\d/.test(x.text));
+  if (!nums.length) return ocr;
+  const zx0 = Math.min(...nums.map((x) => x.x0));
+  const zx1 = Math.max(...nums.map((x) => x.x1));
+  const zy0 = Math.min(...nums.map((x) => x.y0));
+  const zy1 = Math.max(...nums.map((x) => x.y1));
+  const hh = zy1 - zy0;
+  const kept = ocr.words.filter((x) => {
+    const cx = (x.x0 + x.x1) / 2;
+    const cy = (x.y0 + x.y1) / 2;
+    return !(cx >= zx0 - 0.3 * hh && cx <= zx1 + 0.3 * hh && cy >= zy0 - 0.3 * hh && cy <= zy1 + 0.3 * hh);
+  });
+  return { ...ocr, words: [...kept, ...extra] };
 }
 
 /** Remplace le texte de mots relus (même indices que `normalizeWords`). */
@@ -647,17 +764,17 @@ function crossCheckPanels(inp: CrossIn, cur: CrossCur): CrossOut | null {
     const unanchoredPick = cands.filter((c) => c.value === value).every((c) => c.anchor === 'aucune');
     const arrow = cands.find((c) => c.n && c.value === value && c.panel === arrowPanel)?.n;
     if (arrow && value != null) {
-      const letters = words.filter((w) => /^[A-G]$/.test(w.text) && inPanel(w.x0, w.x1) && w.h >= 1.2 * med && Math.abs(w.cy - arrow.cy) < 0.9 * Math.max(w.h, arrow.h));
+      const letters = words.filter((w) => /^[A-G][)\]|]?$/.test(w.text) && inPanel(w.x0, w.x1) && w.h >= 1.2 * med && Math.abs(w.cy - arrow.cy) < 0.9 * Math.max(w.h, arrow.h));
       letters.sort((a, b) => Math.abs(a.cx - arrow.cx) - Math.abs(b.cx - arrow.cx));
       if (letters[0]) {
         const expected = classOf(kind, value);
-        if (letters[0].text === expected) classNote = `classe ${expected} cohérente`;
+        if (letters[0].text[0] === expected) classNote = `classe ${expected} cohérente`;
         else if (unanchoredPick) {
           // Aucune unité lue ET lettre de classe contraire : mieux vaut « non lu » qu'une fausse valeur.
-          classNote = `classe ${letters[0].text} lue près de la flèche mais ${value} relève de la classe ${expected}, et aucune unité n’appuie ce nombre : refusé`;
+          classNote = `classe ${letters[0].text[0]} lue près de la flèche mais ${value} relève de la classe ${expected}, et aucune unité n’appuie ce nombre : refusé`;
           refused = true;
         } else {
-          classNote = `classe ${letters[0].text} lue près de la flèche mais ${value} relève de la classe ${expected} : à vérifier`;
+          classNote = `classe ${letters[0].text[0]} lue près de la flèche mais ${value} relève de la classe ${expected} : à vérifier`;
           rel = 'repli';
         }
         rule += ` ; ${classNote}`;
@@ -816,6 +933,25 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     }
   }
 
+  // --- 2 ter bis) Cohérence avec la lettre de classe de la flèche, à droite du cadre « 212 | 46* » ---
+  // (le recoupement des panneaux fait déjà ce contrôle quand les titres sont lus ; ici, la lettre voisine du nombre suffit.)
+  if (conso != null && !/classe [A-G]/.test(why.consoKwh ?? '')) {
+    const n = nums.filter((m) => m.value === conso).sort((x, y) => y.h - x.h)[0];
+    const letter = n
+      ? words
+          .filter((w) => /^[A-G][)\]|]?$/.test(w.text) && w.h >= 1.2 * med && w.x0 >= n.x1 - 0.5 * n.h && w.x0 - n.x1 <= 10 * n.h && Math.abs(w.cy - n.cy) < 0.9 * Math.max(w.h, n.h))
+          .sort((x, y) => x.x0 - y.x0)[0]
+      : undefined;
+    if (letter) {
+      const expected = classOf('conso', conso);
+      if (letter.text[0] === expected) why.consoKwh = `${why.consoKwh ?? ''} ; classe ${expected} cohérente`;
+      else {
+        why.consoKwh = `${why.consoKwh ?? ''} ; classe ${letter.text[0]} lue près de la flèche mais ${conso} relève de la classe ${expected} : à vérifier`;
+        if (rel.consoKwh === 'ancre') rel.consoKwh = 'repli';
+      }
+    }
+  }
+
   // --- 2 bis) Cohérence : la consommation doit dépasser le GES ---
   if (conso != null && ges != null && conso <= ges && (unanchored.conso || unanchored.ges)) {
     // Un nombre sans aucune unité lue, incohérent avec l'autre grandeur : refusé (« non lu » vaut mieux qu'une fausse valeur).
@@ -965,7 +1101,12 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
     const d2 = p2.decisions.find((d) => d.field === f)!;
     // Une ambiguïté d'arrondissement vue par UNE passe est une information : l'autre passe n'a pas lu la seconde mention.
     const ambiguous = (d: FieldDecision) => (f === 'arrondissement' || f === 'codePostal') && /discordants/.test(d.why);
-    const takeSecond = ambiguous(d1) ? false : ambiguous(d2) ? true : RANK[p2.extracted.reliability[f]] > RANK[p1.extracted.reliability[f]];
+    // Cohérence avec la lettre de classe : à fiabilité égale, une lecture qui la respecte l'emporte sur une qui la contredit.
+    const contradicts = (d: FieldDecision) => /relève de la classe/.test(d.why);
+    const r1 = RANK[p1.extracted.reliability[f]];
+    const r2 = RANK[p2.extracted.reliability[f]];
+    const classWins = (f === 'consoKwh' || f === 'gesKg') && r1 === r2 && p2.extracted[f] != null && contradicts(d1) && !contradicts(d2);
+    const takeSecond = ambiguous(d1) ? false : ambiguous(d2) ? true : r2 > r1 || classWins;
     const src = takeSecond ? p2 : p1;
     (out as Record<string, unknown>)[f] = src.extracted[f];
     if (f === 'arrondissement') out.arrondissementsCites = src.extracted.arrondissementsCites;

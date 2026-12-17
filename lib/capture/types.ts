@@ -76,7 +76,7 @@ export type ExtractedDpe = z.infer<typeof ExtractedDpeSchema>;
 
 /** Mot reconnu par l'OCR, avec sa boîte (pixels de l'image analysée). */
 /** `doubt` : la relecture ciblée a donné un autre chiffre que celui de l'OCR (on garde l'OCR mais la valeur sera « à vérifier »). */
-export type OcrWord = { text: string; x0: number; y0: number; x1: number; y1: number; conf: number; doubt?: boolean; /** `unread` : la relecture ciblée n'a rien pu lire dans la boîte de ce nombre (un chiffre peut être avalé par un trait collé). */ unread?: boolean };
+export type OcrWord = { text: string; /** Chiffres lus avec le trait vertical du cadre collé (« 2] ») : la boîte est trop haute, sa hauteur ne dit rien (cf. mergeDigitFragments). */ barGlued?: boolean; x0: number; y0: number; x1: number; y1: number; conf: number; doubt?: boolean; /** `unread` : la relecture ciblée n'a rien pu lire dans la boîte de ce nombre (un chiffre peut être avalé par un trait collé). */ unread?: boolean };
 
 export type OcrResult = { width: number; height: number; words: OcrWord[] };
 
