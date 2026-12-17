@@ -353,3 +353,15 @@ Cas Clermont-Ferrand : un « Très probable » ne reposait que sur la surface à
 - **Sous le titre** : « Pour confirmer, ajoute l'année de construction ou la date du DPE… » (`confirmationAdvice`), si au moins une carte est confirmée sur la surface seule et qu'aucun DPE n'a de date ou d'année confirmée. Année déjà saisie mais non vérifiée : « L'année ne peut pas être vérifiée car ce DPE ne donne qu'une période ; la date du DPE (dans l'annonce ou le PDF) permet de confirmer. » (période seule) ou « Pour confirmer, ajoute la date du DPE… » (autre cas).
 - **Info-bulle** sur « surface proche » (attribut `title`, focusable au clavier, texte repris en `sr-only`) : l'annonce donne souvent la surface Carrez, le DPE la surface habitable, parfois plus grande de plusieurs pour cent.
 - Tests : `tests/surface-seule.spec.ts` (calcul pur + écran, fixtures synthétiques `q-surface-*` du faux backend : Clermont N = 3, Lyon N = 1, Ambert N = 0, année confirmée = aucune mention).
+
+## Finitions (branche `claude/finitions`, un commit par point)
+
+1. **Lieu saisi sur l'écran de lecture de la capture** : l'étape « Où est le bien ? » n'est plus posée (comme pour le type de bien lu), et la barre de progression ne le compte plus (le compte est figé à la sortie du récap, `preAnsweredStepsRef`).
+2. **Bandeau « Tu as indiqué … : applique-… pour affiner »** : accord (« applique-la » pour l'année, « applique-le » pour niveaux ou lots seuls, « applique-les » pour plusieurs). Ni bandeau ni bouton « Affiner » quand les critères saisis qui dépendent de la BDNB sont déjà confirmés ou tranchés par le DPE (`pendingBdnbCriteria`, `lib/enrich-plan.ts` : année tranchée par l'année exacte du DPE ; niveaux et lots tant qu'ils restent « non vérifiés »).
+3. **Conseil « surface seule »** : année déjà saisie mais seulement non vérifiée → « L'année ne peut pas être vérifiée car ce DPE ne donne qu'une période… » (période seule) ou « Pour confirmer, ajoute la date du DPE… » (autre cas).
+4. **Comptage des « N autres adresses »** : les candidats contredits par un critère saisi n'y comptent plus.
+5. **Après « Affiner »** : « Le classement n'a pas changé. » seul quand un critère saisi dépend de la BDNB ; la phrase « aucun de tes critères n'en dépend » n'est gardée que lorsqu'aucun ne dépend de la BDNB.
+6. **Bulle de la carte** : année (ou période) du DPE reprise, même règle que la carte de la liste (`lib/annee-affichee.ts`).
+7. **Noms de communes** : tirets rétablis à l'affichage (`communeDisplayName`, `lib/communes-text.ts`), appliqués au chargement de la table côté serveur ; JSON et données inchangés, rien d'importé côté client. Limite : les accents de la base La Poste ne sont pas récupérables.
+8. **« Voir le bâtiment »** : panne, délai ou limite = « Données du bâtiment indisponibles, réessaie. » ; réponse vide authentique de la BDNB = « Pas de données de bâtiment pour cette adresse. » (état `absent`, sans bouton à réessayer).
+9. **Capture** : voir `docs/import-capture.md` (« Lu » plutôt que « à vérifier » quand la lettre de classe confirme).
