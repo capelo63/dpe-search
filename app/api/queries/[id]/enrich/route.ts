@@ -83,6 +83,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   for (const t of plan.targets) {
     const key = targetKey(t);
     const o = outcomes.get(key);
+    if (o?.status === 'rejected') {
+      absent += 1; // refus définitif de l'API (4xx) : « pas de données de bâtiment », mais rien n'est enregistré (un autre jour, la clé peut aboutir)
+      continue;
+    }
     if (!o || o.status === 'failed') {
       failed += 1; // rien n'est enregistré : ni « non apparié », ni date d'enrichissement
       continue;

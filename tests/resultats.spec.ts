@@ -1100,6 +1100,19 @@ test('429 : nouvel essai espacé puis succès ; 429 persistant : message clair, 
   await expect(page.getByTestId('building-absent')).toHaveCount(0);
 });
 
+test('« Voir le bâtiment » : refus 4xx de la BDNB (422) = « Pas de données de bâtiment pour cette adresse », jamais « réessaie » ; rien d’enregistré', async ({ page }) => {
+  await bdnbReset(page, '13204_RJT');
+  await bdnbScript(page, '13204_RJT1_00001', [{ status: 422, body: { message: 'refusé' } }]);
+  const { body } = await createQuery(page, { consoEp: 179, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const card = page.locator('[data-testid="result-card"]').first();
+  await card.getByTestId('view-building').click();
+  await expect(card.getByTestId('building-absent')).toHaveText('Pas de données de bâtiment pour cette adresse.');
+  await expect(card.getByTestId('building-error')).toHaveCount(0);
+  await page.reload(); // refus non enregistré : la carte propose de nouveau le bouton
+  await expect(page.locator('[data-testid="result-card"]').first().getByTestId('view-building')).toBeVisible();
+});
+
 test('« Voir le bâtiment » en échec : message sur la carte, réessai possible ; bâtiment absent de la BDNB : enregistré comme absent (pas redemandé) ; adresse sans numéro : aucune requête', async ({ page }) => {
   await bdnbReset(page, '13204_CRT');
   await bdnbScript(page, '13204_CRT1_00001', [{ status: 504 }]);

@@ -199,7 +199,12 @@ export function hasHouseNumber(identifiantBan: string | null): identifiantBan is
 export type BdnbOutcome =
   | { status: 'found'; value: BdnbEnrichment }
   | { status: 'absent' }
+  /** Refus définitif de l'API (4xx autre que 408 et 429) : pas de bâtiment pour cette clé, mais rien n'est enregistré ni mis en cache. */
+  | { status: 'rejected'; httpStatus: number; message: string }
   | { status: 'failed'; rateLimited: boolean; message: string };
+
+/** 4xx autre que 408 (délai) et 429 (limite) : la requête n'aboutira pas en la rejouant, ce n'est pas une panne. */
+export const isDefinitiveRejection = (status: number): boolean => status >= 400 && status < 500 && status !== 408 && status !== 429;
 
 export type EnrichOptions = {
   /** Attente entre deux essais après un 429 (injectable pour les tests). */
@@ -304,6 +309,11 @@ export async function enrichBuildingsDetailed(
           state.rateLimited = true;
           console.warn(`[lib/bdnb] 429 persistant pour identifiant_ban=${item.identifiantBan} après ${attempt + 1} essai(s) : arrêt des requêtes restantes`);
           outcomes.set(item.key, { status: 'failed', rateLimited: true, message: e.message });
+          return;
+        }
+        if (err instanceof BdnbHttpError && isDefinitiveRejection(err.status)) {
+          console.warn(`[lib/bdnb] clé refusée (HTTP ${err.status}) pour identifiant_ban=${item.identifiantBan} : traitée comme « pas de données »`);
+          outcomes.set(item.key, { status: 'rejected', httpStatus: err.status, message: e.message });
           return;
         }
         console.warn(`[lib/bdnb] enrichissement échoué pour identifiant_ban=${item.identifiantBan} : ${e.message}`);

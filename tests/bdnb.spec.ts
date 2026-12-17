@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enrichBuildings, enrichBuildingsDetailed, hasHouseNumber, clearBdnbCache, BDNB_ENRICHMENT_LIMIT } from '../lib/bdnb';
+import { enrichBuildings, enrichBuildingsDetailed, hasHouseNumber, inseeFromIdentifiantBan, clearBdnbCache, BDNB_ENRICHMENT_LIMIT } from '../lib/bdnb';
 import { planEnrichment } from '../lib/enrich-plan';
 import type { Candidate } from '../types/dpe';
 
@@ -237,4 +237,38 @@ test('reprise : « reprise » = donnée antérieure à la création de la recher
   expect(isReusedFromPrevious('2026-12-10T10:00:00Z', '2026-12-11T10:00:00Z')).toBe(true);
   expect(isReusedFromPrevious('2026-12-11T10:05:00Z', '2026-12-11T10:00:00Z')).toBe(false);
   expect(isReusedFromPrevious(null, '2026-12-11T10:00:00Z')).toBe(false);
+});
+
+// --- Classement des réponses : « pas de données » (réponse vide ou refus 4xx) ≠ panne (délai, 5xx, 429) ---
+test('4xx autre que 408 et 429 : « refusé » (pas de données de bâtiment), rien en cache ; 408, 429, 5xx et délai : « échec » (réessaie)', async () => {
+  const code = { current: 400 };
+  globalThis.fetch = (async () => new Response('{"message":"x"}', { status: code.current })) as typeof fetch;
+  for (const status of [400, 401, 403, 404, 406, 416, 422]) {
+    code.current = status;
+    const r = await enrichBuildingsDetailed([T(20 + status % 10)], { sleep: async () => {} });
+    expect(Array.from(r.outcomes.values())[0], String(status)).toMatchObject({ status: 'rejected', httpStatus: status });
+  }
+  for (const status of [408, 500, 502, 503, 504]) {
+    code.current = status;
+    const r = await enrichBuildingsDetailed([T(40 + status % 10)], { sleep: async () => {} });
+    expect(Array.from(r.outcomes.values())[0], String(status)).toMatchObject({ status: 'failed', rateLimited: false });
+  }
+  code.current = 429;
+  const limited = await enrichBuildingsDetailed([T(60)], { sleep: async () => {}, maxRetries: 0 });
+  expect(Array.from(limited.outcomes.values())[0]).toMatchObject({ status: 'failed', rateLimited: true });
+  globalThis.fetch = (async () => { throw new DOMException('timeout', 'TimeoutError'); }) as typeof fetch;
+  const slow = await enrichBuildingsDetailed([T(61)], { sleep: async () => {} });
+  expect(Array.from(slow.outcomes.values())[0]).toMatchObject({ status: 'failed', rateLimited: false });
+});
+
+test('clé de Clermont-Ferrand (2 boulevard Lavoisier) : INSEE 63113 tiré du préfixe, numéro de voie reconnu, requête BDNB attendue', async () => {
+  const id = '63113_2605_00002';
+  expect(inseeFromIdentifiantBan(id)).toBe('63113');
+  expect(hasHouseNumber(id)).toBe(true);
+  let url = '';
+  globalThis.fetch = (async (input: RequestInfo | URL) => { url = String(input); return new Response('[]', { status: 200 }); }) as typeof fetch;
+  const r = await enrichBuildingsDetailed([{ codeInsee: inseeFromIdentifiantBan(id)!, identifiantBan: id }]);
+  expect(r.outcomes.get(`63113|${id}`)).toEqual({ status: 'absent' });
+  const q = new URL(url).searchParams;
+  expect([q.get('code_commune_insee'), q.get('cle_interop_adr_principale_ban')]).toEqual(['eq.63113', `eq.${id}`]);
 });

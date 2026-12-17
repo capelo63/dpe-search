@@ -223,6 +223,8 @@ const ADEME_BDNB = [
   // 164 : échec 504 puis succès ; 165 : 429 puis succès ; 166 : 429 persistant ; 167 : « Voir le bâtiment » en échec ;
   // 168 : bâtiment absent de la BDNB (réponse vide) ; 169 : adresse sans numéro de voie.
   bdnbLigne(164, 'ERR', 1), bdnbLigne(165, 'RLM', 1), bdnbLigne(166, 'RLP', 1), bdnbLigne(167, 'CRT', 1), bdnbLigne(168, 'ABS', 1),
+  // 179 : refus 4xx de la BDNB (clé RJT) = « pas de données de bâtiment », pas une panne.
+  bdnbLigne(179, 'RJT', 1),
   // 175-178 : reprise des infos de bâtiment d'une recherche à l'autre (RPR : 3 bâtiments, le 3e seulement à 90 m² ; RPS : classement ;
   // RPQ : isolation entre utilisateurs ; RPA : « absent » repris, échec jamais repris).
   bdnbLigne(175, 'RPR', 1), bdnbLigne(175, 'RPR', 2), bdnbLigne(175, 'RPR', 3, 90),
