@@ -13,6 +13,7 @@ import { CarteLegende } from './CarteLegende';
 import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
+import { confirmedOnSurfaceOnly, othersWithSameConsoGesAndNearSurface, showConfirmationAdvice } from '@/lib/surface-seule';
 import { wholeBigCity } from '@/lib/arrondissements';
 import { COPY, dominantDistrict, noMatchSubtitle, resultsSubtitle } from '@/lib/copy';
 
@@ -32,6 +33,9 @@ function boundsOf(candidates: Candidate[]): FilterBounds {
 
 type EnrichState = 'idle' | 'loading' | 'error' | 'ratelimited' | 'done';
 type EnrichResponse = { updated: CandidateRow[]; requests: number; found: number; absent: number; failed: number; rateLimited: boolean; noNumber: boolean };
+
+/** Ancre de la première carte « Possible » (lien « Voir les « Possible » » des cartes confirmées sur la surface seule). */
+const POSSIBLES_ID = 'liste-possibles';
 
 export function ShortlistView({
   query,
@@ -126,6 +130,10 @@ export function ShortlistView({
     () => (showDiscarded ? groups : groups.filter((g) => g.primary.status !== 'ecarte')),
     [groups, showDiscarded]
   );
+
+  // Transparence « surface seule » (lecture seule : ni niveau, ni classement) : conseil sous le titre et ancre des « Possible ».
+  const adviceConfirm = showConfirmationAdvice(ranked);
+  const firstPossibleKey = ranked.find((g) => g.primary.level === 'possible')?.key ?? null;
 
   // Date ou surface saisies mais aucun logement ne correspond : on le dit
   // avant la liste, qui ne contient alors que des candidats « Peu probable ».
@@ -386,6 +394,11 @@ export function ShortlistView({
           {COPY.results.degradedNiveaux}
         </p>
       )}
+      {adviceConfirm && (
+        <p data-testid="confirm-advice" className="mt-2 text-sm font-bold text-ink-secondary">
+          {COPY.results.confirmAdvice}
+        </p>
+      )}
       {chips}
     <div className="mt-6 space-y-6">
       <FiltresDynamiques
@@ -480,8 +493,8 @@ export function ShortlistView({
           <div className={mobileView === 'map' ? 'hidden lg:block' : undefined}>
             <div className="space-y-4">
               {ranked.map((g, index) => (
+                <div key={g.key} id={g.key === firstPossibleKey ? POSSIBLES_ID : undefined} className="scroll-mt-4">
                 <ResultCard
-                  key={g.key}
                   group={g}
                   rank={index + 1}
                   consoSaisie={query.consoEpMin}
@@ -498,7 +511,10 @@ export function ShortlistView({
                   onViewBuilding={() => handleViewBuilding(g)}
                   commune={communes[g.primary.id] ?? null}
                   isHouse={isHouse}
+                  surfaceOnlyOthers={confirmedOnSurfaceOnly(g.primary) ? othersWithSameConsoGesAndNearSurface(g, groups) : null}
+                  possiblesHref={firstPossibleKey != null ? `#${POSSIBLES_ID}` : null}
                 />
+                </div>
               ))}
             </div>
             <button
