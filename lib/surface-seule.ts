@@ -24,7 +24,8 @@ export function othersWithSameConsoGesAndNearSurface(group: CandidateGroup, grou
 }
 
 function matchesConsoGesNearSurface(m: ScoredCandidate): boolean {
-  if (m.immeuble || m.surfaceGap == null || m.surfaceGap > SURFACE_NEAR_TOLERANCE + 1e-9) return false;
+  // Un critère saisi qui le contredit (année différente de l'année exacte du DPE, date autre…) l'écarte : ce n'est pas un rival.
+  if (m.immeuble || m.contradicted.length > 0 || m.surfaceGap == null || m.surfaceGap > SURFACE_NEAR_TOLERANCE + 1e-9) return false;
   const ok = (key: string) => m.confirmed.some((c) => c.key === key);
   return ok('conso') && ok('ges');
 }

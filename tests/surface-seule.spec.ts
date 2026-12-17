@@ -56,6 +56,14 @@ test.describe('calcul (pur)', () => {
     expect(confirmationAdvice(groupsOf(q, [75], { 1: { periodeConstruction: '1975-1988' } }))).toBe('periode');
     expect(confirmationAdvice(groupsOf(q, [75]))).toBe('date');
   });
+  test('candidat contredit par un critère saisi (année différente de l’année exacte du DPE) : ne compte pas', () => {
+    const q = query({ anneeConstruction: 1986 } as Partial<ScoringQuery>);
+    const g = groupsOf(q, [75, 77, 78, 79], { 2: { anneeConstructionAdeme: 1950 }, 3: { anneeConstructionAdeme: 1986 } });
+    const top = g.find((x) => x.primary.surfaceHabitable === 75)!;
+    expect(g.find((x) => x.primary.surfaceHabitable === 77)!.primary.contradicted.map((c) => c.key)).toContain('annee');
+    // 77 m² (année 1950, contredit) est écarté ; 78 m² (année 1986) a lui-même l'année confirmée mais reste un autre candidat : compté ; 79 m² (année inconnue) aussi.
+    expect(othersWithSameConsoGesAndNearSurface(top, g)).toBe(2);
+  });
   test('un DPE d’immeuble entier ou une adresse déjà comptée ne s’ajoute pas ; deux DPE d’une même adresse comptent pour 1', () => {
     const g = groupsOf(query(), [75, 77, 77, 76], { 2: { ademePortee: 'immeuble' }, 4: { identifiantBan: 'b3', latitude: 45.81 } });
     const top = g.find((x) => x.primary.surfaceHabitable === 75)!;
