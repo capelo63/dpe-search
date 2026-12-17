@@ -33,6 +33,8 @@ export function ResultCard({
   onViewBuilding,
   commune = null,
   isHouse = false,
+  surfaceOnlyOthers = null,
+  possiblesHref = null,
 }: {
   group: CandidateGroup;
   rank: number;
@@ -56,6 +58,10 @@ export function ResultCard({
   commune?: string | null;
   /** Recherche d'une maison : ni étages ni logements d'immeuble à montrer. */
   isHouse?: boolean;
+  /** Carte « Très probable » confirmée sur la surface seule : nombre d'autres adresses aux mêmes conso/GES et surface < 8 % (0 = aucune). `null` : pas concernée. */
+  surfaceOnlyOthers?: number | null;
+  /** Ancre de la liste des « Possible » (absente s'il n'y en a pas). */
+  possiblesHref?: string | null;
 }) {
   const candidate = group.primary;
   const located = hasMapPosition(candidate);
@@ -152,6 +158,24 @@ export function ResultCard({
           </p>
         )}
         <CriteriaRow title={COPY.results.confirmed} mark="✓" items={candidate.confirmed} className="text-ink" />
+        {surfaceOnlyOthers != null && (
+          <div data-testid="surface-only" className="text-ink">
+            <p className="font-bold">{COPY.results.surfaceOnly}</p>
+            {surfaceOnlyOthers >= 1 && (
+              <p data-testid="surface-only-others" className="font-normal text-muted-foreground">
+                {COPY.results.surfaceOnlyOthers(surfaceOnlyOthers)}
+                {possiblesHref && (
+                  <>
+                    {' · '}
+                    <a href={possiblesHref} className="font-bold text-primary hover:underline">
+                      {COPY.results.surfaceOnlyOthersLink}
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+        )}
         <CriteriaRow
           title={COPY.results.contradicted}
           mark="✗"
@@ -263,7 +287,19 @@ function CriteriaRow({
       <span className="font-bold">
         {mark} {title} :
       </span>{' '}
-      {items.map((c) => c.label).join(' · ')}
+      {items.map((c, i) => (
+        <span key={c.key}>
+          {i > 0 && ' · '}
+          {c.key === 'surface' && c.near ? (
+            <span data-testid="surface-near-help" title={COPY.results.surfaceNearHelp} tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-2">
+              {c.label}
+              <span className="sr-only"> — {COPY.results.surfaceNearHelp}</span>
+            </span>
+          ) : (
+            c.label
+          )}
+        </span>
+      ))}
     </p>
   );
 }

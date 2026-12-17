@@ -171,6 +171,14 @@ export const COPY = {
     noDateMatch: "Aucun DPE de cette date n'est dans la base ADEME.",
     relaunchWithoutDate: 'Relancer sans la date',
     noSurfaceMatch: 'Aucun logement ne correspond à cette surface (±2 %).',
+    // Transparence : « Très probable » confirmé sur la surface seule (le niveau et le classement ne changent pas).
+    surfaceOnly: 'Confirmé sur la surface seule',
+    surfaceOnlyOthers: (n: number) =>
+      `${n} ${n > 1 ? 'autres adresses ont' : 'autre adresse a'} les mêmes consommation et GES avec une surface à moins de 8 %`,
+    surfaceOnlyOthersLink: 'Voir les « Possible »',
+    confirmAdvice: "Pour confirmer, ajoute l'année de construction ou la date du DPE (souvent dans l'annonce ou dans le PDF du DPE)",
+    surfaceNearHelp:
+      "L'annonce donne souvent la surface Carrez et le DPE la surface habitable, parfois plus grande de plusieurs pour cent.",
     // Plusieurs adresses « Possible » (2 ou 3) et aucune surface saisie : seule la surface les départagerait.
     addSurfaceToTell: 'Ajoute la surface pour départager.',
     editSearch: 'Modifier la recherche',

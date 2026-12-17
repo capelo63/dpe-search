@@ -73,6 +73,27 @@ const fixtures = {
       cand('q-carte-mixte', 7, { adresse: 'RUE ABSENTE 63000 CLERMONT-FERRAND', identifiant_ban: 'cm7', code_postal: '63000', latitude: null, longitude: null }),
     ],
   },
+  // Transparence « surface seule » (valeurs inventées) : surface annoncée 74 m², conso 148 / GES 32.
+  // Clermont : un seul candidat à ±2 %, trois autres à moins de 8 %, un à 20 % (contredit).
+  ...Object.fromEntries([
+    ['q-surface-clermont', [75, 77, 79, 70, 89]],
+    ['q-surface-lyon', [75, 77]],
+    ['q-surface-ambert', [75, 89]],
+  ].map(([id, surfaces]) => [id, {
+    q: query(id, { code_postal: '63000', codes_postaux: ['63000'], surface_min: 74, surface_max: 74 }),
+    cands: surfaces.map((m2, i) => cand(id, i + 1, {
+      adresse: `${i + 1} RUE DES ESSAIS 63000 CLERMONT-FERRAND`, identifiant_ban: `${id}-${i + 1}`, code_postal: '63000',
+      latitude: 45.78 + i / 100, longitude: 3.08, surface_habitable: m2,
+    })),
+  }])),
+  // Année confirmée (BDNB) en plus de la surface : jamais « surface seule ».
+  'q-surface-annee': {
+    q: query('q-surface-annee', { code_postal: '63000', codes_postaux: ['63000'], surface_min: 74, surface_max: 74, annee_construction: 1900 }),
+    cands: [
+      cand('q-surface-annee', 1, { adresse: '1 RUE DES ESSAIS 63000 CLERMONT-FERRAND', identifiant_ban: 'sa1', code_postal: '63000', surface_habitable: 75, bdnb_annee_construction: 1900, bdnb_enriched_at: '2026-12-06T10:00:00Z' }),
+      cand('q-surface-annee', 2, { adresse: '2 RUE DES ESSAIS 63000 CLERMONT-FERRAND', identifiant_ban: 'sa2', code_postal: '63000', latitude: 45.79, surface_habitable: 77 }),
+    ],
+  },
   // Carte : aucun candidat localisable → carte centrée sur la commune (faux BAN), jamais sur l'Europe.
   'q-carte-aucune': {
     q: query('q-carte-aucune', { code_postal: '63000', codes_postaux: ['63000'], conso_ep_min: 150, conso_ep_max: 150, emission_ges_min: 20, emission_ges_max: 20 }),
