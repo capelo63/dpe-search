@@ -1,0 +1,56 @@
+import { test, expect, type Page } from '@playwright/test';
+import { COPY } from '../lib/copy';
+import { pendingBdnbCriteria } from '../lib/enrich-plan';
+
+// Finitions : textes et conditions d'affichage corrigés après essais réels. Fixtures synthétiques (valeurs inventées).
+
+const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+async function signIn(page: Page) {
+  const exp = Math.floor(Date.now() / 1000) + 86400;
+  const jwt = [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub: 'u-fin', aud: 'authenticated', role: 'authenticated', exp }), 'sig'].join('.');
+  const session = { access_token: jwt, refresh_token: 'r', token_type: 'bearer', expires_in: 86400, expires_at: exp, user: { id: 'u1', aud: 'authenticated', email: 'test@example.com' } };
+  await page.context().addCookies([{ name: 'sb-127-auth-token', value: 'base64-' + b64(session), url: 'http://localhost:3921' }]);
+}
+test.beforeEach(async ({ page }) => {
+  await signIn(page);
+  await page.route('https://data.geopf.fr/**', () => new Promise(() => {}));
+});
+
+// ---------- 2. Bandeau « applique-… » ----------
+test.describe('bandeau « Tu as indiqué … : applique-… pour affiner »', () => {
+  test('accord : un critère féminin → « la », masculin → « le », plusieurs → « les »', () => {
+    const r = COPY.results;
+    expect(r.refineCriteria([r.refineCriterion.annee.text], true)).toBe("Tu as indiqué l'année : applique-la pour affiner.");
+    expect(r.refineCriteria([r.refineCriterion.niveaux.text], false)).toBe('Tu as indiqué le nombre de niveaux : applique-le pour affiner.');
+    expect(r.refineCriteria([r.refineCriterion.lots.text], false)).toBe('Tu as indiqué le nombre de lots : applique-le pour affiner.');
+    expect(r.refineCriteria([r.refineCriterion.annee.text, r.refineCriterion.lots.text], false)).toBe(
+      "Tu as indiqué l'année et le nombre de lots : applique-les pour affiner."
+    );
+  });
+  test('critères encore à vérifier (calcul pur)', () => {
+    const unverified = (key: string) => ({ criteria: [{ key, status: 'unverified' }] });
+    const confirmed = (key: string) => ({ criteria: [{ key, status: 'confirmed' }] });
+    expect(pendingBdnbCriteria(['annee'], [unverified('annee')])).toEqual(['annee']);
+    expect(pendingBdnbCriteria(['annee'], [confirmed('annee')])).toEqual([]);
+    // L'année exacte du DPE tranche : rien à gagner, même « non vérifiée » par ailleurs.
+    expect(pendingBdnbCriteria(['annee'], [{ anneeConstructionAdeme: 1986, criteria: [{ key: 'annee', status: 'confirmed' }] }])).toEqual([]);
+    expect(pendingBdnbCriteria(['niveaux', 'lots'], [{ criteria: [{ key: 'niveauxTotal', status: 'unverified' }, { key: 'lots', status: 'confirmed' }] }])).toEqual(['niveaux']);
+    expect(pendingBdnbCriteria(['annee'], [])).toEqual([]);
+  });
+  test('année saisie 1986, DPE avec année exacte 1986 : ni bandeau ni bouton', async ({ page }) => {
+    await page.goto('/shortlist/q-annee-tranchee');
+    await expect(page.locator('[data-testid="result-card"]')).toHaveCount(1);
+    await expect(page.getByTestId('refine-bar')).toHaveCount(0);
+    await expect(page.getByTestId('refine-criteria')).toHaveCount(0);
+    await expect(page.getByTestId('refine-button')).toHaveCount(0);
+  });
+  test('année saisie mais DPE à période seulement : bandeau « applique-la » et bouton', async ({ page }) => {
+    await page.goto('/shortlist/q-annee-periode');
+    await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-la pour affiner.");
+    await expect(page.getByTestId('refine-button')).toBeVisible();
+  });
+  test('un seul critère masculin saisi : « applique-le »', async ({ page }) => {
+    await page.goto('/shortlist/q-niveaux-seul');
+    await expect(page.getByTestId('refine-criteria')).toHaveText('Tu as indiqué le nombre de niveaux : applique-le pour affiner.');
+  });
+});

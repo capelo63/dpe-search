@@ -125,7 +125,7 @@ test('cas Bien\'ici (parcours réel, aucun appel BDNB) : 6 cartes, « 2 diagnost
   // Critères contredits affichés ; étage confirmé ; données du bâtiment non demandées -> non vérifié + bandeau pour les appliquer.
   await expect(fissiaux).toContainText('Contredit');
   await expect(fissiaux).toContainText('Rez-de-chaussée');
-  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-les pour affiner.");
+  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-la pour affiner.");
   await expect(deiss).toContainText('Non vérifié');
 
   // La date est corrigeable dans « Affiner les filtres » : quand elle correspond (Impasse Fissiaux), le sous-titre ne la nomme plus.
@@ -1026,7 +1026,7 @@ test('classement qui change après le clic quand un critère BDNB est saisi (ann
   await bdnbScript(page, '13204_CLA2_00001', [{ status: 200, body: [bdnbRow({ annee_construction: 1950 })] }]);
   const { body } = await createQuery(page, { consoEp: 163, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15, anneeConstruction: 1950 });
   await page.goto(`/shortlist/${body.queryId}`);
-  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-les pour affiner.");
+  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-la pour affiner.");
   const cards = page.locator('[data-testid="result-card"]');
   await expect(cards).toHaveCount(2);
   expect(await bdnbCount(page, '13204_CLA1_00001')).toBe(0);

@@ -192,7 +192,14 @@ export const COPY = {
     refineLoading: 'Récupération des données du bâtiment…',
     refineDone: 'Classement affiné avec les données du bâtiment.',
     refineDoneUnchanged: "Données du bâtiment ajoutées. Le classement n'a pas changé : aucun de tes critères n'en dépend.",
-    refineCriteria: (list: string) => `Tu as indiqué ${list} : applique-les pour affiner.`,
+    // Le pronom s'accorde : « applique-la » (un seul critère féminin), « applique-le » (un seul masculin), « applique-les » (plusieurs).
+    refineCriterion: {
+      annee: { text: "l'année", feminine: true },
+      niveaux: { text: 'le nombre de niveaux', feminine: false },
+      lots: { text: 'le nombre de lots', feminine: false },
+    } as Record<'annee' | 'niveaux' | 'lots', { text: string; feminine: boolean }>,
+    refineCriteria: (items: string[], singleFeminine: boolean) =>
+      `Tu as indiqué ${items.join(', ').replace(/, ([^,]*)$/, ' et $1')} : applique-${items.length > 1 ? 'les' : singleFeminine ? 'la' : 'le'} pour affiner.`,
     buildingError: 'Données du bâtiment indisponibles, réessaie.',
     buildingRateLimited: 'Trop de demandes aux données du bâtiment en ce moment : réessaie dans une minute.',
     buildingReused: 'Reprises de ta recherche précédente',
