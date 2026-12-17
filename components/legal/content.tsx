@@ -122,8 +122,8 @@ export const CONFIDENTIALITE = {
   intro: (
     <>
       <P>
-        {LEGAL.siteName} collecte le minimum de données nécessaire au fonctionnement du service. Les captures d'écran importées ne
-        quittent jamais ton appareil.{LEGAL.datePublication ? ` Dernière mise à jour : ${LEGAL.datePublication}.` : ''}
+        {LEGAL.siteName} collecte le minimum de données nécessaire au fonctionnement du service. L'image d'une capture d'écran importée
+        ne quitte jamais ton appareil.{LEGAL.datePublication ? ` Dernière mise à jour : ${LEGAL.datePublication}.` : ''}
       </P>
       <P>
         <B>Responsable du traitement :</B> {LEGAL.editeurNom}, entrepreneur individuel (coordonnées dans les mentions légales).
@@ -179,8 +179,11 @@ export const CONFIDENTIALITE = {
       title: 'Import par capture d\'écran',
       body: (
         <P>
-          La lecture d'une capture d'annonce se fait sur ton appareil, dans ton navigateur. L'image n'est ni envoyée, ni stockée : seules
-          les valeurs que tu valides dans le récapitulatif (consommation, GES, surface, etc.) sont utilisées pour la recherche.
+          La lecture d'une capture d'annonce se fait sur ton appareil, dans ton navigateur. L'image n'est ni envoyée, ni stockée. Seuls
+          des noms de communes lus sur la capture (du texte, jamais l'image) sont envoyés à notre serveur, pour vérifier à quelle commune
+          correspond un code postal lu ; ils ne sont pas enregistrés par l'application. Comme toute requête, elle peut figurer dans les
+          journaux techniques de l'hébergeur (voir « Durées de conservation »). Seules les valeurs que tu valides dans le récapitulatif
+          (consommation, GES, surface, etc.) sont utilisées pour la recherche.
         </P>
       ),
     },
@@ -328,7 +331,8 @@ export const CGU = {
       body: (
         <P>
           La fonction d'import lit une capture que tu fournis, sur ton appareil. Tu confirmes avoir le droit de l'utiliser pour ta
-          recherche personnelle. L'image n'est pas conservée. Tu vérifies chaque valeur lue avant de lancer la recherche.
+          recherche personnelle. L'image n'est pas conservée et n'est pas envoyée ; seuls des noms de communes lus (du texte) sont
+          transmis à notre serveur pour vérification. Tu vérifies chaque valeur lue avant de lancer la recherche.
         </P>
       ),
     },

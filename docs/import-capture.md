@@ -4,11 +4,11 @@ Un visiteur dépose (ou colle) une capture d'écran d'annonce ; on en lit **uniq
 
 ## Principes
 
-- **L'image ne quitte jamais l'appareil** : aucun envoi réseau, aucun stockage (ni sessionStorage, ni localStorage, ni serveur), aucun log. Elle reste en mémoire ; l'URL d'objet de l'aperçu est révoquée à la sortie du récap et le worker est terminé après la lecture.
+- **L'image ne quitte jamais l'appareil** : aucun envoi de l'image, aucun stockage (ni sessionStorage, ni localStorage, ni serveur), aucun log. **Seule exception : du texte.** Quand un code postal est lu à côté de noms de commune, ces noms (lettres seules, ≤ 8 par code, ≤ 6 codes) partent vers notre propre route `GET /api/communes?verify=` pour vérification ; elle ne les journalise ni ne les enregistre (aucun `console`, aucune base). Ils figurent dans l'URL de la requête, donc potentiellement dans les journaux techniques de l'hébergeur (Vercel), comme toute requête. Elle reste en mémoire ; l'URL d'objet de l'aperçu est révoquée à la sortie du récap et le worker est terminé après la lecture.
 - **On ne copie rien de l'annonce** : le schéma de sortie (`ExtractedDpeSchema`, Zod `.strict()`) ne contient que des nombres, une date, un code postal à 5 chiffres et un type (`maison` | `appartement`). Aucun texte libre (jamais un nom de commune, de quartier ou d'adresse).
 - **On ne devine jamais** : valeur illisible ou hors plage = `null`, signalée « non lu » sur le récap.
 - **Chaque valeur porte une fiabilité** : `ancre` (rattachée à une unité/un libellé), `repli` (déduite par position → « à vérifier »), `absent`.
-- **Rien ne part sans confirmation** : l'écran « On a lu ça sur ta capture, c'est bon ? » est obligatoire avant le parcours de questions.
+- **Rien n'est enregistré sans confirmation** : l'écran « On a lu ça sur ta capture, c'est bon ? » est obligatoire avant le parcours de questions.
 - Les classes A–G ne sont pas extraites ; sans conso **ni** GES (kWh et kg CO₂), aucune recherche n'est lancée (message dédié → « Changer d'image » / « Je saisis les valeurs moi-même »).
 
 ## Fonctionnement

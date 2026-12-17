@@ -577,7 +577,7 @@ test('aucune requête sortante ne porte l’image ni ne vise un domaine externe 
   }
 });
 
-test('OCR réel sur une image synthétique : valeurs lues, « à vérifier » en repli, rien ne sort du navigateur', async ({ page }) => {
+test('OCR réel sur une image synthétique : valeurs lues, « à vérifier » en repli, l’image ne sort pas du navigateur', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');
   // Image dessinée ici : fausses étiquettes, aucune marque ni interface réelle.
@@ -615,6 +615,10 @@ test('OCR réel sur une image synthétique : valeurs lues, « à vérifier » en
   expect(seen.filter((r) => !r.url.startsWith(base) && !r.url.startsWith('blob:') && !r.url.startsWith('data:'))).toEqual([]);
   expect(seen.filter((r) => r.method !== 'GET' && r.method !== 'HEAD')).toEqual([]);
   expect(seen.some((r) => r.url.includes('/ocr/v1/fra.traineddata.gz'))).toBe(true); // moteur auto-hébergé
+  // Seule sortie permise : la vérification de noms de communes (texte, query-string courte, jamais de corps ni d'image).
+  for (const r of seen.filter((q) => q.url.startsWith(base) && q.url.includes('/api/')))
+    expect(r.url.length).toBeLessThan(600), expect(r.body).toBeNull();
+  await expect(page.getByText("Ton image reste dans ton navigateur, et rien n'est enregistré avant ton accord.")).toBeVisible();
 });
 
 test('OCR réel sur une page d’annonce synthétique (carte avec prix en k € et numéros, sous-titre, agence à Paris) : 13004 lu, jamais le bruit de la carte ni l’agence', async ({ page }) => {
