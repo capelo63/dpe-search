@@ -276,21 +276,23 @@ test('BDNB : plusieurs bâtiments à une adresse — une maison prend le réside
 
 test('BDNB : enrichBuilding choisit le bâtiment d’une maison dans la réponse ; la clé de cache distingue maison et appartement', async () => {
   clearBdnbCache();
-  const body = rows.map((r) => ({ ...r, hauteur_mean: 5, annee_construction: 2008, nb_log_rnc: null, libelle_adr_principale_ban: 'x', classe_bilan_dpe: null }));
+  const body = rows.map((r) => ({ ...r, cle_interop_adr_principale_ban: '77449_1530_00009', hauteur_mean: 5, annee_construction: 2008, nb_log_rnc: null, libelle_adr_principale_ban: 'x', classe_bilan_dpe: null }));
   const { result: maison } = await withFetch(() => json(body), () => enrichBuilding('77449', '77449_1530_00009', 'maison'));
   expect(maison?.batimentGroupeId).toBe('grande');
   expect(maison?.nbNiveau).toBe(2);
   const { result: defaut, urls } = await withFetch(() => json(body), () => enrichBuilding('77449', '77449_1530_00009'));
   expect(defaut?.batimentGroupeId).toBe('petite');
-  expect(urls[0].searchParams.get('select')).toContain('usage_principal_bdnb_open');
-  expect(urls[0].searchParams.get('code_commune_insee')).toBe('eq.77449');
+  // Deux requêtes (table de liaison, puis données) : la seconde porte les champs utilisés et le filtre sur l'adresse principale.
+  expect(urls).toHaveLength(2);
+  expect(urls[1].searchParams.get('select')).toContain('usage_principal_bdnb_open');
+  expect(urls[1].searchParams.get('cle_interop_adr_principale_ban')).toBe('in.(77449_1530_00009)');
   // Cache : une recherche « maison » ne réutilise pas le résultat d'un appartement à la même adresse.
   clearBdnbCache();
   const target = [{ codeInsee: '77449', identifiantBan: '77449_1530_00009' }];
   const first = await withFetch(() => json(body), () => enrichBuildingsDetailed(target, { typeBien: null }));
   const second = await withFetch(() => json(body), () => enrichBuildingsDetailed(target, { typeBien: 'maison' }));
-  expect(first.urls).toHaveLength(1);
-  expect(second.urls).toHaveLength(1);
+  expect(first.urls).toHaveLength(2); // table de liaison + données
+  expect(second.urls).toHaveLength(2);
   const out = [...second.result.outcomes.values()][0];
   expect(out.status === 'found' && out.value.batimentGroupeId).toBe('grande');
   clearBdnbCache();
@@ -299,7 +301,7 @@ test('BDNB : enrichBuilding choisit le bâtiment d’une maison dans la réponse
 test('BDNB : budget de temps — passé le délai, plus aucune requête ; les clés restantes sont des échecs (jamais « absent »)', async () => {
   clearBdnbCache();
   const targets = Array.from({ length: 6 }, (_, i) => ({ codeInsee: '77449', identifiantBan: `77449_${i}_00001` }));
-  const { result, urls } = await withFetch(async () => { await new Promise((r) => setTimeout(r, 40)); return json([]); }, () => enrichBuildingsDetailed(targets, { concurrency: 1, budgetMs: 70 }));
+  const { result, urls } = await withFetch(async () => { await new Promise((r) => setTimeout(r, 40)); return json([]); }, () => enrichBuildingsDetailed(targets, { concurrency: 1, budgetMs: 70, batchSize: 1 }));
   expect(urls.length).toBeLessThan(6);
   const failed = [...result.outcomes.values()].filter((o) => o.status === 'failed');
   expect(failed.length).toBe(6 - urls.length);

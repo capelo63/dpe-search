@@ -2,6 +2,7 @@
 // timeout sur clé d'adresse seule, nb_log vs nb_log_rnc) découverts pendant
 // la vérification API.
 const BDNB_BASE = 'https://api.bdnb.io/v1/bdnb/donnees/batiment_groupe_complet';
+const BDNB_REL_ADRESSE = 'https://api.bdnb.io/v1/bdnb/donnees/rel_batiment_groupe_adresse';
 const USER_AGENT = 'dpe-search/0.1 (+contact: contact@whereislebien.fr)';
 
 export type BdnbEnrichment = {
@@ -134,33 +135,110 @@ function parseRetryAfter(value: string | null): number | null {
 }
 
 /**
- * Enrichit un candidat ADEME via la jointure identifiant_ban (ADEME) <->
- * cle_interop_adr_principale_ban (BDNB). codeInsee doit toujours être fourni
- * en plus de la clé d'adresse : filtrer sur cle_interop_adr_principale_ban
- * seul cause un timeout 500 (colonne non indexée seule sur cette vue large).
+ * Enrichit UN candidat ADEME (cas « Voir le bâtiment ») : lot d'une seule clé de enrichBatch. `codeInsee` n'est plus
+ * envoyé (l'ancienne requête sur la vue large l'exigeait pour éviter un timeout) : il reste dans la clé de cache et de plan.
  * Une réponse en erreur lève BdnbHttpError (jamais « aucun bâtiment »).
  */
 export async function enrichBuilding(
-  codeInsee: string,
+  _codeInsee: string,
   identifiantBan: string,
-  typeBien?: 'maison' | 'appartement' | null
+  typeBien?: 'maison' | 'appartement' | null,
+  /** Heure (ms) au-delà de laquelle aucune requête ne doit encore tourner : garde l'appel sous le maxDuration de la route. */
+  hardDeadline?: number,
+  onRequest?: () => void
 ): Promise<BdnbEnrichment | null> {
-  const url = new URL(BDNB_BASE);
-  url.searchParams.set('code_commune_insee', `eq.${codeInsee}`);
-  url.searchParams.set('cle_interop_adr_principale_ban', `eq.${identifiantBan}`);
-  url.searchParams.set(
-    'select',
-    'batiment_groupe_id,libelle_adr_principale_ban,hauteur_mean,annee_construction,nb_log,nb_log_rnc,nb_niveau,surface_emprise_sol,classe_bilan_dpe,usage_principal_bdnb_open'
-  );
+  const found = await enrichBatch([identifiantBan], typeBien, hardDeadline, onRequest);
+  return found.get(identifiantBan) ?? null;
+}
 
+/** L'API BDNB plafonne chaque réponse à 10 lignes (en-tête `x-max-items-per-call: 10`) ; `limit` et `Range` sont ignorés. */
+export const BDNB_PAGE_SIZE = 10;
+/** Pages lues au plus par requête groupée (garde-fou contre une boucle ; 10 pages = 100 lignes pour au plus ~8 clés). */
+const BDNB_MAX_PAGES = 10;
+/** Clés d'adresse par lot (voir docs/api-notes.md « Regroupement des clés »). */
+export const BDNB_BATCH_SIZE = 5;
+
+/** Lit toutes les pages (10 lignes) d'une requête triée : on s'arrête à la première page incomplète. */
+async function getAllPages<T>(url: URL, hardDeadline?: number, onRequest?: () => void): Promise<T[]> {
+  const rows: T[] = [];
+  for (let page = 0; page < BDNB_MAX_PAGES; page++) {
+    if (page > 0) url.searchParams.set('offset', String(page * BDNB_PAGE_SIZE));
+    onRequest?.();
+    const body = (await getJson(url, hardDeadline)) as T[];
+    const list = Array.isArray(body) ? body : [];
+    rows.push(...list);
+    if (list.length < BDNB_PAGE_SIZE) return rows;
+  }
+  throw new BdnbHttpError(0, `BDNB : plus de ${BDNB_MAX_PAGES * BDNB_PAGE_SIZE} lignes pour un lot, lecture interrompue`);
+}
+
+/**
+ * Bâtiments d'un LOT de clés d'adresse, en 2 requêtes (chacune paginée si elle dépasse 10 lignes) :
+ *  1. table de liaison : `cle_interop_adr=in.(clés)` → identifiants de bâtiment par clé ;
+ *  2. données : `batiment_groupe_id=in.(ids)` en gardant `cle_interop_adr_principale_ban=in.(clés)` (une adresse
+ *     rattachée à un bâtiment dont elle n'est pas l'adresse principale n'en donne pas les données).
+ * Renvoie une entrée par clé (`null` = aucun bâtiment). Une erreur HTTP lève BdnbHttpError : tout le lot est en échec.
+ */
+export async function enrichBatch(
+  identifiantsBan: string[],
+  typeBien?: 'maison' | 'appartement' | null,
+  hardDeadline?: number,
+  onRequest?: () => void
+): Promise<Map<string, BdnbEnrichment | null>> {
+  const keys = [...new Set(identifiantsBan)];
+  const result = new Map<string, BdnbEnrichment | null>(keys.map((k) => [k, null]));
+  if (keys.length === 0) return result;
+  const inKeys = `in.(${keys.join(',')})`;
+
+  const rel = new URL(BDNB_REL_ADRESSE);
+  rel.searchParams.set('cle_interop_adr', inKeys);
+  rel.searchParams.set('select', 'cle_interop_adr,batiment_groupe_id');
+  rel.searchParams.set('order', 'cle_interop_adr,batiment_groupe_id'); // tri stable : sans lui, la pagination peut sauter ou répéter des lignes
+  const links = await getAllPages<{ cle_interop_adr: string; batiment_groupe_id: string }>(rel, hardDeadline, onRequest);
+  const ids = [...new Set(links.map((l) => l.batiment_groupe_id).filter(Boolean))];
+  if (ids.length === 0) return result;
+
+  const url = new URL(BDNB_BASE);
+  url.searchParams.set('batiment_groupe_id', `in.(${ids.join(',')})`);
+  url.searchParams.set('cle_interop_adr_principale_ban', inKeys);
+  url.searchParams.set('select', `${BDNB_SELECT},cle_interop_adr_principale_ban`);
+  url.searchParams.set('order', 'batiment_groupe_id');
+  const rows = await getAllPages<RawBdnbLine & { cle_interop_adr_principale_ban?: string }>(url, hardDeadline, onRequest);
+  const byKey = new Map<string, RawBdnbLine[]>();
+  for (const r of rows) {
+    const k = r.cle_interop_adr_principale_ban;
+    if (!k || !result.has(k)) continue;
+    const list = byKey.get(k) ?? [];
+    if (!list.some((x) => x.batiment_groupe_id === r.batiment_groupe_id)) list.push(r);
+    byKey.set(k, list);
+  }
+  for (const [k, list] of byKey) {
+    const picked = pickBuilding(list, typeBien);
+    result.set(k, picked ? normalizeBdnbLine(picked) : null);
+  }
+  return result;
+}
+
+/** Champs réellement utilisés (normalizeBdnbLine, pickBuilding). */
+const BDNB_SELECT =
+  'batiment_groupe_id,libelle_adr_principale_ban,hauteur_mean,annee_construction,nb_log,nb_log_rnc,nb_niveau,surface_emprise_sol,classe_bilan_dpe,usage_principal_bdnb_open';
+
+async function getJson(url: URL, hardDeadline?: number): Promise<unknown> {
   // Délai maximal : la BDNB coupe ses requêtes lentes à ~10 s (« statement timeout ») ; au-delà, on abandonne cette clé.
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(BDNB_REQUEST_TIMEOUT_MS) });
+  const timeout = hardDeadline == null ? BDNB_REQUEST_TIMEOUT_MS : Math.min(BDNB_REQUEST_TIMEOUT_MS, Math.max(500, hardDeadline - Date.now()));
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(timeout) });
   if (!res.ok) {
     throw new BdnbHttpError(res.status, `BDNB ${res.status}: ${await res.text()}`, parseRetryAfter(res.headers.get('retry-after')));
   }
-  const body = (await res.json()) as RawBdnbLine[];
-  const picked = pickBuilding(body, typeBien);
-  return picked ? normalizeBdnbLine(picked) : null;
+  return res.json();
+}
+
+/**
+ * « 500 / 57014 : canceling statement due to statement timeout » : la base de la BDNB a coupé la requête (charge ponctuelle).
+ * Temporaire : un nouvel essai court a de bonnes chances d'aboutir (contrairement à un 4xx).
+ */
+export function isStatementTimeout(err: unknown): boolean {
+  return err instanceof BdnbHttpError && err.status === 500 && /57014/.test(err.message);
 }
 
 const BDNB_REQUEST_TIMEOUT_MS = 15_000;
@@ -213,8 +291,10 @@ export type EnrichOptions = {
   retryDelayMs?: number;
   /** Nombre de nouveaux essais après un 429 (défaut 2). */
   maxRetries?: number;
-  /** Requêtes simultanées (défaut 5). */
+  /** Lots simultanés (défaut 5). */
   concurrency?: number;
+  /** Clés d'adresse par lot de requêtes (défaut BDNB_BATCH_SIZE). */
+  batchSize?: number;
   /** Clés distinctes au plus (défaut BDNB_ENRICHMENT_LIMIT). */
   limit?: number;
   /** Type de bien de la recherche : pour une maison, choisit le bâtiment résidentiel individuel (cf. pickBuilding). */
@@ -230,6 +310,10 @@ export type EnrichOptions = {
 export const BDNB_BUDGET_MS = 40_000;
 
 const RETRY_MAX_WAIT_MS = 5000;
+/** Marge après BDNB_BUDGET_MS pour la dernière requête en cours : 40 s + 10 s < maxDuration (60 s). */
+const HARD_DEADLINE_MARGIN_MS = 10_000;
+/** Nouveaux essais après un 500/57014 de la BDNB (en plus du premier appel), dans le budget BDNB_BUDGET_MS. */
+const STATEMENT_TIMEOUT_RETRIES = 2;
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const envRetryDelay = () => {
   const v = Number(process.env.BDNB_RETRY_DELAY_MS);
@@ -241,7 +325,7 @@ export const targetKey = (t: { codeInsee: string; identifiantBan: string | null 
 /**
  * Enrichit les clés demandées, en minimisant les appels :
  *  - aucune requête pour une clé sans numéro de voie (cf. hasHouseNumber) ;
- *  - une seule requête par clé de bâtiment, même si plusieurs candidats la partagent ;
+ *  - clés dédoublonnées, regroupées en lots de BDNB_BATCH_SIZE : 2 requêtes par lot (cf. enrichBatch), lots en parallèle ;
  *  - cache mémoire par clé (24 h), absences comprises, JAMAIS les erreurs ;
  *  - au plus `limit` clés distinctes par appel.
  * Un 429 (quota ou débit) est reconnu : nouvel essai espacé (Retry-After si fourni, plafonné à 5 s, sinon délai
@@ -282,22 +366,39 @@ export async function enrichBuildingsDetailed(
     todo.push({ key, codeInsee: t.codeInsee, identifiantBan: t.identifiantBan });
   }
 
-  const lookup = async (item: { key: string; codeInsee: string; identifiantBan: string }): Promise<void> => {
+  type Item = { key: string; codeInsee: string; identifiantBan: string };
+  const batchSize = Math.max(1, opts.batchSize ?? BDNB_BATCH_SIZE);
+  const batches: Item[][] = [];
+  for (let i = 0; i < todo.length; i += batchSize) batches.push(todo.slice(i, i + batchSize));
+
+  const failAll = (items: Item[], o: BdnbOutcome) => {
+    for (const it of items) outcomes.set(it.key, o);
+  };
+
+  // Un lot = 2 requêtes (plus les pages au-delà de 10 lignes). Les essais (429, 57014) portent sur le LOT ; un lot en
+  // échec n'empêche pas les autres : ses clés seules sont « échec » (« réessaie »), jamais « absent ».
+  const lookupBatch = async (items: Item[]): Promise<void> => {
+    const bans = items.map((i) => i.identifiantBan);
+    const label = `${items.length} clé(s) dont ${bans[0]}`;
     if (state.rateLimited) {
-      outcomes.set(item.key, { status: 'failed', rateLimited: true, message: 'BDNB 429 : limite atteinte, requête non envoyée' });
+      failAll(items, { status: 'failed', rateLimited: true, message: 'BDNB 429 : limite atteinte, requête non envoyée' });
       return;
     }
     for (let attempt = 0; ; attempt++) {
       if (Date.now() > deadline) {
-        outcomes.set(item.key, { status: 'failed', rateLimited: false, message: 'BDNB : délai de la recherche dépassé, requête non envoyée' });
+        failAll(items, { status: 'failed', rateLimited: false, message: 'BDNB : délai de la recherche dépassé, requête non envoyée' });
         return;
       }
       try {
-        state.requests += 1;
-        const value = await enrichBuilding(item.codeInsee, item.identifiantBan, typeBien);
-        if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
-        cache.set(cacheKey(item.key), { at: Date.now(), value });
-        outcomes.set(item.key, value ? { status: 'found', value } : { status: 'absent' });
+        const found = await enrichBatch(bans, typeBien, deadline + HARD_DEADLINE_MARGIN_MS, () => {
+          state.requests += 1;
+        });
+        if (cache.size + items.length >= CACHE_MAX_ENTRIES) cache.clear();
+        for (const it of items) {
+          const value = found.get(it.identifiantBan) ?? null;
+          cache.set(cacheKey(it.key), { at: Date.now(), value });
+          outcomes.set(it.key, value ? { status: 'found', value } : { status: 'absent' });
+        }
         return;
       } catch (err) {
         const e = err as Error;
@@ -307,17 +408,31 @@ export async function enrichBuildingsDetailed(
             continue;
           }
           state.rateLimited = true;
-          console.warn(`[lib/bdnb] 429 persistant pour identifiant_ban=${item.identifiantBan} après ${attempt + 1} essai(s) : arrêt des requêtes restantes`);
-          outcomes.set(item.key, { status: 'failed', rateLimited: true, message: e.message });
+          console.warn(`[lib/bdnb] 429 persistant pour ${label} après ${attempt + 1} essai(s) : arrêt des requêtes restantes`);
+          failAll(items, { status: 'failed', rateLimited: true, message: e.message });
           return;
         }
         if (err instanceof BdnbHttpError && isDefinitiveRejection(err.status)) {
-          console.warn(`[lib/bdnb] clé refusée (HTTP ${err.status}) pour identifiant_ban=${item.identifiantBan} : traitée comme « pas de données »`);
-          outcomes.set(item.key, { status: 'rejected', httpStatus: err.status, message: e.message });
+          if (items.length > 1) {
+            // Une clé du lot est peut-être la cause : on les reprend une à une pour ne pas condamner les autres.
+            console.warn(`[lib/bdnb] lot refusé (HTTP ${err.status}) pour ${label} : reprise clé par clé`);
+            for (const it of items) await lookupBatch([it]);
+            return;
+          }
+          console.warn(`[lib/bdnb] clé refusée (HTTP ${err.status}) pour identifiant_ban=${bans[0]} : traitée comme « pas de données »`);
+          failAll(items, { status: 'rejected', httpStatus: err.status, message: e.message });
           return;
         }
-        console.warn(`[lib/bdnb] enrichissement échoué pour identifiant_ban=${item.identifiantBan} : ${e.message}`);
-        outcomes.set(item.key, { status: 'failed', rateLimited: false, message: e.message });
+        if (isStatementTimeout(err) && attempt < STATEMENT_TIMEOUT_RETRIES) {
+          const wait = Math.min(Math.max(baseDelay, 1000), 2000); // attente courte : 1 à 2 s
+          if (Date.now() + wait < deadline) {
+            console.warn(`[lib/bdnb] statement timeout (57014) pour ${label} : nouvel essai ${attempt + 1}/${STATEMENT_TIMEOUT_RETRIES} dans ${wait} ms`);
+            await sleep(wait);
+            continue;
+          }
+        }
+        console.warn(`[lib/bdnb] enrichissement échoué pour ${label} : ${e.message}`);
+        failAll(items, { status: 'failed', rateLimited: false, message: e.message });
         return;
       }
     }
@@ -325,12 +440,12 @@ export async function enrichBuildingsDetailed(
 
   let next = 0;
   const worker = async () => {
-    while (next < todo.length) {
-      const item = todo[next++];
-      await lookup(item);
+    while (next < batches.length) {
+      const items = batches[next++];
+      await lookupBatch(items);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, worker));
   return { outcomes, requests: state.requests, rateLimited: state.rateLimited };
 }
 

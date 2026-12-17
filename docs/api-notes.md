@@ -142,6 +142,52 @@ qs=code_insee_ban:13201 AND etiquette_dpe:D AND conso_5_usages_par_m2_ep:[160 TO
 
 → 200, résultats cohérents.
 
+### « 500 / 57014 : canceling statement due to statement timeout » (observé en production, décembre 2026)
+
+La base de la BDNB coupe ses requêtes lentes (`500`, corps `{"code":"57014", … "canceling statement due to statement timeout"}`) : **c'est une panne temporaire côté BDNB, pas une erreur de notre requête**. Cas relevé dans les journaux : `63113_2605_00002` (2 boulevard Lavoisier, Clermont-Ferrand), alors que la même requête rejouée à la main répond 200 en 2,6 à 8 s (la charge varie).
+
+Comportement de `lib/bdnb.ts` :
+- **500 avec le code 57014** : jusqu'à **2 nouveaux essais** (3 appels au plus) avec une attente courte (1 à 2 s), seulement tant que le budget `BDNB_BUDGET_MS` (40 s) n'est pas épuisé ; chaque requête est plafonnée pour que l'ensemble reste sous le `maxDuration` de la route (60 s). Après les essais : échec « réessaie », jamais « absent », rien d'enregistré ni mis en cache.
+- Les autres 5xx, un délai dépassé : un seul essai, échec « réessaie ». `429` : nouvel essai espacé (`Retry-After`), puis arrêt. 4xx autre que 408 et 429 : « pas de données de bâtiment » (refus, rien d'enregistré).
+
+**Requête allégée (deux requêtes ciblées au lieu de la vue large).** Avant : `batiment_groupe_complet?code_commune_insee=eq.<insee>&cle_interop_adr_principale_ban=eq.<clé>`. Après :
+1. `rel_batiment_groupe_adresse?cle_interop_adr=eq.<clé>&select=batiment_groupe_id` (table de liaison, indexée sur la clé d'adresse : ~0,4 à 0,7 s) ;
+2. `batiment_groupe_complet?batiment_groupe_id=in.(<ids>)&cle_interop_adr_principale_ban=eq.<clé>&select=<champs utilisés>` (~0,4 à 0,9 s).
+
+Le filtre sur l'adresse **principale** est conservé à l'étape 2 : sans lui, une adresse rattachée à un bâtiment dont elle n'est pas l'adresse principale en renverrait les données (20 rue de Bagnolet, Paris 20e → bâtiment du 64 rue Planchat). Mêmes résultats qu'avant sur les quatre adresses testées. Le code INSEE n'est plus envoyé.
+
+Mesures (lecture seule, UA générique, 2 passages chacun ; « avant » = requête unique, « après » = les deux requêtes) :
+
+| Adresse (clé) | Avant | Après | Résultat |
+|---|---|---|---|
+| 2 boulevard Lavoisier, Clermont-Ferrand (`63113_2605_00002`) | 2,6 s ; 2,8 s (8,3 s au premier appel) | 1,3 s ; 0,6 s | trouvé (1974, 5 niveaux, 13 logements) |
+| 20 rue de Bagnolet, Paris 20e (`75120_0626_00020`) | 2,3 s ; 1,0 s | 0,4 s ; 0,4 s | absent (adresse non principale), identique |
+| 10 cours Lafayette, Lyon 3e (`69383_4095_00010`) | 2,1 s ; 1,0 s | 0,4 s ; 0,4 s | trouvé (1943, 7 niveaux, 11 logements) |
+| 1 place de l'Hôtel de Ville, Ambert (`63003_1090_00001`) | 2,3 s ; 0,8 s | 0,4 s ; 0,4 s | trouvé (1955, 4 niveaux, 4 logements) |
+
+⚠️ **Coût en quota** de cette étape : deux requêtes HTTP par bâtiment au lieu d'une, soit jusqu'à 50 requêtes pour un « Affiner » (25 bâtiments au plus). Réglé par le regroupement des clés ci-dessous.
+
+### Regroupement des clés : « Affiner » en lots (décembre 2026)
+
+`lib/bdnb.ts::enrichBatch` interroge un **lot** de clés d'adresse avec les mêmes deux requêtes, filtres `in.(…)` :
+1. `rel_batiment_groupe_adresse?cle_interop_adr=in.(k1,k2,…)&select=cle_interop_adr,batiment_groupe_id&order=cle_interop_adr,batiment_groupe_id` ;
+2. `batiment_groupe_complet?batiment_groupe_id=in.(ids)&cle_interop_adr_principale_ban=in.(k1,k2,…)&select=<champs utilisés>,cle_interop_adr_principale_ban&order=batiment_groupe_id` (le filtre sur l'adresse principale est conservé ; la clé renvoyée sert à répartir les lignes par adresse).
+
+⚠️ **Piège découvert à la mesure : l'API BDNB plafonne chaque réponse à 10 lignes** (en-tête `x-max-items-per-call: 10`, `content-range: 0-9/*`). `limit=100` et `Range: 0-99` sont ignorés ; au-delà de 10 lignes la réponse est **tronquée sans erreur** (40 clés d'un coup : 10 liens seulement, 7 à 9 lignes de données). Il faut donc **paginer** par `&offset=10`, `&offset=20`… (vérifié : `content-range: 10-19/*`) avec un **`order=` stable** (sans tri, les pages peuvent sauter ou répéter des lignes). `getAllPages` lit les pages tant qu'une page est pleine (10 lignes), 10 pages au plus. Une adresse peut avoir plusieurs bâtiments : il y a plus de liens que de clés (25 clés réelles de Clermont-Ferrand : 32 liens, 27 lignes de données, 23 clés avec un bâtiment).
+
+**Taille de lot.** Taille d'URL : aucune limite atteinte (40 clés : 810 octets pour la liaison, 1 240 pour les données, HTTP 200 ; 25 clés : 703 octets au plus). Temps par requête : 0,5 à 0,9 s, indépendant du nombre de clés (1 à 40). La vraie contrainte est le plafond de 10 lignes : plus le lot est grand, plus il y a de pages. Mesure sur les mêmes 25 clés réelles, lots séquentiels : 4 clés/lot = 14 requêtes ; **5 = 10** ; 8 = 12 ; 10 = 10 (mais un lot en échec en emporte 10). **Lot retenu : 5 clés** (`BDNB_BATCH_SIZE`) : 2 requêtes par lot dans le cas courant, et un lot en échec ne touche que 5 adresses. Les lots partent en parallèle (5 à la fois) dans le budget de 40 s.
+
+Mesures « Affiner » sur 25 clés réelles (lecture seule, UA générique, 5 requêtes en parallèle, mêmes 27 lignes obtenues) :
+
+| | Requêtes HTTP | Temps |
+|---|---|---|
+| Avant (2 requêtes par clé) | 50 | 5,3 s |
+| Après (5 lots de 5) | 10 | 1,0 s |
+
+Nombre de requêtes par « Affiner » : **2 par lot** + 1 par page supplémentaire (plus de 10 liens ou de 10 lignes dans un lot), soit en général **10 pour 25 bâtiments** (au lieu de 50), 2 pour 1 à 5 bâtiments. « Voir le bâtiment » (1 clé) : 2 requêtes. Quota de l'offre Open relevé dans les en-têtes : `x-quota-limit: 10000` (mensuel), `x-rate-limit-limit: 120` (par minute) ; chaque page compte pour une requête. `requests` (réponse de la route) = requêtes HTTP réellement envoyées, essais et pages compris.
+
+Comportement par lot : un lot qui échoue (57014 après 2 nouveaux essais, 5xx, délai) rend « échec » pour **ses clés seulement** (« réessaie », rien d'enregistré ni mis en cache) ; les autres lots sont affichés et enregistrés. Un 4xx hors 408/429 sur un lot est repris clé par clé (seule la clé fautive est « refusée »). Un 429 persistant arrête les lots restants. Un lot sans lien d'adresse n'envoie que la requête de liaison. Les clés en double sont dédoublonnées ; le cache (par clé de bâtiment, 24 h, absences comprises) est inchangé : un bâtiment déjà trouvé n'est jamais redemandé.
+
 ### Champs confirmés à mapper
 
 | Usage | Champ ADEME |
@@ -297,4 +343,4 @@ Mesure (lecture seule, 20 clés d'adresse de maisons) : 11 clés renvoient 1 bâ
 ## Limites de temps (mesurées)
 
 - ADEME : 0,4 à 1,3 s par page de 2 000 lignes ; 3 pages au plus (6 000 lignes).
-- BDNB : médiane 0,9 à 1,3 s par clé, queue à 4-5 s (premier appel) et « statement timeout » à ~10 s sur certaines clés. Chaque requête est abandonnée à 15 s ; un appel d'enrichissement (25 clés, 5 en parallèle) a un budget de 40 s (`BDNB_BUDGET_MS`), les clés restantes sont des échecs rejouables. Les routes `POST /api/queries` et `POST /api/queries/[id]/enrich` déclarent `maxDuration = 60` (plafond du plan Hobby de Vercel sans Fluid Compute ; à relever, jusqu'à 300 s, sur un plan qui le permet — non vérifié depuis ce dépôt).
+- BDNB : médiane 0,9 à 1,3 s par clé (avant le regroupement ; depuis, 0,5 à 0,9 s par requête de lot), queue à 4-5 s (premier appel) et « statement timeout » à ~10 s sur certaines clés. Chaque requête est abandonnée à 15 s ; un appel d'enrichissement (25 clés, 5 en parallèle) a un budget de 40 s (`BDNB_BUDGET_MS`), les clés restantes sont des échecs rejouables. Les routes `POST /api/queries` et `POST /api/queries/[id]/enrich` déclarent `maxDuration = 60` (plafond du plan Hobby de Vercel sans Fluid Compute ; à relever, jusqu'à 300 s, sur un plan qui le permet — non vérifié depuis ce dépôt).
