@@ -5,6 +5,7 @@ import { formatDate, type Criterion } from '@/lib/scoring';
 import type { CandidateGroup } from '@/lib/group';
 import { COPY } from '@/lib/copy';
 import { hasMapPosition } from '@/lib/geo-france';
+import { anneeAffichee } from '@/lib/annee-affichee';
 import { Button } from './Button';
 
 /**
@@ -68,13 +69,9 @@ export function ResultCard({
   const style = PROBABILITY_STYLES[candidate.level];
   const noNumber = !hasStreetNumber(candidate.adresse);
 
-  const annee = candidate.bdnbAnneeConstruction ?? candidate.anneeConstructionAdeme;
+  const annee = anneeAffichee(candidate);
   const facts = [
-    annee != null
-      ? { label: 'Construit en', value: String(annee) }
-      : candidate.periodeConstruction
-        ? { label: 'Période', value: candidate.periodeConstruction }
-        : null,
+    annee ? { label: annee.kind === 'annee' ? 'Construit en' : 'Période', value: annee.value } : null,
     !isHouse && candidate.bdnbNbNiveau != null ? { label: 'Étages', value: String(candidate.bdnbNbNiveau) } : null,
     !isHouse && candidate.bdnbNbLots != null ? { label: 'Logements', value: String(candidate.bdnbNbLots) } : null,
   ].filter((f): f is { label: string; value: string } => f !== null);

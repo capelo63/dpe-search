@@ -8,6 +8,7 @@ import { toTitleCase, streetOnly, hasStreetNumber } from '@/lib/format-address';
 import { COPY } from '@/lib/copy';
 import { initialMapCenter } from '@/lib/map-center';
 import { hasMapPosition } from '@/lib/geo-france';
+import { anneeAffichee } from '@/lib/annee-affichee';
 
 // Tuiles IGN Plan v2, Géoplateforme, licence ouverte — aucune clé requise.
 // ⚠️ Piège vérifié empiriquement (curl direct, tuiles réelles récupérées) :
@@ -34,7 +35,7 @@ function popupHtml(c: ScoredCandidate, rank: number): string {
       <div style="font-weight:800;margin-bottom:4px">${rank}. ${escapeHtml(adresse)}</div>
       ${approx ? `<div style="font-style:italic">${escapeHtml(COPY.results.approxPosition)}</div>` : ''}
       <div>DPE ${escapeHtml(c.consoEp?.toString() ?? '–')} kWh/m²/an · ${escapeHtml(c.emissionGes?.toString() ?? '–')} kgCO2/m²/an</div>
-      <div>Nb niveaux : ${c.bdnbNbNiveau ?? '–'} · Nb lots : ${c.bdnbNbLots ?? '–'} · Année : ${c.bdnbAnneeConstruction ?? '–'}</div>
+      <div>Nb niveaux : ${c.bdnbNbNiveau ?? '–'} · Nb lots : ${c.bdnbNbLots ?? '–'} · ${anneeAffichee(c)?.kind === 'periode' ? 'Période' : 'Année'} : ${escapeHtml(anneeAffichee(c)?.value ?? '–')}</div>
       <div style="margin-top:6px;display:flex;gap:10px">
         ${streetView ? `<a href="${streetView}" target="_blank" rel="noreferrer">Street View</a>` : ''}
         <a href="${pappers}" target="_blank" rel="noreferrer">Pappers</a>

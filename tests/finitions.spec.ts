@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { COPY } from '../lib/copy';
 import { pendingBdnbCriteria } from '../lib/enrich-plan';
+import { anneeAffichee } from '../lib/annee-affichee';
 
 // Finitions : textes et conditions d'affichage corrigés après essais réels. Fixtures synthétiques (valeurs inventées).
 
@@ -52,5 +53,25 @@ test.describe('bandeau « Tu as indiqué … : applique-… pour affiner »', ()
   test('un seul critère masculin saisi : « applique-le »', async ({ page }) => {
     await page.goto('/shortlist/q-niveaux-seul');
     await expect(page.getByTestId('refine-criteria')).toHaveText('Tu as indiqué le nombre de niveaux : applique-le pour affiner.');
+  });
+});
+
+// ---------- 6. Bulle de la carte : l'année du DPE ----------
+test.describe('bulle de la carte', () => {
+  test('année affichée : BDNB, sinon année exacte du DPE, sinon période du DPE', () => {
+    const base = { bdnbAnneeConstruction: null, anneeConstructionAdeme: null, periodeConstruction: null };
+    expect(anneeAffichee({ ...base, bdnbAnneeConstruction: 1990, anneeConstructionAdeme: 1986 })).toEqual({ kind: 'annee', value: '1990' });
+    expect(anneeAffichee({ ...base, anneeConstructionAdeme: 1986 })).toEqual({ kind: 'annee', value: '1986' });
+    expect(anneeAffichee({ ...base, periodeConstruction: '1975-1988' })).toEqual({ kind: 'periode', value: '1975-1988' });
+    expect(anneeAffichee(base)).toBeNull();
+  });
+  test('la bulle reprend l’année du DPE (pas « Année : – »), ou sa période', async ({ page }) => {
+    await page.goto('/shortlist/q-annee-tranchee');
+    await page.getByRole('button', { name: 'Voir sur la carte' }).first().click();
+    await expect(page.locator('.maplibregl-popup')).toContainText('Année : 1986');
+    await expect(page.locator('.maplibregl-popup')).not.toContainText('Année : –');
+    await page.goto('/shortlist/q-annee-periode');
+    await page.getByRole('button', { name: 'Voir sur la carte' }).first().click();
+    await expect(page.locator('.maplibregl-popup')).toContainText('Période : 1975-1988');
   });
 });
