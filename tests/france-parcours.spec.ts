@@ -129,6 +129,24 @@ test('sources : La Poste (Base officielle des codes postaux, Licence Ouverte 2.0
   expect(SOURCES_NOTICE).toContain('La Poste, Base officielle des codes postaux (Licence Ouverte 2.0)');
 });
 
+test('GET /api/communes?verify= : un code postal n’est un lieu que si un mot lu à côté est le nom de SA commune', async ({ request }) => {
+  const verify = async (list: unknown) => request.get(`/api/communes?verify=${encodeURIComponent(JSON.stringify(list))}`);
+  const ok = await verify([
+    { codePostal: '31000', noms: ['toulouse'] }, // bon nom
+    { codePostal: '18000', noms: ['g lg', 'rte'] }, // bruit : « Bourges » n'a pas été lu
+    { codePostal: '42000', noms: ['saint etienne', 'etienne'] }, // accents et tirets indifférents
+    { codePostal: '71270', noms: ['varennes'] }, // le code existe, pas ce nom
+    { codePostal: '64000', noms: ['lyon'] }, // un autre nom de commune
+  ]);
+  expect(ok.status()).toBe(200);
+  expect((await ok.json()).verified).toEqual(['31000', '42000']);
+  expect((await (await verify([{ codePostal: '71270', noms: ['charette varennes'] }])).json()).verified).toEqual(['71270']);
+  for (const bad of [[{ codePostal: '3100', noms: ['toulouse'] }], [{ codePostal: '31000', noms: ['Toulouse 2'] }], [{ codePostal: '31000', noms: ['ab'] }], Array.from({ length: 7 }, () => ({ codePostal: '31000', noms: ['toulouse'] })), 'x']) {
+    expect((await verify(bad)).status(), JSON.stringify(bad)).toBe(400);
+  }
+  expect((await request.get('/api/communes?verify=pas-du-json')).status()).toBe(400);
+});
+
 test('GET /api/communes : publique, suggestions et libellés, entrées invalides refusées', async ({ request }) => {
   const r = await request.get('/api/communes?q=marseille');
   expect(r.status()).toBe(200);

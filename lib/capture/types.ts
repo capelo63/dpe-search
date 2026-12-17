@@ -46,6 +46,12 @@ export const ExtractedDpeSchema = z
     nbNiveaux: z.number().int().min(1).max(60).nullable().default(null),
     /** Code postal à 5 chiffres du bien (« Paris 20e » → 75020, « 31000 Toulouse » → 31000) ; sa validité est vérifiée par /api/communes. */
     codePostal: z.string().regex(/^\d{5}$/).nullable().default(null),
+    /**
+     * Codes postaux lus à côté de mots qui pourraient être leur commune (hors arrondissements de Paris, Lyon, Marseille) :
+     * TRANSITOIRE, jamais enregistré. `readCapture` les vérifie auprès de /api/communes (le nom doit être celui de la
+     * commune du code), en retient au plus un dans `codePostal`, puis vide cette liste.
+     */
+    lieuCandidats: z.array(z.object({ codePostal: z.string().regex(/^\d{5}$/), noms: z.array(z.string().regex(/^[a-z ]{3,40}$/)).max(8) }).strict()).max(6).default([]),
     /** Type de bien lu (« maison », « villa » / « appartement », « studio », « T3 »…). */
     typeBien: z.enum(['maison', 'appartement']).nullable().default(null),
     reliability: z

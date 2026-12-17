@@ -347,40 +347,56 @@ for (const width of [375, 530]) {
   });
 }
 
-test('lieu ambigu (arrondissements 4e et 5e cités) : message dédié, pas « valeur déduite de la position des chiffres »', async ({ page }) => {
+test('lieu incohérent (arrondissements 4e et 5e cités) : rien n’est proposé, message dédié, pas « valeur déduite de la position des chiffres »', async ({ page }) => {
   await seedDraft(page, {
     raw: '',
-    parsed: { conso: 161, ges: 24, codePostal: '13004', confidence: 0.75 },
-    capture: { reliability: { ...REL_OK, arrondissement: 'repli', codePostal: 'repli' }, arrondissementsCites: [4, 5] },
+    parsed: { conso: 161, ges: 24, confidence: 0.75 },
+    capture: { reliability: { ...REL_OK, arrondissement: 'absent', codePostal: 'absent' }, arrondissementsCites: [4, 5] },
   });
   await page.waitForURL(/step=recap/);
-  await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite deux arrondissements (4e et 5e) : vérifie lequel est le bon.');
-  await expect(page.getByTestId('recap-check-help')).toHaveCount(0); // seul le lieu est « à vérifier »
+  await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite deux arrondissements (4e et 5e) : choisis le bon.');
+  await expect(page.getByTestId('lieu-chip')).toHaveCount(0); // aucun lieu proposé
+  await expect(page.getByTestId('recap-lieu')).not.toContainText('on te le demandera ensuite');
+  await expect(page.getByTestId('recap-check-help')).toHaveCount(0);
   // Le message est collé à la ligne Lieu (juste en dessous, avant les autres champs), pas relégué sous la liste.
   const rowBox = (await page.getByTestId('recap-lieu').boundingBox())!;
   const msgBox = (await page.getByTestId('recap-arrondissement-ambigu').boundingBox())!;
   expect(msgBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
   expect(msgBox.y - (rowBox.y + rowBox.height)).toBeLessThan(24);
-  // Le lieu reste modifiable (saisie assistée) : on remplace le code retenu, le message disparaît.
-  await expect(page.getByTestId('lieu-chip')).toContainText('13004');
-  await page.getByRole('button', { name: /Retirer/ }).click();
+  // L'utilisateur choisit le bon lieu : le message disparaît.
   await page.getByTestId('recap-lieu').getByRole('combobox').fill('13005');
   await page.getByTestId('lieu-suggestions').getByRole('option').first().click();
   await expect(page.getByTestId('lieu-chip')).toContainText('13005');
   await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveCount(0);
 });
 
-test('lieu ambigu + autre champ « à vérifier » : message dédié ET bandeau sans le lieu', async ({ page }) => {
+test('lieu incohérent parmi trois arrondissements : « plusieurs arrondissements », liste en clair', async ({ page }) => {
   await seedDraft(page, {
     raw: '',
-    parsed: { conso: 148, ges: 32, codePostal: '13001', confidence: 0.75 },
-    capture: { reliability: { ...REL_OK, consoKwh: 'repli', arrondissement: 'repli', codePostal: 'repli' }, arrondissementsCites: [1, 4, 5] },
+    parsed: { conso: 148, ges: 32, confidence: 0.75 },
+    capture: { reliability: { ...REL_OK, consoKwh: 'repli', arrondissement: 'absent', codePostal: 'absent' }, arrondissementsCites: [1, 4, 5] },
   });
   await page.waitForURL(/step=recap/);
-  await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite plusieurs arrondissements (1er, 4e et 5e) : vérifie lequel est le bon.');
+  await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite plusieurs arrondissements (1er, 4e et 5e) : choisis le bon.');
   const help = page.getByTestId('recap-check-help');
   await expect(help).toContainText('Consommation');
   await expect(help).not.toContainText('Lieu');
+});
+
+test('code postal lu à côté d’un nom : vérifié auprès de la table des communes (bon nom → lu ; bruit de carte → non lu ; deux communes → non lu)', async ({ page }) => {
+  await readViaUi(page, { ...extracted({ typeBien: 'appartement' }, { typeBien: 'ancre' }), lieuCandidats: [{ codePostal: '31000', noms: ['toulouse'] }, { codePostal: '18000', noms: ['g lg'] }] });
+  await expect(page.getByTestId('lieu-chip')).toHaveCount(1);
+  await expect(page.getByTestId('lieu-chip')).toContainText('31000');
+  await expect(page.getByTestId('recap-lieu')).toHaveAttribute('data-reliability', 'ancre');
+  await page.goto('/');
+  // Le bruit seul (« 18000 » à côté de lettres sans rapport) n'est jamais un lieu, même si 18000 existe dans la table (Bourges).
+  await readViaUi(page, { ...extracted({ typeBien: 'appartement' }, { typeBien: 'ancre' }), lieuCandidats: [{ codePostal: '18000', noms: ['g lg', 'ter'] }] });
+  await expect(page.getByTestId('lieu-chip')).toHaveCount(0);
+  await expect(page.getByTestId('recap-lieu')).toContainText('on te le demandera ensuite');
+  await expect(page.getByTestId('recap-lieu')).toHaveAttribute('data-reliability', 'absent');
+  await page.goto('/');
+  await readViaUi(page, { ...extracted({}, {}), lieuCandidats: [{ codePostal: '31000', noms: ['toulouse'] }, { codePostal: '64000', noms: ['pau'] }] });
+  await expect(page.getByTestId('lieu-chip')).toHaveCount(0); // deux lieux incohérents : rien
 });
 
 test('fichier non image (type MIME trompeur) : refusé par les octets magiques', async ({ page }) => {
@@ -599,6 +615,60 @@ test('OCR réel sur une image synthétique : valeurs lues, « à vérifier » en
   expect(seen.filter((r) => !r.url.startsWith(base) && !r.url.startsWith('blob:') && !r.url.startsWith('data:'))).toEqual([]);
   expect(seen.filter((r) => r.method !== 'GET' && r.method !== 'HEAD')).toEqual([]);
   expect(seen.some((r) => r.url.includes('/ocr/v1/fra.traineddata.gz'))).toBe(true); // moteur auto-hébergé
+});
+
+test('OCR réel sur une page d’annonce synthétique (carte avec prix en k € et numéros, sous-titre, agence à Paris) : 13004 lu, jamais le bruit de la carte ni l’agence', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('/');
+  // Image dessinée ici, valeurs inventées : aucune annonce, marque ni adresse réelles.
+  const b64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 1500;
+    c.height = 750;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#e8e6df';
+    x.fillRect(0, 0, 1000, 750); // carte
+    x.fillStyle = '#fff';
+    x.fillRect(1000, 0, 500, 750); // fiche
+    x.fillStyle = '#c0173b';
+    x.font = 'bold 15px Arial';
+    for (const [t, px, py] of [['199k €', 60, 150], ['180k €', 430, 250], ['250k €', 640, 420], ['240k €', 440, 420], ['220k €', 250, 430]] as const) x.fillText(t, px, py);
+    x.fillStyle = '#555';
+    x.font = '13px Arial';
+    for (const [t, px, py] of [['24  11  237', 100, 260], ['21  14  33', 500, 170], ['18000', 560, 200], ['Rue de Provence', 420, 510], ['30 m', 940, 730]] as const) x.fillText(t, px, py);
+    x.fillStyle = '#111';
+    x.font = 'bold 24px Arial';
+    x.fillText('Achat appartement 7 pièces 75 m²', 1020, 70);
+    x.font = '18px Arial';
+    x.fillStyle = '#556';
+    x.fillText('13004 Marseille 4e (Quartier Test)', 1020, 100);
+    x.fillStyle = '#111';
+    x.font = 'bold 30px Arial';
+    x.fillText('215 000 €', 1020, 150);
+    x.font = '15px Arial';
+    x.fillText('T3 traversant 75 m² (carrez), immeuble des années 30.', 1020, 400);
+    x.fillText('Rue calme, Marseille 4e. Commerces et métro à pied.', 1020, 424);
+    x.fillStyle = '#333';
+    x.fillRect(1000, 650, 500, 100);
+    x.fillStyle = '#fff';
+    x.font = 'bold 16px Arial';
+    x.fillText('AGENCE TEST IMMO', 1030, 685);
+    x.font = '15px Arial';
+    x.fillText('71 boulevard Exemple - 75012 PARIS', 1030, 712);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await untilNavigated(page, () =>
+    page.setInputFiles('[data-testid=capture-file]', { name: 'page-synthetique.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') })
+  );
+  await page.waitForURL(/\/recherche/, { timeout: 150_000 });
+  await expect(page.getByTestId('capture-recap')).toBeVisible();
+  const chips = page.getByTestId('lieu-chip');
+  await expect(chips).toHaveCount(1);
+  await expect(chips).toContainText('13004');
+  await expect(chips).not.toContainText('18000');
+  await expect(chips).not.toContainText('75012');
+  await expect(page.locator('#recap-typebien')).toHaveValue('appartement');
+  await expect(page.locator('#recap-surface')).toHaveValue('75');
 });
 
 test('capture sans surface : la surface devient une question avant « Dernière étape » ; l’étage n’est pas redemandé', async ({ page }) => {

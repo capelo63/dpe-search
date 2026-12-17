@@ -13,6 +13,8 @@ export const normText = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, ''
 
 // ---------- Lieu ----------
 
+export type LieuCandidate = { codePostal: string; noms: string[] };
+
 export type LieuRead = {
   /** Code postal à 5 chiffres, ou null. « Paris 20e » → 75020, « Lyon 3e » → 69003, « Marseille 4e » → 13004. */
   codePostal: string | null;
@@ -22,6 +24,12 @@ export type LieuRead = {
   rel: Rel;
   /** Arrondissements de Marseille cités quand la page se contredit (≥ 2, ordre croissant) ; vide sinon. */
   cited: number[];
+  /**
+   * Codes postaux (autres que les arrondissements de Paris, Lyon, Marseille) lus à côté de mots qui pourraient être leur
+   * commune : à vérifier auprès de /api/communes (le nom doit être celui de la commune de ce code), car l'OCR lit aussi du
+   * bruit. Rempli seulement quand aucun arrondissement n'est lu ; jamais proposé tel quel.
+   */
+  candidates: LieuCandidate[];
 };
 
 const ARRONDISSEMENTS: Record<string, { max: number; cp: (n: number) => string; label: string }> = {
@@ -32,35 +40,48 @@ const ARRONDISSEMENTS: Record<string, { max: number; cp: (n: number) => string; 
 
 /** Codes des arrondissements de Marseille, Paris et Lyon : valides par construction (pas besoin de la table). */
 export const BIG_CITY_CODE = /^(?:130(?:0[1-9]|1[0-6])|750(?:0[1-9]|1\d|20)|75116|6900[1-9])$/;
+const BIG_CITY_OF = (cp: string): 'marseille' | 'paris' | 'lyon' => (cp.startsWith('13') ? 'marseille' : cp.startsWith('75') ? 'paris' : 'lyon');
 
 /** Code postal métropolitain (01 à 95, Corse comprise) ou d'outre-mer (97, 98). */
 const POSTAL_SHAPE = /^(?:0[1-9]|[1-8]\d|9[0-5]|97|98)\d{3}$/;
 
 /** Lignes d'adresse postale (agence : « 24 rue … 13007 Marseille 7e ») : elles ne décrivent pas le bien. */
-const STREET = /\b(rue|avenue|av\.|boulevard|bd|chemin|impasse|cours|traverse|allee|place|quai)\b/;
+export const STREET = /\b(rue|avenue|av\.|boulevard|bd|chemin|impasse|cours|traverse|allee|place|quai)\b/;
 /** Un nombre à 5 chiffres précédé d'un de ces mots est une référence, un numéro, un montant… jamais un code postal. */
 const NOT_A_CODE_BEFORE = /(?:ref|reference|n°|no|num|numero|id|mandat|dossier|tel|telephone|siret|siren|rcs|dpe|ademe)\W*$/;
-const NOT_A_CODE_AFTER = /^\s*(?:€|eur\b|euros?\b|m\s*[²2]|kwh|kg\b|%|\/)/;
+const NOT_A_CODE_AFTER = /^\s*(?:€|eur\b|euros?\b|m\s*[²2]|kwh|kg\b|%|\/|k\b)/;
+const SEP = '[\\s,()\\-–·|:]';
 
-/** Mots collés à un nombre de 5 chiffres qui ne sont pas un nom de commune. */
-const NOT_A_NAME = new Set(['et', 'ou', 'puis', 'avec', 'pour', 'soit', 'annonce', 'prix', 'code', 'lot', 'bien', 'page', 'offre', 'visite', 'agence', 'honoraires', 'charges']);
+type Hit = { cp: string; src: string; titre: boolean; arr: number | null };
 
-type Hit = { cp: string; src: string; strong: boolean; arr: number | null };
+/** Mots lus juste avant / après un code (lettres seulement), pour reconnaître le nom de la commune. */
+function wordsAround(t: string, index: number): { before: string[]; after: string[] } {
+  const bm = t.slice(Math.max(0, index - 48), index).match(new RegExp(`((?:[a-z][a-z'’-]*${SEP}+){1,4})$`));
+  const before = bm ? bm[1].match(/[a-z][a-z'’-]*/g) ?? [] : [];
+  const am = t.slice(index + 5, index + 53).match(new RegExp(`^(?:${SEP}*[a-z][a-z'’-]*){1,4}`));
+  const after = am ? am[0].match(/[a-z][a-z'’-]*/g) ?? [] : [];
+  return { before, after };
+}
+
+const phrase = (ws: string[]) => ws.join(' ').replace(/['’-]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**
- * Cherche le lieu dans des lignes de texte.
- *  - « Paris 20e », « Lyon 3e », « Marseille 4e » (et « Marseille (4e) ») → code postal de l'arrondissement, lu ;
- *  - un code postal d'arrondissement (75020, 69003, 13004) → lu ;
- *  - un autre code postal à 5 chiffres collé à un nom de commune (« 31000 Toulouse », « Saint-Étienne 42000 ») → lu ;
- *  - un code à 5 chiffres isolé → « à vérifier », et seulement si la page n'en donne aucun autre ;
- *  - un nom de quartier (« Père Lachaise - Réunion ») n'est jamais pris pour une commune : seuls un nombre
- *    d'arrondissement ou un code postal sont reconnus.
- * `streetFilter` : ignore les lignes d'adresse postale (capture d'une page d'annonce avec le pied de page de l'agence).
+ * Cherche le lieu dans des lignes de texte. Règles (une capture de page d'annonce est pleine de bruit : carte, prix,
+ * numéros, pied de page de l'agence) :
+ *  - SEULS un arrondissement écrit (« Paris 20e », « Lyon 3e », « Marseille 4e ») ou un code d'arrondissement accompagné
+ *    du nom de sa ville (« 13004 Marseille ») sont lus d'emblée ; un code seul (« 13004 », « 18000 ») n'est JAMAIS un lieu ;
+ *  - « 13004 Marseille 4e (Cinq Avenues) » (code + ville + arrondissement, le sous-titre d'une annonce) l'emporte sur les
+ *    simples mentions du texte ;
+ *  - plusieurs lieux incohérents : rien n'est proposé (« non lu ») ;
+ *  - un autre code postal n'est lu que s'il est collé au nom de SA commune : l'appelant vérifie `candidates`
+ *    auprès de /api/communes ; sans nom de commune vérifié, il est écarté ;
+ *  - un nom de quartier (« Père Lachaise - Réunion ») n'est jamais pris pour une commune.
+ * `streetFilter` : ignore les lignes d'adresse postale (agence).
  * `bareArrondissement` : « 4e arrondissement » seul (texte collé) → Marseille, ou Paris / Lyon si le texte les cite.
  */
 export function readLieu(lines: string[], opts: { streetFilter?: boolean; bareArrondissement?: boolean } = {}): LieuRead {
-  const strongHits: Hit[] = [];
-  const bareHits: Hit[] = [];
+  const hits: Hit[] = [];
+  const generic: LieuCandidate[] = [];
   const all = normText(lines.join('\n'));
   for (const raw of lines) {
     const t = normText(raw);
@@ -68,7 +89,10 @@ export function readLieu(lines: string[], opts: { streetFilter?: boolean; bareAr
     for (const m of t.matchAll(/\b(marseille|paris|lyon)[\s,(–-]*(\d{1,2})\s*(?:(?:er|e|eme)\b|°)(?!\s*etage)/g)) {
       const city = ARRONDISSEMENTS[m[1]];
       const n = Number(m[2]);
-      if (n >= 1 && n <= city.max) strongHits.push({ cp: city.cp(n), src: `« ${city.label} ${n}${n === 1 ? 'er' : 'e'} »`, strong: false, arr: m[1] === 'marseille' ? n : null });
+      if (n < 1 || n > city.max) continue;
+      const cp = city.cp(n);
+      const titre = new RegExp(`${cp}${SEP}*$`).test(t.slice(Math.max(0, m.index! - 14), m.index!)) || new RegExp(`^[^a-z0-9]*${cp}`).test(t.slice(m.index! + m[0].length, m.index! + m[0].length + 10));
+      hits.push({ cp, src: `« ${city.label} ${n}${n === 1 ? 'er' : 'e'} »`, titre, arr: m[1] === 'marseille' ? n : null });
     }
     for (const m of t.matchAll(/(?<!\d)(?<!\d[.,])(\d{5})(?!\d)(?![.,]\d)/g)) {
       const cp = m[1];
@@ -76,50 +100,54 @@ export function readLieu(lines: string[], opts: { streetFilter?: boolean; bareAr
       const before = t.slice(Math.max(0, m.index! - 14), m.index!);
       const after = t.slice(m.index! + 5);
       if (NOT_A_CODE_BEFORE.test(before) || NOT_A_CODE_AFTER.test(after)) continue;
-      const mars = cp.match(/^130(0[1-9]|1[0-6])$/);
+      const { before: wb, after: wa } = wordsAround(t, m.index!);
       if (BIG_CITY_CODE.test(cp)) {
-        strongHits.push({ cp, src: `code postal ${cp}`, strong: true, arr: mars ? Number(mars[1]) : null });
+        // Le code d'un arrondissement ne compte qu'avec le nom de sa ville à côté.
+        const city = BIG_CITY_OF(cp);
+        // « 13004 Marseille 4e » (sous-titre) ou « Marseille 4e (13004) » (fil d'Ariane) : le code accompagne sa ville et son arrondissement.
+        const titre = new RegExp(`^${SEP}*${city}${SEP}*\\d{1,2}\\s*(?:er|e|eme)\\b`).test(after) || new RegExp(`${city}${SEP}*\\d{1,2}\\s*(?:er|e|eme)${SEP}*$`).test(t.slice(Math.max(0, m.index! - 24), m.index!));
+        if (!titre && !wb.slice(-3).includes(city) && !wa.slice(0, 3).includes(city)) continue;
+        const mars = cp.match(/^130(0[1-9]|1[0-6])$/);
+        hits.push({ cp, src: `code postal ${cp}`, titre, arr: mars ? Number(mars[1]) : null });
         continue;
       }
-      // Autre commune : « 31000 Toulouse », « Saint-Etienne 42000 », « (31000) » collé à un nom → lu ; code isolé → à vérifier.
-      const nameBefore = before.match(/([a-z]{2,})[\s,(\-–]*$/);
-      const nameAfter = after.match(/^[\s,)\-–]*([a-z]{2,})/);
-      const named = /code\s*postal\s*:?\s*$/.test(before) || (nameBefore != null && !NOT_A_NAME.has(nameBefore[1])) || (nameAfter != null && !NOT_A_NAME.has(nameAfter[1]));
-      (named ? strongHits : bareHits).push({ cp, src: `code postal ${cp}`, strong: true, arr: null });
+      const noms = [...new Set([...Array.from({ length: wa.length }, (_, i) => phrase(wa.slice(0, i + 1))), ...Array.from({ length: wb.length }, (_, i) => phrase(wb.slice(i)))])]
+        .filter((p) => /^[a-z ]{3,40}$/.test(p) && p.split(' ').some((w) => w.length >= 3))
+        .slice(0, 8);
+      if (noms.length) generic.push({ codePostal: cp, noms });
     }
     if (opts.bareArrondissement) {
       for (const m of t.matchAll(/\b(\d{1,2})\s*(?:er|ere|e|eme)\s*arrondissement/g)) {
         const city = /\bparis\b/.test(all) && !/\bmarseille\b/.test(all) ? 'paris' : /\blyon\b/.test(all) && !/\bmarseille\b/.test(all) ? 'lyon' : 'marseille';
         const n = Number(m[1]);
-        if (n >= 1 && n <= ARRONDISSEMENTS[city].max) strongHits.push({ cp: ARRONDISSEMENTS[city].cp(n), src: `« ${n}e arrondissement »`, strong: false, arr: city === 'marseille' ? n : null });
+        if (n >= 1 && n <= ARRONDISSEMENTS[city].max) hits.push({ cp: ARRONDISSEMENTS[city].cp(n), src: `« ${n}e arrondissement »`, titre: false, arr: city === 'marseille' ? n : null });
       }
     }
   }
 
-  const hits = strongHits.length ? strongHits : bareHits;
-  if (!hits.length) return { codePostal: null, arrondissement: null, why: 'aucun lieu', rel: 'absent', cited: [] };
-  const distinct = [...new Set(hits.map((h) => h.cp))];
-  const bare = strongHits.length === 0;
-  if (distinct.length === 1) {
-    const h = hits[0];
-    return { codePostal: h.cp, arrondissement: h.arr, why: bare ? `${h.src} sans nom de commune : à vérifier` : h.src, rel: bare ? 'repli' : 'ancre', cited: [] };
+  if (!hits.length) {
+    const seen = new Set<string>();
+    const candidates = generic.filter((g) => (seen.has(g.codePostal) ? false : (seen.add(g.codePostal), true))).slice(0, 6);
+    return { codePostal: null, arrondissement: null, why: candidates.length ? `codes à vérifier auprès de la table des communes (${candidates.map((c) => c.codePostal).join(', ')})` : 'aucun lieu', rel: 'absent', cited: [], candidates };
   }
-  if (bare) return { codePostal: null, arrondissement: null, why: `plusieurs codes à 5 chiffres sans nom de commune (${distinct.join(', ')}) : rien deviné`, rel: 'absent', cited: [] };
-  // Ambigu : le code postal explicite l'emporte, sinon le lieu le plus cité ; toujours « à vérifier ».
-  const coded = hits.find((h) => h.strong);
-  const counts = new Map<string, number>();
-  for (const h of hits) counts.set(h.cp, (counts.get(h.cp) ?? 0) + 1);
-  const cp = coded ? coded.cp : [...counts.entries()].sort((x, y) => y[1] - x[1])[0][0];
-  const chosen = hits.find((h) => h.cp === cp)!;
-  const onlyMarseille = hits.every((h) => h.arr != null);
+  // Le sous-titre (« 13004 Marseille 4e ») passe avant les simples mentions du texte.
+  const titres = hits.filter((h) => h.titre);
+  const pool = titres.length ? titres : hits;
+  const distinct = [...new Set(pool.map((h) => h.cp))];
+  if (distinct.length === 1) {
+    const h = pool[0];
+    return { codePostal: h.cp, arrondissement: h.arr, why: titres.length ? `${h.src} (ville, arrondissement et code ensemble : sous-titre ou fil d'Ariane)` : h.src, rel: 'ancre', cited: [], candidates: [] };
+  }
+  // Incohérent : rien n'est proposé. Pour Marseille la liste des arrondissements cités reste connue (message du récap).
+  const onlyMarseille = pool.every((h) => h.arr != null);
   const names = onlyMarseille ? distinct.map((c) => Number(c.slice(3))).sort((a, b) => a - b).join(' et ') : distinct.join(' et ');
-  const noun = onlyMarseille ? 'arrondissements' : 'codes postaux';
   return {
-    codePostal: cp,
-    arrondissement: chosen.arr,
-    why: `${noun} discordants dans la page (${names}) : ${coded ? `retenu celui du ${coded.src}` : `retenu ${onlyMarseille ? Number(cp.slice(3)) : cp}`}, à vérifier`,
-    rel: 'repli',
+    codePostal: null,
+    arrondissement: null,
+    why: `${onlyMarseille ? 'arrondissements' : 'codes postaux'} discordants dans la page (${names}) : rien proposé`,
+    rel: 'absent',
     cited: onlyMarseille ? distinct.map((c) => Number(c.slice(3))).sort((a, b) => a - b) : [],
+    candidates: [],
   };
 }
 

@@ -90,7 +90,7 @@ export const COPY = {
       const ord = (n: number) => (n === 1 ? '1er' : `${n}e`);
       const list = cites.map(ord);
       const enumerated = list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list[list.length - 1]}` : list[0];
-      return `La page cite ${cites.length === 2 ? 'deux' : 'plusieurs'} arrondissements (${enumerated}) : vérifie lequel est le bon.`;
+      return `La page cite ${cites.length === 2 ? 'deux' : 'plusieurs'} arrondissements (${enumerated}) : choisis le bon.`;
     },
     energieFinaleLabel: 'Énergie finale totale annuelle',
     energieFinaleExample: 'kWh/an (ex. 7 415, le total du logement, pas par m²)',

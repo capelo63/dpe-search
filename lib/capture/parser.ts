@@ -8,7 +8,7 @@
 import type { CaptureField, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadingCandidate, Reliability } from './types';
 import { ExtractedDpeSchema, FIELDS } from './types';
 import { isEnergieFinaleValide } from '@/lib/energie-finale';
-import { pickSurface, readLieu, readTypeBien } from '@/lib/annonce-text';
+import { pickSurface, readLieu, readTypeBien, STREET } from '@/lib/annonce-text';
 
 // ---------- Plages de plausibilité (hors plage → null, sans erreur) ----------
 export function plausible(field: CaptureField, v: number, today = new Date()): boolean {
@@ -528,9 +528,21 @@ function parseDate(lines: W[][], words: W[] = lines.flat()): { v: string | null;
   return { v: null, why: 'aucune date de réalisation du DPE' };
 }
 
-/** Lieu (code postal) : « Marseille 4e », « Paris 20e », « 31000 Toulouse »… ; voir lib/annonce-text.ts. */
-function parseLieu(lines: W[][]) {
-  return readLieu(lines.map(lineText), { streetFilter: true });
+/**
+ * Lieu (code postal) : « 13004 Marseille 4e », « Paris 20e »… ; voir lib/annonce-text.ts.
+ * Adresses postales (pied de page de l'agence : « 71 boulevard … - 75012 PARIS ») : l'OCR coupe souvent la ligne en
+ * plusieurs morceaux, le mot « boulevard » n'est alors plus sur la même ligne que le code. On écarte donc tout mot situé
+ * près (en hauteur et en largeur) d'un mot de voie, avant de relire les lignes.
+ */
+function parseLieu(words: W[]) {
+  const streets = words.filter((w) => STREET.test(norm(w.text.replace(/[^\p{L}.]/gu, ''))));
+  // Même rangée (écart vertical < 0,6 hauteur de caractère) ; le code suit sa rue (jusqu'à ~45 hauteurs à droite du mot de voie).
+  const near = (w: W) =>
+    streets.some((s) => {
+      const h = Math.max(s.h, w.h);
+      return Math.abs(s.cy - w.cy) <= 0.6 * h && w.cx - s.cx <= 45 * h && s.cx - w.cx <= 12 * h;
+    });
+  return readLieu(groupLines(words.filter((w) => !near(w))).map(lineText));
 }
 
 // ---------- Panneaux, recoupement des occurrences, cohérence de classe ----------
@@ -839,7 +851,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   const niveaux = parseNiveaux(allLines, etage.v);
   const annee = parseAnnee(allLines);
   const date = parseDate(allLines, allWords);
-  const lieu = parseLieu(allLines);
+  const lieu = parseLieu(allWords);
   const typeBien = readTypeBien(allLines.map(lineText));
   const ef = parseEnergieFinale(allLines);
 
@@ -851,8 +863,9 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     anneeConstruction: annee.v,
     dateDpe: date.v && plausibleDate(date.v, today) ? date.v : null,
     arrondissement: lieu.arrondissement,
-    arrondissementsCites: lieu.arrondissement != null ? lieu.cited : [],
+    arrondissementsCites: lieu.cited,
     codePostal: lieu.codePostal,
+    lieuCandidats: lieu.candidates.map((c) => ({ codePostal: c.codePostal, noms: c.noms })),
     typeBien: typeBien.v,
     energieFinaleKwh: ef.v,
     nbNiveaux: niveaux.v,
@@ -959,6 +972,14 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
     out.reliability[f] = src.extracted.reliability[f];
     decisions.push({ ...(takeSecond ? d2 : d1), why: `[passe ${takeSecond ? 2 : 1}] ${(takeSecond ? d2 : d1).why.replace(/^\[passe [12]\] /, "")}` });
     if (src.extracted[f] != null) used.add(takeSecond ? 2 : 1);
+  }
+  // Codes à vérifier auprès de la table des communes : union des deux passes, sauf si un lieu est lu ou si une passe a vu des lieux discordants.
+  const discordant = [p1, p2].some((p) => /discordants/.test(p.decisions.find((d) => d.field === 'codePostal')?.why ?? ''));
+  if (out.codePostal != null || discordant) out.lieuCandidats = [];
+  else {
+    const byCp = new Map<string, Set<string>>();
+    for (const c of [...p1.extracted.lieuCandidats, ...p2.extracted.lieuCandidats]) for (const n of c.noms) byCp.set(c.codePostal, (byCp.get(c.codePostal) ?? new Set()).add(n));
+    out.lieuCandidats = [...byCp.entries()].slice(0, 6).map(([codePostal, noms]) => ({ codePostal, noms: [...noms].slice(0, 8) }));
   }
   if (out.consoKwh != null && out.gesKg != null && out.consoKwh <= out.gesKg) {
     out.reliability.consoKwh = out.reliability.gesKg = 'repli';

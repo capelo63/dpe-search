@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server';
-import { labelsForPostalCodes, placeSuggestions } from '@/lib/communes';
+import { labelsForPostalCodes, placeSuggestions, postalCodesWithMatchingName } from '@/lib/communes';
 
 // Saisie assistée « Où est le bien ? » : la table des communes (~1,2 Mo) reste côté serveur, le navigateur ne reçoit
 // que quelques suggestions. Route publique (le parcours de saisie l'est aussi), en lecture seule, sans donnée personnelle.
 //   GET /api/communes?q=saint etienne   → { suggestions: PlaceSuggestion[] }
 //   GET /api/communes?codes=75015,13004 → { labels: { '75015': 'Paris 15e', … } } (libellés des codes déjà choisis)
+//   GET /api/communes?verify=<JSON [{codePostal, noms}]> → { verified: ['31000'] } : codes dont la commune porte un de ces noms
+//   (lecture d'une capture : un code postal n'est un lieu que lu à côté du nom de sa commune)
 const MAX_QUERY = 40;
 const MAX_CODES = 25;
+const MAX_VERIFY_CODES = 6;
+const MAX_VERIFY_NAMES = 8;
 const NO_STORE = { 'Cache-Control': 'private, max-age=60' };
 
 export async function GET(request: Request) {
@@ -18,6 +22,21 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Codes postaux invalides' }, { status: 400 });
     }
     return NextResponse.json({ labels: labelsForPostalCodes(list) }, { headers: NO_STORE });
+  }
+  const verify = searchParams.get('verify');
+  if (verify != null) {
+    let list: { codePostal: string; noms: string[] }[];
+    try {
+      list = JSON.parse(verify);
+    } catch {
+      return NextResponse.json({ error: 'Requête invalide' }, { status: 400 });
+    }
+    const ok =
+      Array.isArray(list) &&
+      list.length <= MAX_VERIFY_CODES &&
+      list.every((c) => c && /^\d{5}$/.test(c.codePostal) && Array.isArray(c.noms) && c.noms.length <= MAX_VERIFY_NAMES && c.noms.every((n) => typeof n === 'string' && /^[a-z ]{3,40}$/.test(n)));
+    if (!ok) return NextResponse.json({ error: 'Requête invalide' }, { status: 400 });
+    return NextResponse.json({ verified: postalCodesWithMatchingName(list) }, { headers: NO_STORE });
   }
   const q = (searchParams.get('q') ?? '').trim();
   if (q.length > MAX_QUERY) return NextResponse.json({ error: 'Saisie trop longue' }, { status: 400 });

@@ -86,7 +86,7 @@ test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
     expect(ExtractedDpeSchema.safeParse(e).success).toBe(true);
     expect(ExtractedDpeSchema.safeParse({ ...e, texte: 'annonce' }).success).toBe(false);
     expect(Object.keys(e).sort()).toEqual(
-      ['anneeConstruction', 'arrondissement', 'arrondissementsCites', 'codePostal', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'nbNiveaux', 'reliability', 'surface', 'typeBien'].sort()
+      ['anneeConstruction', 'arrondissement', 'arrondissementsCites', 'codePostal', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'lieuCandidats', 'nbNiveaux', 'reliability', 'surface', 'typeBien'].sort()
     );
   });
 });
@@ -497,44 +497,29 @@ test.describe('Page d’annonce entière : zone « DIAGNOSTIC DE PERFORMANCE ÉN
     for (const v of [201, 300]) expect(plausible('gesKg', v), String(v)).toBe(false);
   });
 
-  test('arrondissements discordants (fil d’ariane « 4e (13004) » et titre « MARSEILLE 5E ») : valeur du code postal, « à vérifier »', () => {
+  test('fil d’ariane « Marseille 4e (13004) » et titre « MARSEILLE 5E » : le fil d’ariane (ville, arrondissement et code ensemble) l’emporte, lu', () => {
     const e = parseCapture(load('real-bienici-page-haut'), TODAY);
-    expect(e.extracted.arrondissement).toBe(4);
-    expect(e.extracted.reliability.arrondissement).toBe('repli');
-    expect(e.decisions.find((d) => d.field === 'arrondissement')!.why).toMatch(/discordants.*4 et 5/);
-    // Une seule mention (page avec le seul fil d’ariane) : « lu ».
+    expect(e.extracted).toMatchObject({ arrondissement: 4, codePostal: '13004', arrondissementsCites: [] });
+    expect(e.extracted.reliability.codePostal).toBe('ancre');
+    expect(e.decisions.find((d) => d.field === 'codePostal')!.why).toMatch(/sous-titre|fil d/);
     const d = parseCapture(load('real-bienici-page-diag'), TODAY);
-    expect(d.extracted.arrondissement).toBe(4);
+    expect(d.extracted).toMatchObject({ arrondissement: 4, codePostal: '13004' });
     expect(d.extracted.reliability.arrondissement).toBe('ancre');
   });
 
-  test('l’ambiguïté vue par UNE seule passe l’emporte à la fusion (l’autre passe n’a pas lu la seconde mention)', () => {
+  test('deux passes sur la même page : même lieu, fusion inchangée', () => {
     const o = load('real-bienici-page-haut');
     const p1 = parseCapture(o, TODAY);
     const p2 = parseCapture({ ...o, words: o.words.filter((w) => !/^(MARSEILLE|5E)$/.test(w.text)) }, TODAY);
-    expect(p2.extracted.reliability.arrondissement).toBe('ancre');
-    const m = mergeParse(p2, p1);
-    expect(m.extracted.reliability.arrondissement).toBe('repli');
-    expect(mergeParse(p1, p2).extracted.reliability.arrondissement).toBe('repli');
-  });
-
-  test('arrondissements cités : la liste (4 et 5) est exposée quand la page se contredit ; vide sinon ; conservée à la fusion', () => {
-    const o = load('real-bienici-page-haut');
-    const p1 = parseCapture(o, TODAY);
-    expect(p1.extracted.reliability.arrondissement).toBe('repli');
-    expect(p1.extracted.arrondissementsCites).toEqual([4, 5]);
-    // L'autre passe n'a lu que « 5e » : sa lecture est sans ambiguïté, mais celle de la passe 1 l'emporte à la fusion.
-    const p2 = parseCapture({ ...o, words: o.words.filter((w) => !/^(MARSEILLE|5E)$/.test(w.text)) }, TODAY);
-    expect(p2.extracted.arrondissementsCites).toEqual([]);
-    expect(mergeParse(p2, p1).extracted.arrondissementsCites).toEqual([4, 5]);
-    expect(mergeParse(p1, p2).extracted.arrondissementsCites).toEqual([4, 5]);
-    // Une seule mention : aucune liste.
-    expect(parseCapture(load('real-bienici-page-diag'), TODAY).extracted.arrondissementsCites).toEqual([]);
+    expect(p2.extracted.codePostal).toBe('13004');
+    expect(mergeParse(p2, p1).extracted).toMatchObject({ codePostal: '13004', arrondissementsCites: [] });
+    expect(mergeParse(p1, p2).extracted).toMatchObject({ codePostal: '13004', arrondissementsCites: [] });
   });
 
   test('l’adresse postale de l’agence (« 24 rue … 13007 Marseille 7e ») n’est pas un arrondissement du bien', () => {
     const e = parseCapture(load('real-bienici-page-diag'), TODAY);
-    expect(e.decisions.find((d) => d.field === 'arrondissement')!.why).not.toMatch(/7/);
+    expect(e.decisions.find((d) => d.field === 'codePostal')!.why).not.toMatch(/7/);
+    expect(e.extracted.codePostal).toBe('13004');
   });
 
   test('date « 24 septembre 2026 » sur deux lignes : l’année est cherchée sous le mois ; sans elle, la boîte de relecture est proposée', () => {
@@ -689,16 +674,20 @@ test.describe('France entière : fixtures synthétiques', () => {
     expect(e.reliability).toMatchObject({ codePostal: 'ancre', nbNiveaux: 'ancre' });
   });
 
-  test('commune rurale : « 71270 Charette-Varennes » lu, la référence « Réf. 18342 » ne l’est pas', () => {
+  test('commune rurale : « 71270 Charette-Varennes » est un candidat à vérifier auprès de la table (jamais proposé tel quel) ; la référence « Réf. 18342 » ne l’est pas', () => {
     const { extracted: e } = readAnnonce('rural');
-    expect(e).toMatchObject({ codePostal: '71270', typeBien: 'appartement', etage: 0, surface: 64.2 });
-    expect(e.reliability.codePostal).toBe('ancre');
+    expect(e).toMatchObject({ codePostal: null, typeBien: 'appartement', etage: 0, surface: 64.2 });
+    expect(e.reliability.codePostal).toBe('absent');
+    expect(e.lieuCandidats).toHaveLength(1);
+    expect(e.lieuCandidats[0].codePostal).toBe('71270');
+    expect(e.lieuCandidats[0].noms).toContain('charette varennes');
   });
 
   test('maison : « Maison 5 pièces » / « villa » → maison lue ; « Pau 64000 » ; le terrain (450 m²) n’est pas la surface', () => {
     const { extracted: e } = readAnnonce('maison');
-    expect(e).toMatchObject({ codePostal: '64000', typeBien: 'maison', surface: 118.4 });
-    expect(e.reliability).toMatchObject({ codePostal: 'ancre', typeBien: 'ancre' });
+    expect(e).toMatchObject({ codePostal: null, typeBien: 'maison', surface: 118.4 });
+    expect(e.lieuCandidats).toEqual([{ codePostal: '64000', noms: expect.arrayContaining(['pau']) }]);
+    expect(e.reliability.typeBien).toBe('ancre');
   });
 
   test('Marseille inchangé : « Marseille 4e », 13004, « 4e arrondissement » (texte collé) → arrondissement 4', () => {
@@ -733,23 +722,36 @@ test.describe('lieu : formes reconnues, rien d’inventé', () => {
     expect(lieu('Lyon 2e étage sans ascenseur').codePostal).toBeNull();
   });
 
-  test('n’importe quel code postal à 5 chiffres collé à un nom de commune, dans les deux sens', () => {
-    for (const [t, code] of [['31000 Toulouse', '31000'], ['Toulouse 31000', '31000'], ['Saint-Étienne (42000)', '42000'], ['2A: Ajaccio 20000', '20000'], ['Fort-de-France 97200', '97200'], ['Paris 75020', '75020']] as const) {
+  test('autre code postal collé à un nom (dans les deux sens) : jamais proposé tel quel, candidat à vérifier avec les mots voisins', () => {
+    for (const [t, code, nom] of [['31000 Toulouse', '31000', 'toulouse'], ['Toulouse 31000', '31000', 'toulouse'], ['Saint-Étienne (42000)', '42000', 'saint etienne'], ['Fort-de-France 97200', '97200', 'fort de france']] as const) {
       const r = lieu(t);
-      expect(r.codePostal, t).toBe(code);
-      expect(r.rel, t).toBe('ancre');
+      expect(r.codePostal, t).toBeNull();
+      expect(r.rel, t).toBe('absent');
+      expect(r.candidates, t).toEqual([{ codePostal: code, noms: expect.arrayContaining([nom]) }]);
     }
   });
 
-  test('code isolé : lu mais « à vérifier » ; plusieurs codes isolés : rien deviné', () => {
-    expect(lieu('Code : 31000')).toMatchObject({ codePostal: '31000', rel: 'repli' });
-    expect(lieu('31000\n75020 € ?')).toMatchObject({ codePostal: '31000', rel: 'repli' });
-    expect(lieu('31000 et 31100')).toMatchObject({ codePostal: null, rel: 'absent' });
+  test('code seul, sans nom lu à côté : jamais un lieu, pas même un candidat (bruit de carte, prix, numéros)', () => {
+    for (const t of ['18000', 'Code : 31000', '31000\n75020 € ?', '31000 et 31100', '180k € 18000 24 22 25708 G lg', '13004', 'F 13004 4e']) {
+      const r = lieu(t);
+      expect(r.codePostal, t).toBeNull();
+      expect(r.rel, t).toBe('absent');
+      expect(r.candidates.filter((c) => c.noms.some((n) => n.length > 3 && !/^(code|f)$/.test(n))), t).toEqual([]);
+    }
+  });
+
+  test('code d’arrondissement : lu seulement avec le nom de sa ville (« 13004 Marseille », « Paris 75020 », « Lyon 69003 »)', () => {
+    expect(lieu('13004 Marseille')).toMatchObject({ codePostal: '13004', arrondissement: 4, rel: 'ancre' });
+    expect(lieu('Paris 75020')).toMatchObject({ codePostal: '75020', rel: 'ancre' });
+    expect(lieu('Lyon, 69003')).toMatchObject({ codePostal: '69003', rel: 'ancre' });
+    expect(lieu('13004 Paris').codePostal).toBeNull(); // la mauvaise ville
+    expect(lieu('Code postal 13004').codePostal).toBeNull();
   });
 
   test('pas un code postal : référence, montant, surface, adresse d’agence, forme impossible', () => {
     for (const t of ['Réf. 31000', 'N° 31000', 'Mandat 31000', '12345 €', '31000 m²', '24 rue des Lilas 31000 Toulouse', '00123', '99999', '123456', '1 31000.5']) {
       expect(lieu(t).codePostal, t).toBeNull();
+      expect(lieu(t).candidates, t).toEqual([]);
     }
   });
 
@@ -759,23 +761,31 @@ test.describe('lieu : formes reconnues, rien d’inventé', () => {
     }
   });
 
-  test('lieux discordants : le code postal explicite l’emporte, « à vérifier » ; Marseille 4e et 5e : arrondissements cités', () => {
-    expect(lieu('Marseille 5e\nCode postal 13004')).toMatchObject({ codePostal: '13004', arrondissement: 4, rel: 'repli', cited: [4, 5] });
-    const mixte = lieu('Paris 20e\nLyon 3e (69003)');
-    expect(mixte).toMatchObject({ codePostal: '69003', rel: 'repli', cited: [] });
-    expect(mixte.why).toMatch(/codes postaux discordants/);
+  test('lieux incohérents : rien n’est proposé (« non lu ») ; Marseille 4e et 5e : les arrondissements cités restent connus', () => {
+    expect(lieu('Marseille 5e\n13004 Marseille')).toMatchObject({ codePostal: null, arrondissement: null, rel: 'absent', cited: [4, 5], candidates: [] });
+    const mixte = lieu('Paris 20e\nLyon 3e');
+    expect(mixte).toMatchObject({ codePostal: null, rel: 'absent', cited: [] });
+    expect(mixte.why).toMatch(/codes postaux discordants.*rien proposé/);
     // Un code isolé n'ébranle pas un lieu lu.
-    expect(lieu('Marseille 4e\nAnnonce 31000')).toMatchObject({ codePostal: '13004', rel: 'ancre' });
+    expect(lieu('Marseille 4e\nAnnonce 31000')).toMatchObject({ codePostal: '13004', rel: 'ancre', candidates: [] });
   });
 
-  test('fusion de deux passes : le lieu ambigu d’une passe reste « à vérifier »', () => {
-    const p1 = parseCapture(ocrOf('Marseille 5e\nCode postal 13004'), TODAY);
-    const p2 = parseCapture(ocrOf('Code postal 13004'), TODAY);
-    expect(p1.extracted.reliability.codePostal).toBe('repli');
-    expect(p2.extracted.reliability.codePostal).toBe('ancre');
-    expect(mergeParse(p2, p1).extracted).toMatchObject({ codePostal: '13004', arrondissementsCites: [4, 5] });
-    expect(mergeParse(p2, p1).extracted.reliability.codePostal).toBe('repli');
-    expect(mergeParse(p1, p2).extracted.reliability.codePostal).toBe('repli');
+  test('le sous-titre « 13004 Marseille 4e (…) » l’emporte sur une autre mention du texte', () => {
+    expect(lieu('Paris 5e\n13004 Marseille 4e (Cinq Avenues)')).toMatchObject({ codePostal: '13004', rel: 'ancre' });
+    expect(lieu('Proche Lyon 3e\nAchat immobilier à Marseille (13000)\n13004 Marseille 4e (Cinq Avenues)')).toMatchObject({ codePostal: '13004', rel: 'ancre' });
+    // Deux sous-titres qui se contredisent : rien.
+    expect(lieu('13004 Marseille 4e\n13005 Marseille 5e')).toMatchObject({ codePostal: null, cited: [4, 5] });
+  });
+
+  test('fusion de deux passes : un lieu incohérent vu par une passe reste « non lu »', () => {
+    const p1 = parseCapture(ocrOf('Marseille 5e\n13004 Marseille'), TODAY);
+    const p2 = parseCapture(ocrOf('13004 Marseille'), TODAY);
+    expect(p1.extracted).toMatchObject({ codePostal: null, arrondissementsCites: [4, 5] });
+    expect(p2.extracted).toMatchObject({ codePostal: '13004' });
+    for (const m of [mergeParse(p2, p1), mergeParse(p1, p2)]) {
+      expect(m.extracted).toMatchObject({ codePostal: null, arrondissementsCites: [4, 5], lieuCandidats: [] });
+      expect(m.extracted.reliability.codePostal).toBe('absent');
+    }
   });
 });
 
@@ -827,8 +837,9 @@ test.describe('texte collé (parseAnnonce)', () => {
   test('Paris, Lyon, commune rurale et maison : lieu, type, étage, étages, surface', () => {
     expect(parseAnnonce(annonce('paris'))).toMatchObject({ codePostal: '75020', typeBien: 'appartement', etage: 3, nbNiveaux: 4, surface: 26.83, conso: 212, ges: 41 });
     expect(parseAnnonce(annonce('lyon'))).toMatchObject({ codePostal: '69003', typeBien: 'appartement', etage: 5, nbNiveaux: 6, surface: 21.4 });
-    expect(parseAnnonce(annonce('rural'))).toMatchObject({ codePostal: '71270', typeBien: 'appartement', etage: 0 });
-    expect(parseAnnonce(annonce('maison'))).toMatchObject({ codePostal: '64000', typeBien: 'maison', surface: 118.4 });
+    // Un code postal hors arrondissements n'est lu qu'avec la table des communes (serveur) : le texte collé ne le propose pas seul.
+    expect(parseAnnonce(annonce('rural'))).toMatchObject({ codePostal: undefined, typeBien: 'appartement', etage: 0 });
+    expect(parseAnnonce(annonce('maison'))).toMatchObject({ codePostal: undefined, typeBien: 'maison', surface: 118.4 });
   });
 
   test('« 4e arrondissement » seul : Marseille par défaut, Paris ou Lyon si le texte les cite ; rien de lu sinon', () => {
@@ -850,3 +861,63 @@ test.describe('brouillon de capture', () => {
     expect(ancien.capture!.reliability.codePostal).toBe('repli');
   });
 });
+
+// ---------- Page d'annonce entière (carte + fiche + pied de page d'agence) : bruit de carte, prix en « k € », agence à Paris ----------
+// Mise en page inventée, valeurs inventées (aucune annonce réelle) : carte à gauche, fiche à droite.
+describe_layout();
+function describe_layout() {
+  const w = (text: string, x: number, y: number, h = 24, conf = 90) => ({ text, x0: x, y0: y, x1: x + Math.round(h * 0.55 * text.length), y1: y + h, conf });
+  const row = (text: string, x: number, y: number, h = 24) => {
+    let cx = x;
+    return text.split(' ').map((t) => {
+      const word = w(t, cx, y, h);
+      cx = word.x1 + Math.round(h * 0.4);
+      return word;
+    });
+  };
+  const map = [
+    ...row('199k €', 60, 190, 16), ...row('180k €', 540, 318, 16), ...row('250k €', 780, 535, 16), ...row('240k €', 550, 530, 16),
+    ...row('24 11 237 21 14 33', 120, 330, 14), ...row('18000', 700, 250, 14), ...row('25708 G lg', 900, 700, 12),
+    ...row('Rue de Provence', 530, 645, 14), ...row('30 m', 1180, 925, 12),
+  ];
+  const panel = (opts: { subtitle: boolean; description: boolean }) => [
+    ...row('Retour Achat immobilier à Marseille (13000)', 1280, 88, 16),
+    ...row('Achat appartement 7 pièces 75 m²', 1280, 138, 24),
+    ...(opts.subtitle ? row('13004 Marseille 4e (Quartier Test)', 1280, 168, 18) : []),
+    ...row('215 000 € 2 867 €/m²', 1280, 185, 26),
+    ...row('Réf. de l’annonce : 6b044a1470232', 1280, 660, 14),
+    ...(opts.description ? row('T3 traversant 75 m² (carrez), immeuble années 30, Marseille 4e.', 1280, 747, 15) : []),
+    // Pied de page d'agence à Paris : l'OCR coupe la ligne (« 75012 PARIS » légèrement plus bas que « boulevard »).
+    ...row('AGENCE TEST', 1340, 897, 16), ...row('71 boulevard Exemple', 1340, 912, 15), ...row('-', 1560, 921, 15), ...row('75012', 1585, 922, 15), ...row('PARIS', 1650, 921, 15),
+  ];
+  const page = (o: { subtitle: boolean; description: boolean }): OcrResult => ({ width: 1900, height: 948, words: [...map, ...panel(o)] });
+
+  test.describe('page entière : carte, fiche, agence à Paris', () => {
+    test('sous-titre « 13004 Marseille 4e (…) » → 13004 lu ; ni « 18000 » de la carte, ni « 75012 PARIS » de l’agence, ni « (13000) » du fil d’ariane', () => {
+      const e = parseCapture(page({ subtitle: true, description: true }), TODAY).extracted;
+      expect(e).toMatchObject({ codePostal: '13004', arrondissement: 4, typeBien: 'appartement', surface: 75, lieuCandidats: [] });
+      expect(e.reliability.codePostal).toBe('ancre');
+    });
+
+    test('texte « Marseille 4e » seul (sans sous-titre) → 13004 ; le code « 18000 » de la carte n’est pas un lieu', () => {
+      const e = parseCapture(page({ subtitle: false, description: true }), TODAY).extracted;
+      expect(e).toMatchObject({ codePostal: '13004', arrondissement: 4 });
+      expect(e.lieuCandidats).toEqual([]);
+    });
+
+    test('aucune mention de lieu hors carte et agence → « non lu » (jamais 18000, 13000 ni 75012)', () => {
+      const e = parseCapture(page({ subtitle: false, description: false }), TODAY).extracted;
+      expect(e.codePostal).toBeNull();
+      expect(e.reliability.codePostal).toBe('absent');
+      expect(e.lieuCandidats.map((c) => c.codePostal)).not.toContain('18000');
+      expect(e.lieuCandidats.map((c) => c.codePostal)).not.toContain('75012');
+    });
+
+    test('bruit de carte collé à des lettres (« Ter F 18000 Rte ») : au pire un candidat à vérifier auprès de la table, jamais un lieu lu', () => {
+      const noisy: OcrResult = { ...page({ subtitle: false, description: false }), words: [...page({ subtitle: false, description: false }).words, ...row('Ter F 18000 Rte', 700, 250, 14)] };
+      const e = parseCapture(noisy, TODAY).extracted;
+      expect(e.codePostal).toBeNull();
+      expect(e.reliability.codePostal).toBe('absent');
+    });
+  });
+}

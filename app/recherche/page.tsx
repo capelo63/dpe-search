@@ -940,6 +940,10 @@ function CaptureRecapView({
     </div>
   );
 
+  // Lieux incohérents sur la page (arrondissements 4e et 5e) : rien n'est proposé, le message le dit ; il disparaît dès qu'un lieu est choisi.
+  const cites = capture.arrondissementsCites ?? [];
+  const ambiguousArr = cites.length >= 2 && capture.reliability.codePostal === 'absent' && answers.codesPostaux.length === 0 && !answers.chercherToutMarseille && !edited.has('lieu');
+
   // Type de bien : lu (maison / appartement) ou non lu ; une maison masque l'étage et les étages de l'immeuble.
   const typeBienRow = (
     <div key="typebien" className="flex flex-wrap items-center gap-3" data-testid="recap-typebien" data-reliability={capture.reliability.typeBien}>
@@ -970,7 +974,7 @@ function CaptureRecapView({
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-40 text-sm font-bold text-ink">{C.lieuLabel}</span>
         <Badge id="lieu" field="codePostal" />
-        {capture.reliability.codePostal === 'absent' && !edited.has('lieu') && <span className="text-xs text-muted-foreground">{C.unreadHint}</span>}
+        {capture.reliability.codePostal === 'absent' && !edited.has('lieu') && !ambiguousArr && <span className="text-xs text-muted-foreground">{C.unreadHint}</span>}
       </div>
       <div className="mt-2">
         <LieuPicker
@@ -1005,8 +1009,6 @@ function CaptureRecapView({
   const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
   const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
   // Arrondissement ambigu (la page en cite plusieurs) : message dédié, pas « valeur déduite de la position des chiffres ».
-  const cites = capture.arrondissementsCites ?? [];
-  const ambiguousArr = cites.length >= 2 && capture.reliability.codePostal === 'repli' && !edited.has('lieu');
   const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && f !== 'arrondissement' && !(f === 'codePostal' && cites.length >= 2) && !(isHouse(answers) && (f === 'etage' || f === 'nbNiveaux'))).map((f) => C.fieldLabels[f]);
   const hasCheck = checkFields.length > 0;
 

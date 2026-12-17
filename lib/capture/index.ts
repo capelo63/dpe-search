@@ -9,21 +9,34 @@ declare global {
 }
 
 /**
- * Un code postal lu hors Paris, Lyon et Marseille est vérifié auprès de /api/communes (la table des communes reste côté
- * serveur) : inconnu → « non lu ». Route injoignable : le code est gardé tel quel (le serveur le revérifie au lancement).
+ * Lieu : une capture de page d'annonce est pleine de nombres à 5 chiffres (carte, prix, numéros, agence). Un code postal
+ * n'est donc retenu que s'il a été lu à côté du nom de SA commune : `lieuCandidats` (codes + mots voisins) est vérifié
+ * auprès de /api/communes (la table des communes reste côté serveur) ; un seul code vérifié → lu, aucun ou plusieurs →
+ * « non lu ». Route injoignable : rien n'est proposé. La liste transitoire est vidée : seul le code postal est gardé.
+ * Un code lu directement (arrondissement de Paris, Lyon, Marseille) est valide par construction ; tout autre code déjà
+ * présent (lecteur d'avant) est vérifié comme avant : inconnu → « non lu ».
  */
 async function validateLieu(e: ExtractedDpe, signal?: AbortSignal): Promise<ExtractedDpe> {
-  const cp = e.codePostal;
-  if (!cp || BIG_CITY_CODE.test(cp)) return e;
+  const candidats = e.lieuCandidats ?? [];
+  const clean = (over: Partial<ExtractedDpe>): ExtractedDpe => ({ ...e, lieuCandidats: [], ...over });
+  const none = () => clean({ codePostal: null, reliability: { ...e.reliability, codePostal: 'absent' } });
   try {
+    if (e.codePostal == null && candidats.length > 0) {
+      const res = await fetch(`/api/communes?verify=${encodeURIComponent(JSON.stringify(candidats))}`, { signal });
+      if (!res.ok) return none();
+      const { verified } = (await res.json()) as { verified?: string[] };
+      const ok = [...new Set(verified ?? [])];
+      return ok.length === 1 ? clean({ codePostal: ok[0], reliability: { ...e.reliability, codePostal: 'ancre' } }) : none();
+    }
+    const cp = e.codePostal;
+    if (!cp || BIG_CITY_CODE.test(cp)) return clean({});
     const res = await fetch(`/api/communes?codes=${cp}`, { signal });
-    if (!res.ok) return e;
+    if (!res.ok) return clean({});
     const body = (await res.json()) as { labels?: Record<string, string> };
     const label = body.labels?.[cp];
-    if (label && label !== cp) return e;
-    return { ...e, codePostal: null, reliability: { ...e.reliability, codePostal: 'absent' } };
+    return label && label !== cp ? clean({}) : none();
   } catch {
-    return e;
+    return e.codePostal == null && candidats.length > 0 ? none() : clean({});
   }
 }
 
