@@ -138,7 +138,7 @@ test('next falsifié : adresse externe refusée, critères hors bornes ou champ 
     await ctx.close();
   }
   // Critères hors bornes : comportement actuel (accueil « Te voilà connecté ! »).
-  for (const crit of ['rc=9999&rg=29&rz=13004', 'rc=177&rg=29&rz=13099', 'rc=177&rc=178&rg=29']) {
+  for (const crit of ['rc=9999&rg=29&rz=13004', 'rc=177&rg=29&rz=1309', 'rc=177&rc=178&rg=29']) {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await page.goto('/login');

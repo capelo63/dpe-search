@@ -29,6 +29,8 @@ test('visiteur déconnecté : « Je saisis les valeurs moi-même » ouvre le par
   await page.getByRole('link', { name: 'Je saisis les valeurs moi-même' }).click();
   await page.waitForURL(/\/recherche/);
   expect(new URL(page.url()).pathname).toBe('/recherche');
+  await expect(page.getByRole('heading', { name: /maison/ })).toBeVisible(); // première question : maison ou appartement
+  await page.getByTestId('type-peu-importe').click();
   await expect(page.getByRole('heading', { name: /consommation/ })).toBeVisible();
 });
 

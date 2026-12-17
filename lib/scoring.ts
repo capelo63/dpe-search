@@ -48,8 +48,8 @@ export type CandidateScore = {
   contradicted: Criterion[];
   unverified: Criterion[];
   level: ConfidenceLevel;
-  /** Étage : toujours renseigné (cf. EtageIndicator). Ne contredit jamais ; sans effet sur le niveau. */
-  etage: EtageIndicator;
+  /** Étage (cf. EtageIndicator) ; `null` pour une maison (pas d'étage). Ne contredit jamais ; sans effet sur le niveau. */
+  etage: EtageIndicator | null;
   /** Écart relatif de surface par rapport à la surface saisie (0 = identique), `null` si inconnu. */
   surfaceGap: number | null;
   /** DPE de l'immeuble entier : classé après les logements, hors règle d'unicité (cf. lib/group.ts). */
@@ -80,6 +80,8 @@ export type ScoringQuery = Pick<
   energieFinaleKwh?: number | null;
   /** Nombre TOTAL de niveaux de l'immeuble annoncé ; absent des anciennes recherches. */
   nbNiveaux?: number | null;
+  /** Type de bien recherché ; une maison n'a ni étage, ni niveaux d'immeuble, ni lots. Absent des anciennes recherches. */
+  typeBien?: 'maison' | 'appartement' | null;
 };
 
 /** Champs du candidat utilisés pour le noter (un Candidate ou un NewCandidate). */
@@ -232,8 +234,8 @@ function confirmedCount(s: Pick<CandidateScore, 'confirmed'>): number {
 
 /** Étage confirmé : passe avant les autres à confiance égale (même niveau). Retourne un nombre négatif si `a` passe avant `b`. */
 function compareEtage(a: Pick<CandidateScore, 'etage'>, b: Pick<CandidateScore, 'etage'>): number {
-  const ea = a.etage.status === 'confirmed';
-  const eb = b.etage.status === 'confirmed';
+  const ea = a.etage?.status === 'confirmed';
+  const eb = b.etage?.status === 'confirmed';
   return ea === eb ? 0 : ea ? -1 : 1;
 }
 
@@ -359,14 +361,15 @@ function gesCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | nu
 }
 
 /**
- * Étage (ne contredit jamais). Règles, dans l'ordre :
+ * Étage (ne contredit jamais) ; null pour une maison. Règles, dans l'ordre :
  *  - annonce sans étage : « Étage non renseigné » (information seule) ;
  *  - DPE d'immeuble : non comparable (le « 0 » n'est qu'une valeur par défaut) ;
  *  - DPE sans étage : « Étage absent du DPE » ;
  *  - DPE à 0 : annonce 0 → non vérifié (0 est la valeur par défaut du DPE) ; annonce ≥ 1 → non comparable ;
  *  - DPE non nul : égal à l'annonce → confirmé ; différent → non vérifié, « souvent peu fiable ».
  */
-export function etageIndicator(query: ScoringQuery, c: ScorableCandidate): EtageIndicator {
+export function etageIndicator(query: ScoringQuery, c: ScorableCandidate): EtageIndicator | null {
+  if (query.typeBien === 'maison') return null; // une maison n'a pas d'étage : ni indicateur, ni critère, ni départage
   const annonce = query.etageMin;
   if (annonce == null) return { status: 'not_entered', label: COPY.results.etageNotEntered };
   if (c.ademePortee === 'immeuble') return { status: 'non_comparable', label: COPY.results.etageNonComparableImmeuble };
@@ -384,7 +387,7 @@ export function etageIndicator(query: ScoringQuery, c: ScorableCandidate): Etage
 /** Critère d'étage : seulement pour confirmé / non vérifié ; jamais discriminant, jamais contredit. */
 function etageCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
   const ind = etageIndicator(query, c);
-  if (ind.status !== 'confirmed' && ind.status !== 'unverified') return null;
+  if (!ind || ind.status !== 'confirmed' && ind.status !== 'unverified') return null;
   return { key: 'etage', label: ind.label, status: ind.status, discriminating: false };
 }
 

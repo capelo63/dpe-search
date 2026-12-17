@@ -72,6 +72,7 @@ export const MENTIONS = {
               <B>Caractéristiques des bâtiments :</B> Base de données nationale des bâtiments (BDNB) du CSTB (Licence Ouverte 2.0), citée
               ainsi : « Base de Données Nationale des Bâtiments (BDNB) - Millésime {LEGAL.bdnbMillesime} - CSTB ».
             </Dt>
+            <Dt><B>Codes postaux et communes :</B> La Poste, Base officielle des codes postaux (Licence Ouverte 2.0).</Dt>
             <Dt><B>Fonds de carte :</B> © IGN, via la Géoplateforme.</Dt>
           </UL>
           <P>

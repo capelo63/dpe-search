@@ -13,6 +13,20 @@ function stepOf(url: string): string | null {
   return new URL(url).searchParams.get('step');
 }
 
+type P = import('@playwright/test').Page;
+
+/** Première question : « Maison ou appartement ? » (un clic avance). */
+async function chooseType(page: P, type: 'maison' | 'appartement' | 'peu-importe' = 'appartement') {
+  await page.waitForURL(/step=typebien/);
+  await page.locator(`[data-testid="type-${type}"]`).click();
+}
+
+/** Saisie assistée : tape le texte, attend les suggestions, choisit celle dont le texte correspond. */
+async function pickPlace(page: P, typed: string, optionText: RegExp | string) {
+  await page.locator('input[role="combobox"]').fill(typed);
+  await page.locator('[role="option"]').filter({ hasText: optionText }).first().click();
+}
+
 async function typeDigitByDigit(page: import('@playwright/test').Page, selector: string, text: string) {
   await page.locator(selector).click();
   await page.keyboard.type(text, { delay: 100 });
@@ -20,6 +34,7 @@ async function typeDigitByDigit(page: import('@playwright/test').Page, selector:
 
 test('parcours /recherche : la frappe lente n\'avance jamais seule, Continuer/Entrée oui', async ({ page }) => {
   await page.goto('/recherche');
+  await chooseType(page);
   await page.waitForURL(/step=conso/);
 
   // Étape "conso" : la frappe ne doit jamais faire avancer l'écran, et la
@@ -48,6 +63,7 @@ test('parcours /recherche : la frappe lente n\'avance jamais seule, Continuer/En
 
 test('étape "conso" : le bouton Continuer reste désactivé tant que le champ est vide', async ({ page }) => {
   await page.goto('/recherche');
+  await chooseType(page);
   await page.waitForURL(/step=conso/);
   await expect(page.locator('button:has-text("Continuer")')).toBeDisabled();
 
@@ -69,29 +85,33 @@ async function progressText(page: import('@playwright/test').Page): Promise<stri
 
 test('parcours manuel complet : progression correcte à chaque écran', async ({ page }) => {
   await page.goto('/recherche');
+  await page.waitForURL(/step=typebien/);
+  expect(await progressText(page)).toBe('Question 1 sur 6');
+  await chooseType(page);
   await page.waitForURL(/step=conso/);
-  expect(await progressText(page)).toBe('Question 1 sur 5');
+  expect(await progressText(page)).toBe('Question 2 sur 6');
   await typeDigitByDigit(page, 'input[inputmode="decimal"]', '296');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=ges/);
-  expect(await progressText(page)).toBe('Question 2 sur 5');
+  expect(await progressText(page)).toBe('Question 3 sur 6');
   await typeDigitByDigit(page, 'input[inputmode="decimal"]', '54');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=etage/);
-  expect(await progressText(page)).toBe('Question 3 sur 5');
+  expect(await progressText(page)).toBe('Question 4 sur 6');
   await typeDigitByDigit(page, 'input[inputmode="numeric"]', '2');
   await page.locator('button:has-text("Continuer")').click();
 
-  await page.waitForURL(/step=quartier/);
-  expect(await progressText(page)).toBe('Question 4 sur 5');
-  await page.locator('input[name="cp-13001"]').check();
+  await page.waitForURL(/step=lieu/);
+  expect(await progressText(page)).toBe('Question 5 sur 6');
+  await pickPlace(page, '13001', 'Marseille 1er');
+  await expect(page.locator('[data-testid="lieu-chip"]')).toHaveText(/13001 Marseille 1er/);
   await page.locator('button:has-text("Continuer")').click();
 
   // Surface : question à part entière (facultative) avant « Dernière étape ».
   await page.waitForURL(/step=surface/);
-  expect(await progressText(page)).toBe('Question 5 sur 5');
+  expect(await progressText(page)).toBe('Question 6 sur 6');
   await typeDigitByDigit(page, 'input[inputmode="decimal"]', '54');
   await page.locator('button:has-text("Continuer")').click();
 
@@ -116,7 +136,7 @@ async function seedDraftAndGoToRecherche(page: import('@playwright/test').Page, 
   await page.goto('/recherche');
 }
 
-test('annonce collée (conso + étage détectés, pas de GES) : GES reste posée, quartier puis détails', async ({
+test('annonce collée (conso + étage détectés, pas de GES) : GES reste posée, lieu puis détails', async ({
   page,
 }) => {
   await seedDraftAndGoToRecherche(
@@ -137,27 +157,31 @@ test('annonce collée (conso + étage détectés, pas de GES) : GES reste posée
 
   // GES n'est jamais sautée au seul prétexte que l'étage est connu — elle ne
   // l'est que si le GES lui-même a déjà été détecté (ce n'est pas le cas
-  // ici). Conso et étage détectés -> il ne reste que GES et quartier à
-  // demander -> "sur 2".
+  // ici). Conso et étage détectés -> il ne reste que le type de bien, GES et le lieu à
+  // demander (plus la surface).
+  await page.waitForURL(/step=typebien/);
+  expect(await progressText(page)).toBe('Question 1 sur 4');
+  await chooseType(page);
+
   await page.waitForURL(/step=ges/);
-  expect(await progressText(page)).toBe('Question 1 sur 3');
+  expect(await progressText(page)).toBe('Question 2 sur 4');
   await typeDigitByDigit(page, 'input[inputmode="decimal"]', '54');
   await page.locator('button:has-text("Continuer")').click();
 
-  await page.waitForURL(/step=quartier/);
-  expect(await progressText(page)).toBe('Question 2 sur 3');
-  await page.locator('input[name="cp-13001"]').check();
+  await page.waitForURL(/step=lieu/);
+  expect(await progressText(page)).toBe('Question 3 sur 4');
+  await pickPlace(page, '13001', 'Marseille 1er');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=surface/);
-  expect(await progressText(page)).toBe('Question 3 sur 3');
+  expect(await progressText(page)).toBe('Question 4 sur 4');
   await page.locator('button:has-text("Je ne sais pas, passer")').click();
 
   await page.waitForURL(/step=details/);
   expect(await progressText(page)).toBe('Dernière étape');
 });
 
-test('annonce collée (conso + GES + étage détectés) : ne reste que quartier, puis détails', async ({ page }) => {
+test('annonce collée (conso + GES + étage détectés) : ne reste que type de bien et lieu, puis détails', async ({ page }) => {
   await seedDraftAndGoToRecherche(
     page,
     { conso: 296, ges: 54, etage: 2, confidence: 0.7 },
@@ -168,14 +192,17 @@ test('annonce collée (conso + GES + étage détectés) : ne reste que quartier,
   await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
   await page.locator('button:has-text("Continuer")').click();
 
-  // conso, GES et étage tous détectés -> restent « quartier » et « surface » (absente de l'annonce).
-  await page.waitForURL(/step=quartier/);
-  expect(await progressText(page)).toBe('Question 1 sur 2');
-  await page.locator('input[name="cp-13001"]').check();
+  // conso, GES et étage tous détectés -> restent le type de bien, le lieu et « surface » (absente de l'annonce).
+  await page.waitForURL(/step=typebien/);
+  expect(await progressText(page)).toBe('Question 1 sur 3');
+  await chooseType(page);
+  await page.waitForURL(/step=lieu/);
+  expect(await progressText(page)).toBe('Question 2 sur 3');
+  await pickPlace(page, '13001', 'Marseille 1er');
   await page.locator('button:has-text("Continuer")').click();
 
   await page.waitForURL(/step=surface/);
-  expect(await progressText(page)).toBe('Question 2 sur 2');
+  expect(await progressText(page)).toBe('Question 3 sur 3');
   await page.locator('button:has-text("Je ne sais pas, passer")').click();
 
   await page.waitForURL(/step=details/);
@@ -190,14 +217,80 @@ test('étape étage : facultative (Continuer actif champ vide, avec ou sans GES)
   await expect(page.locator('button:has-text("Je ne sais pas, passer")')).toBeVisible();
 });
 
-test('étape quartier : « Décoche pour choisir des arrondissements » sous « Tout Marseille » coché', async ({ page }) => {
+test('étape lieu : « Toute la ville » pour Marseille, Paris et Lyon ; un seul chip, la saisie est bloquée', async ({ page }) => {
+  await page.goto('/recherche?step=lieu');
+  const chips = page.locator('[data-testid="lieu-chip"]');
+  await page.locator('input[role="combobox"]').fill('marseille');
+  const first = page.locator('[role="option"]').first();
+  await expect(first).toHaveAttribute('data-kind', 'ville');
+  await expect(first).toContainText('Toute la ville · Marseille');
+  await first.click();
+  await expect(chips).toHaveCount(1);
+  await expect(chips).toHaveText(/Toute la ville : Marseille/);
+  await expect(page.locator('input[role="combobox"]')).toBeDisabled();
+  await expect(page.locator('[data-testid="lieu-whole-hint"]')).toHaveText('Pour choisir des codes postaux précis, retire « Toute la ville ».');
+  await page.getByRole('button', { name: /Retirer Toute la ville : Marseille/ }).click();
+  await expect(chips).toHaveCount(0);
+  await expect(page.locator('input[role="combobox"]')).toBeEnabled();
+
+  await page.locator('input[role="combobox"]').fill('paris');
+  await expect(page.locator('[role="option"]').first()).toContainText('Toute la ville · Paris');
+  await page.locator('[role="option"]').first().click();
+  await expect(chips).toHaveText(/Toute la ville : Paris/);
+});
+
+test('étape lieu : accents, tirets et ST/SAINT sont indifférents ; un code postal multi-communes propose chaque commune', async ({ page }) => {
+  await page.goto('/recherche?step=lieu');
+  const input = page.locator('input[role="combobox"]');
+  for (const typed of ['st etienne', 'Saint-Étienne', 'SAINT ETIENNE']) {
+    await input.fill(typed);
+    await expect(page.locator('[role="option"]').filter({ hasText: /Saint-Etienne|Saint-Étienne/ }).first(), typed).toBeVisible();
+  }
+  await input.fill('77700');
+  expect(await page.locator('[role="option"]').count()).toBeGreaterThan(1);
+  await input.fill('zzzzzz');
+  await expect(page.locator('[data-testid="lieu-none"]')).toBeVisible();
+});
+
+test('étape lieu : cinq codes postaux au plus, un chip chacun, retrait possible', async ({ page }) => {
+  await page.goto('/recherche?step=lieu');
+  for (const cp of ['75015', '69003', '33000', '31000', '44000']) await pickPlace(page, cp, cp);
+  const chips = page.locator('[data-testid="lieu-chip"]');
+  await expect(chips).toHaveCount(5);
+  await expect(page.locator('[data-testid="lieu-limit"]')).toHaveText('Cinq codes postaux au plus. Retire-en un pour en ajouter un autre.');
+  await expect(page.locator('input[role="combobox"]')).toBeDisabled();
+  await page.getByRole('button', { name: /^Retirer 75015/ }).click();
+  await expect(chips).toHaveCount(4);
+  await expect(page.locator('input[role="combobox"]')).toBeEnabled();
+});
+
+test('étape lieu : l’ancien lien ?step=quartier ouvre la même étape', async ({ page }) => {
   await page.goto('/recherche?step=quartier');
-  const hint = page.locator('[data-testid="tout-marseille-hint"]');
-  await expect(hint).toHaveCount(0);
-  await page.locator('input[name="tout-marseille"]').check();
-  await expect(hint).toHaveText('Décoche pour choisir des arrondissements');
-  await page.locator('input[name="tout-marseille"]').uncheck();
-  await expect(hint).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Où est le bien/ })).toBeVisible();
+});
+
+test('maison : l’étage n’est jamais posé et ne compte pas dans la progression', async ({ page }) => {
+  await page.goto('/recherche');
+  await chooseType(page, 'maison');
+  await page.waitForURL(/step=conso/);
+  expect(await progressText(page)).toBe('Question 2 sur 5');
+  await typeDigitByDigit(page, 'input[inputmode="decimal"]', '150');
+  await page.locator('button:has-text("Continuer")').click();
+  await page.waitForURL(/step=ges/);
+  expect(await progressText(page)).toBe('Question 3 sur 5');
+  await page.locator('button:has-text("Je ne sais pas, passer")').click();
+  await page.waitForURL(/step=lieu/); // pas de step=etage
+  expect(await progressText(page)).toBe('Question 4 sur 5');
+});
+
+test('type de bien : « Peu importe » avance aussi, et le choix est conservé en revenant en arrière', async ({ page }) => {
+  await page.goto('/recherche');
+  await page.waitForURL(/step=typebien/);
+  await expect(page.locator('[data-testid="type-maison"]')).toHaveText('Une maison');
+  await expect(page.locator('[data-testid="type-appartement"]')).toHaveText('Un appartement');
+  await expect(page.locator('[data-testid="type-peu-importe"]')).toHaveText('Peu importe');
+  await page.locator('[data-testid="type-peu-importe"]').click();
+  await page.waitForURL(/step=conso/);
 });
 
 test('date du DPE improbable : avertissement avant juillet 2021 et dans le futur, rien pour une date plausible', async ({ page }) => {
@@ -218,6 +311,7 @@ test('date du DPE improbable : avertissement avant juillet 2021 et dans le futur
 
 test('garde-fou de volume : conso seule (ni GES ni surface) refusée, avec le champ surface ouvert et le message', async ({ page }) => {
   await page.goto('/recherche');
+  await chooseType(page);
   await page.waitForURL(/step=conso/);
   await typeDigitByDigit(page, 'input[inputmode="decimal"]', '150');
   await page.locator('button:has-text("Continuer")').click();
@@ -225,8 +319,8 @@ test('garde-fou de volume : conso seule (ni GES ni surface) refusée, avec le ch
   await page.locator('button:has-text("Je ne sais pas, passer")').click();
   await page.waitForURL(/step=etage/);
   await page.locator('button:has-text("Je ne sais pas, passer")').click(); // l'étage n'est plus exigé
-  await page.waitForURL(/step=quartier/);
-  await page.locator('input[name="tout-marseille"]').check();
+  await page.waitForURL(/step=lieu/);
+  await pickPlace(page, 'marseille', 'Toute la ville');
   await page.locator('button:has-text("Continuer")').click();
   await page.waitForURL(/step=surface/);
   await page.locator('button:has-text("Je ne sais pas, passer")').click();

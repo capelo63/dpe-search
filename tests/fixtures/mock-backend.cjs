@@ -88,6 +88,11 @@ const ademe = (o) => ({
   surface_habitable_logement: 60, type_batiment: 'appartement', numero_etage_appartement: 0,
   _geopoint: '43.30,5.39', ...o,
 });
+// Maisons (type_batiment « maison », sans étage) : signature 137 / 21, utilisée par les tests du parcours France entière.
+const ADEME_MAISON = [
+  ademe({ numero_dpe: '2613EMAI0001A', identifiant_ban: '13204_MAI_00003', adresse_ban: '3 Rue de la maison 13004 Marseille', conso_5_usages_par_m2_ep: 137, emission_ges_5_usages_par_m2: 21, type_batiment: 'maison', surface_habitable_logement: 112, numero_etage_appartement: undefined, _geopoint: '43.3040,5.4010' }),
+  ademe({ numero_dpe: '2613EMAI0002B', identifiant_ban: '13204_MAI_00007', adresse_ban: '7 Rue de la maison 13004 Marseille', conso_5_usages_par_m2_ep: 137, emission_ges_5_usages_par_m2: 21, type_batiment: 'maison', surface_habitable_logement: 96, numero_etage_appartement: undefined, _geopoint: '43.3045,5.4015' }),
+];
 const ADEME_BIENICI = [
   // Deux DPE du même logement (Impasse Fissiaux) + 3 autres ; 2 diagnostics Clemenceau (76,9 m²) écartés par la surface.
   ademe({ numero_dpe: '2113E0772401G', identifiant_ban: '13204_4041_00009', adresse_ban: '9 Boulevard Georges Clemenceau 13004 Marseille', surface_habitable_logement: 76.9, date_etablissement_dpe: '2021-11-25', date_visite_diagnostiqueur: '2021-11-24', date_reception_dpe: '2021-11-25', annee_construction: 1947, periode_construction: 'avant 1948', _geopoint: '43.30124,5.39761' }),
@@ -322,7 +327,7 @@ http
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_IMMEUBLE, ...ADEME_ANNEE, ...ADEME_BDNB].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_MAISON, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_IMMEUBLE, ...ADEME_ANNEE, ...ADEME_BDNB].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.

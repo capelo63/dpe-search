@@ -27,11 +27,14 @@ export function FiltresDynamiques({
   filters,
   onChange,
   surfaceReferenceDisponible,
+  isHouse = false,
 }: {
   bounds: FilterBounds;
   filters: Filters;
   onChange: (next: Filters) => void;
   surfaceReferenceDisponible: boolean;
+  /** Maison : pas de filtre sur les niveaux ni les lots d'un immeuble. */
+  isHouse?: boolean;
 }) {
   function set<K extends keyof Filters>(key: K, value: Filters[K]) {
     onChange({ ...filters, [key]: value });
@@ -41,6 +44,7 @@ export function FiltresDynamiques({
     <details className="group rounded-card border border-border bg-card p-5">
       <summary className="-my-3 cursor-pointer py-3 text-sm font-bold text-ink">Affiner les filtres</summary>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {!isHouse && (
       <SliderField
         label={`Nb niveaux ≤ ${filters.nbNiveauMax}`}
         min={bounds.nbNiveau.min}
@@ -48,6 +52,7 @@ export function FiltresDynamiques({
         value={filters.nbNiveauMax}
         onChange={(v) => set('nbNiveauMax', v)}
       />
+      )}
 
       <SliderField
         label={`Construit avant ${filters.anneeConstructionMax}`}
@@ -57,6 +62,7 @@ export function FiltresDynamiques({
         onChange={(v) => set('anneeConstructionMax', v)}
       />
 
+      {!isHouse && (
       <div className="text-sm">
         <span className="mb-1 block text-muted-foreground">
           Nb de lots : {filters.nbLotsMin}–{filters.nbLotsMax}
@@ -82,6 +88,7 @@ export function FiltresDynamiques({
           />
         </div>
       </div>
+      )}
 
       <label className="block text-sm">
         <span className="mb-1 block text-muted-foreground">Date du DPE</span>

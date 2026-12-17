@@ -5,6 +5,8 @@
 // Règle de fond : on ne promet jamais « l'adresse exacte » — le produit
 // propose des adresses probables.
 
+import { BIG_CITIES, bigCityOf } from './arrondissements';
+
 export const COPY = {
   home: {
     eyebrow: 'Pour les acheteurs et les curieux',
@@ -228,12 +230,44 @@ export const COPY = {
     peu_probable: { one: 'peu probable', many: 'peu probables' },
   },
 
-  empty: {
-    title: 'Le bien reste introuvable.',
-    text: "Aucune adresse ne correspond à ces critères. Essaie d'élargir le quartier.",
+  // Parcours de saisie : type de bien, lieu (code postal ou commune).
+  typeBien: {
+    titleBefore: 'Tu cherches une ',
+    titleHighlight: 'maison',
+    titleMiddle: ' ou un ',
+    titleHighlight2: 'appartement',
+    titleAfter: ' ?',
+    help: 'On ne cherche que dans ce type de bien : ça écarte beaucoup de fausses pistes.',
+    maison: 'Une maison',
+    appartement: 'Un appartement',
+    peuImporte: 'Peu importe',
+    chip: { maison: 'Maison', appartement: 'Appartement' },
+  },
+  lieu: {
+    titleBefore: 'Où est ',
+    titleHighlight: 'le bien',
+    titleAfter: ' ?',
+    help: 'Un code postal ou une commune. Tu peux en ajouter jusqu\'à 5.',
+    label: 'Code postal ou commune',
+    placeholder: 'ex. 13004, Lyon, Saint-Étienne',
+    wholeCity: (city: string) => `Toute la ville · ${city}`,
+    wholeCityChip: (city: string) => `Toute la ville : ${city}`,
+    wholeCityHint: 'Pour choisir des codes postaux précis, retire « Toute la ville ».',
+    limit: 'Cinq codes postaux au plus. Retire-en un pour en ajouter un autre.',
+    none: 'Aucune commune trouvée. Essaie avec un code postal.',
+    remove: (label: string) => `Retirer ${label}`,
+    suggestionsLabel: 'Suggestions',
+    unavailable: 'Les suggestions ne répondent pas. Tape le code postal en entier (5 chiffres) puis valide.',
+    addCode: (cp: string) => `Utiliser le code postal ${cp}`,
+    // Ancien nom de l'étape et titre de la page d'édition.
+    editLegend: 'Où est le bien ?',
   },
 
-  arrondissementsHint: 'Décoche pour choisir des arrondissements',
+  empty: {
+    title: 'Le bien reste introuvable.',
+    text: "Aucune adresse ne correspond à ces critères. Essaie d'élargir la zone (une commune voisine, un autre code postal).",
+  },
+
 
   login: {
     rateLimited: 'Patiente une minute avant de redemander un lien.',
@@ -328,17 +362,16 @@ export const COPY = {
 };
 
 /**
- * Nom d'arrondissement affiché pour un code postal marseillais
- * (13004 -> « Marseille 4e », 13001 -> « Marseille 1er »). `null` si le code
- * n'est pas 130NN avec NN entre 01 et 16 : on n'invente jamais de nom.
- * Seuls les arrondissements existent comme données : pas de noms de
- * quartiers fins.
+ * Nom d'arrondissement affiché pour un code postal de Marseille, Paris ou Lyon
+ * (13004 -> « Marseille 4e », 75001 -> « Paris 1er », 69003 -> « Lyon 3e »). `null` pour tout autre code : on
+ * n'invente jamais de nom. Le 75116 est le 16e de Paris. Seuls les arrondissements existent comme données : pas de
+ * noms de quartiers fins.
  */
 export function districtLabel(codePostal: string): string | null {
-  const m = /^130(0[1-9]|1[0-6])$/.exec(codePostal);
-  if (!m) return null;
-  const n = Number(m[1]);
-  return `Marseille ${n}${n === 1 ? 'er' : 'e'}`;
+  const big = bigCityOf(codePostal);
+  if (!big) return null;
+  const n = codePostal === '75116' ? 16 : Number(codePostal.slice(-2));
+  return `${BIG_CITIES[big].name} ${n}${n === 1 ? 'er' : 'e'}`;
 }
 
 /** Part minimale d'adresses dans un même arrondissement pour l'afficher dans le sous-titre. */

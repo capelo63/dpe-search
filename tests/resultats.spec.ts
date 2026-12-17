@@ -80,7 +80,7 @@ test('cas Bien\'ici (parcours réel, aucun appel BDNB) : 6 cartes, « 2 diagnost
   await expect(chips.filter({ hasText: /^55 m²$/ })).toHaveCount(1);
   await expect(chips.filter({ hasText: 'Construit en 1950' })).toHaveCount(1);
   await expect(chips.filter({ hasText: 'DPE du 19/05/2026' })).toHaveCount(1);
-  await expect(chips.filter({ hasText: /^13004$/ })).toHaveCount(1);
+  await expect(chips.filter({ hasText: /^13004 Marseille 4e$/ })).toHaveCount(1);
 
   await expect(page.locator('[data-testid="no-match-notice"]')).toHaveCount(0);
 
@@ -227,8 +227,10 @@ test('« Modifier la recherche » : écran d\'édition complet et prérempli, re
   await expect(edit.getByLabel('Consommation (kWh/m²/an)')).toHaveValue('148');
   await expect(edit.getByLabel('Émissions GES (kg CO₂/m²/an)')).toHaveValue('32');
   await expect(edit.getByLabel('Étage (0 = rez-de-chaussée)')).toHaveValue('0');
-  await expect(edit.locator('input[name="cp-13004"]')).toBeChecked();
-  await expect(edit.locator('input[name="cp-13001"]')).not.toBeChecked();
+  // Lieu : un chip par code postal (libellé issu de la table des communes) ; ancienne recherche : type de bien « Peu importe ».
+  await expect(edit.locator('[data-testid="lieu-chip"]')).toHaveCount(1);
+  await expect(edit.locator('[data-testid="lieu-chip"]')).toHaveText(/13004 Marseille 4e/);
+  await expect(edit.locator('[data-testid="edit-type-bien"] input[type="radio"]').nth(2)).toBeChecked();
   await expect(edit.getByLabel('Surface habitable (m²)')).toHaveValue('55');
   await expect(edit.getByLabel('Tolérance (%)')).toHaveValue('15');
   await expect(edit.getByLabel('Année de construction (±1 an)')).toHaveValue('1950');
@@ -1273,6 +1275,36 @@ test('code postal : inconnu → 400 clair ; connu hors Marseille → accepté ; 
   expect(six.status).toBe(400);
   const seize = await createQuery(page, { ...IMMEUBLE, chercherToutMarseille: false, codesPostaux: Array.from({ length: 16 }, (_, i) => `130${String(i + 1).padStart(2, '0')}`) });
   expect(seize.status).toBe(201);
+});
+
+test('toute la ville (Paris : 21 codes) acceptée ; maison : étage, niveaux et lots ignorés par le serveur, jamais enregistrés', async ({ page }) => {
+  const paris = await createQuery(page, { ...IMMEUBLE, chercherToutMarseille: false, codesPostaux: Array.from({ length: 20 }, (_, i) => `750${String(i + 1).padStart(2, '0')}`).concat('75116') });
+  expect(paris.status).toBe(201);
+  await page.goto(`/shortlist/${paris.body.queryId}`);
+  await expect(page.getByText('Tout Paris', { exact: true })).toBeVisible();
+
+  const MAISON = { consoEp: 137, emissionGes: 21, chercherToutMarseille: false, codesPostaux: ['13004'] };
+  const maison = await createQuery(page, { ...MAISON, typeBien: 'maison', etage: 3, nbNiveaux: 5, nbNiveauMax: 6, nbLotsMin: 2, nbLotsMax: 9 });
+  expect(maison.status).toBe(201);
+  const saved = await savedQuery(page, maison.body.queryId);
+  expect([saved.etage_min, saved.nb_niveaux, saved.nb_niveau_max, saved.nb_lots_min, saved.nb_lots_max]).toEqual([null, null, null, null, null]);
+  await page.goto(`/shortlist/${maison.body.queryId}`);
+  await expect(page.getByText('Maison', { exact: true })).toBeVisible();
+  await expect(page.getByText('13004 Marseille 4e', { exact: true }).first()).toBeVisible(); // chip du lieu
+  await expect(page.getByTestId('result-card')).toHaveCount(2);
+  await expect(page.getByTestId('result-card').first()).toContainText('13004 Marseille 4e'); // commune de la table, plus « Marseille » en dur
+  await expect(page.locator('main')).not.toContainText('Étage');
+  await expect(page.getByTestId('etage-indicator')).toHaveCount(0);
+  // Pas de filtres sur les niveaux ni les lots pour une maison.
+  await page.getByText('Affiner les filtres').click();
+  await expect(page.getByText(/Nb niveaux/)).toHaveCount(0);
+  await expect(page.getByText(/Nb de lots/)).toHaveCount(0);
+  // Appartement : ils sont là.
+  const appart = await createQuery(page, { ...IMMEUBLE, typeBien: 'appartement' });
+  await page.goto(`/shortlist/${appart.body.queryId}`);
+  await page.getByText('Affiner les filtres').click();
+  await expect(page.getByText(/Nb niveaux/)).toBeVisible();
+  await expect(page.getByText(/Nb de lots/)).toBeVisible();
 });
 
 test('tout Marseille sans arrondissement coché : plus de code postal arbitraire (13001) enregistré', async ({ page }) => {

@@ -30,6 +30,35 @@ export function isMarseillePostalCode(cp: string): boolean {
   return cp in MARSEILLE_CP_TO_INSEE;
 }
 
+/** Les trois villes à arrondissements : leurs codes postaux (Paris compte aussi 75116, double du 75016). */
+export const BIG_CITIES: Record<'marseille' | 'paris' | 'lyon', { name: string; codes: string[] }> = {
+  marseille: { name: 'Marseille', codes: MARSEILLE_CODES_POSTAUX },
+  paris: { name: 'Paris', codes: [...Array.from({ length: 20 }, (_, i) => `750${String(i + 1).padStart(2, '0')}`), '75116'] },
+  lyon: { name: 'Lyon', codes: Array.from({ length: 9 }, (_, i) => `6900${i + 1}`) },
+};
+
+export type BigCityKey = keyof typeof BIG_CITIES;
+
+/** La grande ville d'un code postal (13004 → marseille), ou null. */
+export function bigCityOf(cp: string): BigCityKey | null {
+  for (const key of Object.keys(BIG_CITIES) as BigCityKey[]) if (BIG_CITIES[key].codes.includes(cp)) return key;
+  return null;
+}
+
+/** Vrai si tous les codes sont des arrondissements de la MÊME grande ville (« toute la ville » dépasse le plafond de 5 codes). */
+export function withinOneBigCity(codes: readonly string[]): boolean {
+  if (codes.length === 0) return false;
+  const first = bigCityOf(codes[0]);
+  return first != null && codes.every((cp) => bigCityOf(cp) === first);
+}
+
+/** La grande ville dont la liste contient TOUS les arrondissements (« toute la ville »), ou null. */
+export function wholeBigCity(codes: readonly string[]): BigCityKey | null {
+  if (!withinOneBigCity(codes)) return null;
+  const key = bigCityOf(codes[0])!;
+  return BIG_CITIES[key].codes.every((cp) => codes.includes(cp)) ? key : null;
+}
+
 /** Vrai si la liste est exactement un ensemble d'arrondissements marseillais (ancien parcours : jusqu'à 16 codes). */
 export function allMarseille(codes: readonly string[]): boolean {
   return codes.length > 0 && codes.every(isMarseillePostalCode);

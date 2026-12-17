@@ -7,11 +7,14 @@ import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { BRAND_DOMAIN } from '@/lib/brand';
+import { COPY } from '@/lib/copy';
 
 type HistoryEntry = {
   query: SearchQuery;
   candidateCount: number;
   statusCounts: Partial<Record<CandidateStatus, number>>;
+  /** Libellé du lieu calculé par le serveur (table des communes). */
+  place?: string;
 };
 
 type LoadState = 'loading' | 'empty' | 'loaded' | 'error';
@@ -170,9 +173,9 @@ export default function HistoriquePage() {
 
 function HistoryRow({ entry }: { entry: HistoryEntry }) {
   const { query, candidateCount, statusCounts } = entry;
-  const cpLabel = query.chercherToutMarseille
-    ? 'Tout Marseille'
-    : (query.codesPostaux ?? [query.codePostal]).join(', ');
+  const cpLabel =
+    entry.place ||
+    (query.chercherToutMarseille ? 'Tout Marseille' : (query.codesPostaux ?? [query.codePostal]).join(', '));
   const etiquettes = query.etiquetteGes ? `${query.etiquetteDpe}/${query.etiquetteGes}` : query.etiquetteDpe;
   const signature =
     query.emissionGesMin != null
@@ -200,6 +203,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
           </span>
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
+          {query.typeBien && <Chip variant="outline">{COPY.typeBien.chip[query.typeBien]}</Chip>}
           <Chip variant="outline">{signature}</Chip>
         </div>
         <div className="mt-2 text-sm text-ink-secondary">

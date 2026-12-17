@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
+import { placeLabels } from '@/lib/places';
 import type { CandidateStatus, SearchQuery } from '@/types/dpe';
 
 const DEFAULT_LIMIT = 20;
@@ -18,6 +19,8 @@ export type HistoryEntry = {
   query: SearchQuery;
   candidateCount: number;
   statusCounts: Partial<Record<CandidateStatus, number>>;
+  /** Libellé du lieu (« Tout Marseille », « 75015 Paris 15e »…), d'après la table des communes ; absent : codes postaux bruts. */
+  place?: string;
 };
 
 /**
@@ -102,7 +105,7 @@ export async function GET(request: Request) {
     const query = searchQueryFromRow(row as SearchQueryRow);
     const statusCounts = statusByQuery.get(query.id) ?? {};
     const candidateCount = Object.values(statusCounts).reduce((a, b) => a + (b ?? 0), 0);
-    return { query, candidateCount, statusCounts };
+    return { query, candidateCount, statusCounts, place: placeLabels(query).join(', ') };
   });
 
   const total = count ?? 0;

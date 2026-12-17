@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { allMarseille } from '@/lib/arrondissements';
+import { withinOneBigCity } from '@/lib/arrondissements';
 import { ENERGIE_FINALE_MAX, ENERGIE_FINALE_MIN, normalizeEnergieFinale } from '@/lib/energie-finale';
 
 export const etiquetteSchema = z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
@@ -228,15 +228,16 @@ export const newSearchQuerySchema = z
     path: ['surfaceApprox'],
   })
   .refine((data) => data.chercherToutMarseille || data.codesPostaux.length > 0, {
-    message: 'Sélectionne au moins un arrondissement, ou "Tout Marseille"',
+    message: 'Indique au moins un code postal ou une commune',
     path: ['codesPostaux'],
   })
   .refine((data) => new Set(data.codesPostaux).size === data.codesPostaux.length, {
     message: 'Un code postal ne peut être choisi qu\'une fois',
     path: ['codesPostaux'],
   })
-  // Plafond de 5 codes postaux ; l'ancien parcours Marseille (arrondissements à cocher, jusqu'à 16) reste permis.
-  .refine((data) => data.codesPostaux.length <= MAX_CODES_POSTAUX || allMarseille(data.codesPostaux), {
+  // Plafond de 5 codes postaux ; les arrondissements d'une même grande ville (Paris, Lyon, Marseille : « toute la ville »,
+  // ou l'ancien parcours Marseille jusqu'à 16) restent permis.
+  .refine((data) => data.codesPostaux.length <= MAX_CODES_POSTAUX || withinOneBigCity(data.codesPostaux), {
     message: `Cinq codes postaux au plus par recherche`,
     path: ['codesPostaux'],
   });

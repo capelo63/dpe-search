@@ -108,7 +108,7 @@ test('étage : critère confirmé / non vérifié, jamais contredit, jamais disc
   // DPE sans étage ; annonce sans étage.
   expect(at(5, null).etage).toEqual({ status: 'absent', label: 'Étage absent du DPE' });
   expect(at(null, 3).etage).toEqual({ status: 'not_entered', label: 'Étage non renseigné' });
-  expect(at(null, null).etage.status).toBe('not_entered');
+  expect(at(null, null).etage!.status).toBe('not_entered');
   // DPE d'immeuble : non comparable, quelle que soit la valeur.
   for (const dpe of [0, 5, null]) expect(at(5, dpe, { ademePortee: 'immeuble' }).etage).toEqual({ status: 'non_comparable', label: "Étage : non comparable (DPE d'immeuble)" });
 
@@ -695,10 +695,10 @@ test.describe('DPE d’immeuble', () => {
     expect(sans.etage).toEqual(attendu);
     expect(avec0).toEqual(sans); // niveau, critères, écart, tout est identique
     // Le même « 0 » sur un logement reste « non comparable » (0 = valeur par défaut du DPE).
-    expect(scoreCandidate(q, candidate({ etageAdeme: 0, ademePortee: 'logement' })).etage.status).toBe('non_comparable');
+    expect(scoreCandidate(q, candidate({ etageAdeme: 0, ademePortee: 'logement' })).etage!.status).toBe('non_comparable');
     // L'étage n'a jamais pesé dans le score : même niveau et mêmes critères avec ou sans étage saisi.
     expect(scoreCandidate(Q, imm({ etageAdeme: 0 })).level).toBe(avec0.level);
-    expect(scoreCandidate({ ...Q, etageMin: null }, imm({ etageAdeme: 0 })).etage.status).toBe('not_entered');
+    expect(scoreCandidate({ ...Q, etageMin: null }, imm({ etageAdeme: 0 })).etage!.status).toBe('not_entered');
   });
   test('classement : à contradictions égales, un DPE d’immeuble passe après les logements (même avec plus de critères confirmés)', () => {
     const qd = { ...Q, dateDpe: '2026-05-19' };
@@ -740,8 +740,8 @@ test.describe('DPE d’immeuble', () => {
 test('étage différent : libellé neutre qui cite les deux sources, jamais une contradiction, même niveau', () => {
   const q = { ...BASE_QUERY, etageMin: 5 };
   const different = scoreCandidate(q, candidate({ etageAdeme: 3 }));
-  expect(different.etage.label).toBe("Étage : 5 dans l'annonce, 3 dans le DPE, souvent peu fiable");
-  expect(different.etage.label).not.toMatch(/diff[ée]rent|contredit/i);
+  expect(different.etage!.label).toBe("Étage : 5 dans l'annonce, 3 dans le DPE, souvent peu fiable");
+  expect(different.etage!.label).not.toMatch(/diff[ée]rent|contredit/i);
   expect(different.contradicted).toHaveLength(0);
   for (const other of [scoreCandidate(q, candidate({ etageAdeme: 5 })), scoreCandidate(q, candidate({ etageAdeme: null })), scoreCandidate(BASE_QUERY, candidate({ etageAdeme: 3 }))]) {
     expect(other.level).toBe(different.level);

@@ -33,9 +33,16 @@ test('sous-titre : arrondissement devant le décompte seulement s’il est domin
   expect(dominantDistrict([])).toBeNull();
 });
 
-test('code postal inconnu : jamais de nom inventé', () => {
-  expect(districtLabel('75001')).toBeNull();
-  expect(resultsSubtitle('tres_probable', ['75001'])).toBe('1 adresse très probable');
+test('arrondissements de Marseille, Paris et Lyon ; tout autre code postal : jamais de nom inventé', () => {
+  expect(districtLabel('13004')).toBe('Marseille 4e');
+  expect(districtLabel('75001')).toBe('Paris 1er');
+  expect(districtLabel('75015')).toBe('Paris 15e');
+  expect(districtLabel('75116')).toBe('Paris 16e');
+  expect(districtLabel('69003')).toBe('Lyon 3e');
+  expect(districtLabel('69100')).toBeNull(); // Villeurbanne
+  expect(districtLabel('33000')).toBeNull();
+  expect(resultsSubtitle('tres_probable', ['33000'])).toBe('1 adresse très probable');
+  expect(resultsSubtitle('tres_probable', ['75015', '75015'])).toBe('Paris 15e · 2 adresses très probables');
 });
 
 // Retour de connexion : `connecte=1` seulement vers /recherche.

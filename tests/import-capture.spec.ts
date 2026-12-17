@@ -430,10 +430,13 @@ test('récap capture : à vérifier / non lu signalés, valeurs éditables, « C
   await page.screenshot({ path: 'test-results/recap-capture.png', fullPage: true });
 
   await page.getByRole('button', { name: "C'est bon" }).click();
-  // conso, GES et surface connus ; l'étage est sur le récap (donc jamais redemandé) : seul le quartier reste.
-  await page.waitForURL(/step=quartier/);
+  // conso, GES et surface connus ; l'étage est sur le récap (donc jamais redemandé) : restent le type de bien et le lieu.
+  await page.waitForURL(/step=typebien/);
   await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '1');
-  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuemax', '1');
+  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuemax', '2');
+  await page.locator('[data-testid="type-appartement"]').click();
+  await page.waitForURL(/step=lieu/);
+  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '2');
 });
 
 test('récap capture : « Refaire une capture » ramène à l’accueil', async ({ page }) => {
@@ -513,17 +516,20 @@ test('capture sans surface : la surface devient une question avant « Dernière 
   await expect(optional.locator('#recap-surface')).toBeVisible();
   await page.getByRole('button', { name: "C'est bon" }).click();
 
-  // Pas d'écran « À quel étage ? » : on passe directement au quartier (seule question restante avec la surface).
-  await page.waitForURL(/step=quartier/);
+  // Pas d'écran « À quel étage ? » : après le type de bien, on passe directement au lieu (avec la surface, les seules questions restantes).
+  await page.waitForURL(/step=typebien/);
+  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuemax', '3'); // type de bien, lieu, surface
+  await page.locator('[data-testid="type-appartement"]').click();
+  await page.waitForURL(/step=lieu/);
   await expect(page.getByRole('heading', { name: /À quel étage/ })).toHaveCount(0);
-  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuemax', '2'); // quartier, surface
-  await page.locator('input[name="cp-13004"]').check();
+  await page.locator('input[role="combobox"]').fill('13004');
+  await page.locator('[role="option"]').filter({ hasText: 'Marseille 4e' }).first().click();
   await page.getByRole('button', { name: 'Continuer' }).click();
 
   await page.waitForURL(/step=surface/);
   await expect(page.getByRole('heading', { name: /Quelle surface fait le logement/ })).toBeVisible();
   await expect(page.locator('body')).toContainText('la surface affine beaucoup le résultat');
-  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '2');
+  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '3');
   await page.getByRole('button', { name: 'Je ne sais pas, passer' }).click();
   await page.waitForURL(/step=details/);
   await expect(page.locator('body')).toContainText('Dernière étape');
@@ -533,6 +539,8 @@ test('surface saisie à l’écran « Quelle surface » : conservée jusqu’à 
   await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, arrondissement: '13004', confidence: 0.75 }, capture: { reliability: { ...REL_OK, surface: 'absent' } } });
   await page.waitForURL(/step=recap/);
   await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=typebien/);
+  await page.locator('[data-testid="type-appartement"]').click();
   await page.waitForURL(/step=surface/);
   await page.getByLabel('Surface en m²').fill('54,98');
   await page.getByRole('button', { name: 'Continuer' }).click();
@@ -544,6 +552,8 @@ test('surface lue sur la capture : aucune question « surface »', async ({ page
   await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, surface: 50.1, arrondissement: '13004', confidence: 0.75 }, capture: { reliability: REL_OK } });
   await page.waitForURL(/step=recap/);
   await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=typebien/);
+  await page.locator('[data-testid="type-appartement"]').click();
   await page.waitForURL(/step=details/);
 });
 

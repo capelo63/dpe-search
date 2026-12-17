@@ -13,6 +13,7 @@ import { CarteLegende } from './CarteLegende';
 import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
+import { wholeBigCity } from '@/lib/arrondissements';
 import { COPY, dominantDistrict, noMatchSubtitle, resultsSubtitle } from '@/lib/copy';
 
 function boundsOf(candidates: Candidate[]): FilterBounds {
@@ -41,6 +42,7 @@ export function ShortlistView({
   degradedNiveaux = false,
   degradedPortee = false,
   truncatedTotal = null,
+  communes = {},
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -56,6 +58,8 @@ export function ShortlistView({
   degradedPortee?: boolean;
   /** Nombre de DPE que l'ADEME annonce quand la liste lue a été tronquée (plafond de lignes) ; `null` : liste complète. */
   truncatedTotal?: number | null;
+  /** Commune de chaque candidat (id → libellé), calculée côté serveur d'après la table des codes postaux. */
+  communes?: Record<string, string>;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -126,11 +130,13 @@ export function ShortlistView({
     groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === key)));
   const noDateMatch = Boolean(effectiveQuery.dateDpe) && groups.length > 0 && !hasConfirmed('date');
   const noSurfaceMatch = surfaceReference != null && groups.length > 0 && !hasConfirmed('surface');
+  // Une maison n'a ni étage, ni niveaux d'immeuble, ni lots : ces critères n'apparaissent nulle part.
+  const isHouse = query.typeBien === 'maison';
   // Critères saisis qui dépendent de la BDNB : le bandeau propose de les appliquer.
   const bdnbCriteria = [
     query.anneeConstruction != null ? "l'année" : null,
-    query.nbNiveaux != null || query.nbNiveauMax != null ? 'le nombre de niveaux' : null,
-    query.nbLotsMin != null || query.nbLotsMax != null ? 'le nombre de lots' : null,
+    !isHouse && (query.nbNiveaux != null || query.nbNiveauMax != null) ? 'le nombre de niveaux' : null,
+    !isHouse && (query.nbLotsMin != null || query.nbLotsMax != null) ? 'le nombre de lots' : null,
   ].filter((v): v is string => v != null);
   // Titre et sous-titre : calculés sur les adresses AFFICHÉES (`ranked` : après « Affiner les filtres » et
   // « Écarter »), donc ils suivent ces changements. Le niveau des adresses (règle d'unicité comprise) est
@@ -178,10 +184,10 @@ export function ShortlistView({
   // Conseils du bandeau : seulement les critères NON renseignés, dans cet ordre.
   const missingCriteria = [
     surfaceReference == null ? 'la surface' : null,
-    query.chercherToutMarseille ? "l'arrondissement" : null,
+    query.chercherToutMarseille || wholeBigCity(query.codesPostaux ?? []) ? "l'arrondissement" : null,
     !effectiveQuery.dateDpe ? 'la date du DPE' : null,
     query.anneeConstruction == null ? "l'année" : null,
-    query.etageMin == null ? "l'étage" : null,
+    !isHouse && query.etageMin == null ? "l'étage" : null,
   ].filter((v): v is string => v != null);
 
   const handleLocate = useCallback((id: string) => {
@@ -384,6 +390,7 @@ export function ShortlistView({
         filters={filters}
         onChange={setFilters}
         surfaceReferenceDisponible={surfaceReference != null}
+        isHouse={isHouse}
       />
 
       {discardedCount > 0 && (
@@ -486,6 +493,8 @@ export function ShortlistView({
                   buildingState={cardState[g.primary.id] ?? (g.primary.bdnbEnrichedAt != null ? 'loaded' : 'idle')}
                   buildingReused={isReusedFromPrevious(g.primary.bdnbEnrichedAt, query.createdAt)}
                   onViewBuilding={() => handleViewBuilding(g)}
+                  commune={communes[g.primary.id] ?? null}
+                  isHouse={isHouse}
                 />
               ))}
             </div>
