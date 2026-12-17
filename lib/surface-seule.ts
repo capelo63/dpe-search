@@ -29,8 +29,18 @@ function matchesConsoGesNearSurface(m: ScoredCandidate): boolean {
   return ok('conso') && ok('ges');
 }
 
-/** Conseil sous le titre : au moins une adresse confirmée sur la surface seule, et ni date ni année déjà confirmées. */
-export function showConfirmationAdvice(groups: CandidateGroup[]): boolean {
-  if (!groups.some((g) => confirmedOnSurfaceOnly(g.primary))) return false;
-  return !groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === 'date' || c.key === 'annee')));
+export type ConfirmationAdvice = 'defaut' | 'periode' | 'date';
+
+/**
+ * Conseil sous le titre, ou `null`. Il faut au moins une adresse confirmée sur la surface seule et aucune date ni année
+ * déjà confirmée. Si l'année est déjà saisie mais seulement « non vérifiée » : `periode` quand le DPE ne donne qu'une
+ * période (l'année ne peut pas être vérifiée), sinon `date` (seule la date reste à ajouter).
+ */
+export function confirmationAdvice(groups: CandidateGroup[]): ConfirmationAdvice | null {
+  const only = groups.find((g) => confirmedOnSurfaceOnly(g.primary));
+  if (!only) return null;
+  if (groups.some((g) => g.members.some((m) => m.confirmed.some((c) => c.key === 'date' || c.key === 'annee')))) return null;
+  const anneeSaisie = only.primary.criteria.some((c) => c.key === 'annee');
+  if (!anneeSaisie) return 'defaut';
+  return only.primary.anneeConstructionAdeme == null && only.primary.periodeConstruction ? 'periode' : 'date';
 }

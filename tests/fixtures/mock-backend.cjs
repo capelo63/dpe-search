@@ -101,6 +101,11 @@ const fixtures = {
       latitude: 45.78 + i / 100, longitude: 3.08, surface_habitable: m2,
     })),
   }])),
+  // Surface seule, année saisie 1986 mais le DPE ne donne qu'une période : l'année ne peut pas être vérifiée.
+  'q-surface-periode': {
+    q: query('q-surface-periode', { code_postal: '63000', codes_postaux: ['63000'], surface_min: 74, surface_max: 74, annee_construction: 1986 }),
+    cands: [cand('q-surface-periode', 1, { adresse: '1 RUE DES ESSAIS 63000 CLERMONT-FERRAND', identifiant_ban: 'sp1', code_postal: '63000', surface_habitable: 75, ademe_periode_construction: '1975-1988' })],
+  },
   // Année confirmée (BDNB) en plus de la surface : jamais « surface seule ».
   'q-surface-annee': {
     q: query('q-surface-annee', { code_postal: '63000', codes_postaux: ['63000'], surface_min: 74, surface_max: 74, annee_construction: 1900 }),

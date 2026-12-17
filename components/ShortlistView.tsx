@@ -13,7 +13,7 @@ import { CarteLegende } from './CarteLegende';
 import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
-import { confirmedOnSurfaceOnly, othersWithSameConsoGesAndNearSurface, showConfirmationAdvice } from '@/lib/surface-seule';
+import { confirmedOnSurfaceOnly, othersWithSameConsoGesAndNearSurface, confirmationAdvice } from '@/lib/surface-seule';
 import { wholeBigCity } from '@/lib/arrondissements';
 import { COPY, dominantDistrict, noMatchSubtitle, resultsSubtitle } from '@/lib/copy';
 
@@ -132,7 +132,7 @@ export function ShortlistView({
   );
 
   // Transparence « surface seule » (lecture seule : ni niveau, ni classement) : conseil sous le titre et ancre des « Possible ».
-  const adviceConfirm = showConfirmationAdvice(ranked);
+  const adviceConfirm = confirmationAdvice(ranked);
   const firstPossibleKey = ranked.find((g) => g.primary.level === 'possible')?.key ?? null;
 
   // Date ou surface saisies mais aucun logement ne correspond : on le dit
@@ -405,7 +405,7 @@ export function ShortlistView({
       )}
       {adviceConfirm && (
         <p data-testid="confirm-advice" className="mt-2 text-sm font-bold text-ink-secondary">
-          {COPY.results.confirmAdvice}
+          {COPY.results.confirmAdvice[adviceConfirm]}
         </p>
       )}
       {chips}

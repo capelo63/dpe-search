@@ -176,7 +176,13 @@ export const COPY = {
     surfaceOnlyOthers: (n: number) =>
       `${n} ${n > 1 ? 'autres adresses ont' : 'autre adresse a'} les mêmes consommation et GES avec une surface à moins de 8 %`,
     surfaceOnlyOthersLink: 'Voir les « Possible »',
-    confirmAdvice: "Pour confirmer, ajoute l'année de construction ou la date du DPE (souvent dans l'annonce ou dans le PDF du DPE)",
+    confirmAdvice: {
+      defaut: "Pour confirmer, ajoute l'année de construction ou la date du DPE (souvent dans l'annonce ou dans le PDF du DPE)",
+      // Année déjà saisie mais le DPE ne donne qu'une période : elle ne peut pas être vérifiée.
+      periode: "L'année ne peut pas être vérifiée car ce DPE ne donne qu'une période ; la date du DPE (dans l'annonce ou le PDF) permet de confirmer.",
+      // Année déjà saisie, non vérifiée pour une autre raison : il ne manque que la date.
+      date: "Pour confirmer, ajoute la date du DPE (souvent dans l'annonce ou dans le PDF du DPE)",
+    },
     surfaceNearHelp:
       "L'annonce donne souvent la surface Carrez et le DPE la surface habitable, parfois plus grande de plusieurs pour cent.",
     // Plusieurs adresses « Possible » (2 ou 3) et aucune surface saisie : seule la surface les départagerait.
