@@ -2,6 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { COPY } from '../lib/copy';
 import { pendingBdnbCriteria } from '../lib/enrich-plan';
 import { anneeAffichee } from '../lib/annee-affichee';
+import { communeDisplayName } from '../lib/communes-text';
+import { postalCodeLabel } from '../lib/communes';
 
 // Finitions : textes et conditions d'affichage corrigés après essais réels. Fixtures synthétiques (valeurs inventées).
 
@@ -73,5 +75,28 @@ test.describe('bulle de la carte', () => {
     await page.goto('/shortlist/q-annee-periode');
     await page.getByRole('button', { name: 'Voir sur la carte' }).first().click();
     await expect(page.locator('.maplibregl-popup')).toContainText('Période : 1975-1988');
+  });
+});
+
+// ---------- 7. Noms de communes à tirets ----------
+test.describe('noms de communes', () => {
+  test('tirets rétablis (base La Poste sans tirets), connecteurs en minuscule, article initial séparé', () => {
+    const cases: [string, string][] = [
+      ['Clermont Ferrand', 'Clermont-Ferrand'], ['Boulogne Sur Mer', 'Boulogne-sur-Mer'], ['Aix En Provence', 'Aix-en-Provence'],
+      ['La Roche Sur Yon', 'La Roche-sur-Yon'], ["Les Sables d'Olonne", "Les Sables-d'Olonne"], ['Mont de Marsan', 'Mont-de-Marsan'],
+      ["L'Abergement de Varey", "L'Abergement-de-Varey"], ['Saint-Etienne En Bresse', 'Saint-Etienne-en-Bresse'],
+    ];
+    for (const [raw, shown] of cases) expect(communeDisplayName(raw), raw).toBe(shown);
+  });
+  test('inchangés : un seul mot, article + un mot, arrondissements', () => {
+    for (const n of ['Ambert', 'Le Havre', 'La Rochelle', 'Le Mans', 'Lyon 3e', 'Marseille 4e', 'Paris 15e', 'Saint-Etienne']) expect(communeDisplayName(n), n).toBe(n);
+  });
+  test('table : 63000 s’affiche « Clermont-Ferrand » ; 63600 reste « Ambert »', () => {
+    expect(postalCodeLabel('63000')).toBe('Clermont-Ferrand');
+    expect(postalCodeLabel('63600')).toContain('Ambert');
+  });
+  test('carte de résultat : « 63000 Clermont-Ferrand »', async ({ page }) => {
+    await page.goto('/shortlist/q-annee-tranchee');
+    await expect(page.locator('[data-testid="result-card"]').first()).toContainText('63000 Clermont-Ferrand');
   });
 });

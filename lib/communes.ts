@@ -1,5 +1,5 @@
 import raw from './communes-data.json' with { type: 'json' };
-import { normalizeSearch } from './communes-text';
+import { normalizeSearch, communeDisplayName } from './communes-text';
 import { MARSEILLE_CODES_POSTAUX, isMarseillePostalCode, BIG_CITIES, bigCityOf } from './arrondissements';
 import { MAX_CODES_POSTAUX } from '@/types/dpe';
 import { inseeFromIdentifiantBan } from './bdnb';
@@ -29,7 +29,9 @@ function load(): Map<string, Commune[]> {
   if (byPostalCode) return byPostalCode;
   const map = new Map<string, Commune[]>();
   const list: Commune[] = [];
-  for (const [codePostal, insee, label] of (raw as Data).rows) {
+  for (const [codePostal, insee, rawLabel] of (raw as Data).rows) {
+    // La base La Poste n'a ni tirets ni accents : l'affichage rétablit les tirets (données et JSON inchangés).
+    const label = communeDisplayName(rawLabel);
     const c: Commune = { codePostal, insee, label, search: normalizeSearch(label) };
     list.push(c);
     const bucket = map.get(codePostal);

@@ -63,3 +63,29 @@ export function communeLabel(insee: string, rawName: string): string {
   }
   return toTitleCase(out.join(' '));
 }
+
+// Petits mots qui restent en minuscule au milieu d'un nom de commune (« Boulogne-sur-Mer », « Mont-de-Marsan »).
+const CONNECTORS = new Set(['sur', 'sous', 'en', 'de', 'du', 'des', 'la', 'le', 'les', 'aux', 'au', 'et', 'lès', 'lez', 'à']);
+const LEADING_ARTICLES = new Set(['le', 'la', 'les']);
+
+/**
+ * Orthographe d'affichage d'un nom de commune de la table (base La Poste : sans accents ni tirets, « Clermont Ferrand »,
+ * « Boulogne Sur Mer »). Règle générale, sans liste de communes : les mots d'un nom composé sont liés par des tirets, sauf
+ * après un article initial (« Le Havre », « La Roche-sur-Yon », « Les Sables-d'Olonne ») ; « sur », « en », « de »… restent
+ * en minuscule. Les noms à chiffres (« Lyon 3e ») ne changent pas. Les accents perdus ne sont pas récupérables.
+ */
+export function communeDisplayName(label: string): string {
+  if (/\d/.test(label)) return label;
+  const tokens = label.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length < 2) return label;
+  const lowerConnectors = (word: string, first: boolean) =>
+    word
+      .split('-')
+      .map((p, i) => (!(first && i === 0) && CONNECTORS.has(p.toLowerCase()) ? p.toLowerCase() : p))
+      .join('-');
+  const article = LEADING_ARTICLES.has(tokens[0].toLowerCase());
+  const head = article ? [tokens[0]] : [];
+  const rest = (article ? tokens.slice(1) : tokens).map((w, i) => lowerConnectors(w, !article && i === 0));
+  if (rest.length === 0) return label;
+  return [...head, rest.join('-')].join(' ');
+}
