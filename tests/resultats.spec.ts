@@ -1259,6 +1259,10 @@ test('reprise : « absent de la BDNB » (daté) est repris ; un échec ne l’es
   const payload = { ...REPRISE, consoEp: 178, surfaceApprox: 55, surfaceTolerancePct: 15 };
   const a = await createQuery(page, payload);
   await page.goto(`/shortlist/${a.body.queryId}`);
+  // Les deux clés d'un même « Affiner » partiraient dans le même lot (un échec les emporterait ensemble) : on sépare, avec
+  // « Voir le bâtiment » sur Rpa1 (absent, enregistré), puis « Affiner » pour la seule clé restante (échec).
+  await page.locator('[data-testid="result-card"]').filter({ hasText: 'Rpa1' }).getByTestId('view-building').click();
+  await expect(page.locator('[data-testid="result-card"]').filter({ hasText: 'Rpa1' }).getByTestId('building-absent')).toBeVisible();
   await page.getByTestId('refine-button').click();
   await expect(page.getByTestId('bdnb-error')).toBeVisible();
   expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
@@ -1277,6 +1281,24 @@ test('reprise : « absent de la BDNB » (daté) est repris ; un échec ne l’es
   await expect(page.getByTestId('refine-done')).toBeVisible();
   expect(await bdnbCounts(page, keys)).toEqual([1, 2]); // seul l'échec est redemandé
   await expect(rpa2.getByTestId('building-facts')).toContainText('1960');
+});
+
+test('regroupement : « Affiner » sur 6 bâtiments = 2 lots (5 + 1) ; un lot en échec (504) : les adresses de l’autre lot sont affichées, celles du lot en échec « réessaient », puis reprises seules', async ({ page }) => {
+  const keys = [1, 2, 3, 4, 5, 6].map((i) => `13204_LOT${i}_00001`);
+  await bdnbResetKeys(page, keys);
+  await bdnbScript(page, keys[0], [{ status: 504 }, { status: 200, body: [bdnbRow()] }]); // le lot qui contient cette clé échoue au premier passage
+  const { body } = await createQuery(page, { ...REPRISE, consoEp: 180, surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('bdnb-error')).toBeVisible();
+  const facts = await page.locator('[data-testid="building-facts"]').count();
+  expect(facts === 1 || facts === 5, `bâtiments affichés : ${facts}`).toBe(true); // un lot a abouti (1 ou 5 adresses), l'autre pas
+  expect((await bdnbCounts(page, keys)).reduce((a, b) => a + b, 0)).toBe(6); // chaque clé demandée une fois
+  // Un nouveau clic reprend les seules adresses en échec : les clés déjà trouvées ne sont pas redemandées.
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('refine-done')).toBeVisible();
+  await expect(page.locator('[data-testid="building-facts"]')).toHaveCount(6);
+  expect((await bdnbCounts(page, keys)).reduce((a, b) => a + b, 0)).toBe(6 + (6 - facts));
 });
 
 // --- Fondations « France entière » : type de bien, code postal inconnu, plafond de codes, liste tronquée ---------------

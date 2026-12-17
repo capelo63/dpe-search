@@ -231,6 +231,8 @@ const ADEME_BDNB = [
   bdnbLigne(176, 'RPS', 1), bdnbLigne(176, 'RPS', 2),
   bdnbLigne(177, 'RPQ', 1),
   bdnbLigne(178, 'RPA', 1), bdnbLigne(178, 'RPA', 2),
+  // 180 : regroupement des clés en lots (6 bâtiments = un lot de 5 et un lot de 1), échec d'un lot.
+  ...[1, 2, 3, 4, 5, 6].map((i) => bdnbLigne(180, 'LOT', i)),
   ademe({ numero_dpe: '2613EB169NUM1', identifiant_ban: '13204_3496', adresse_ban: 'Rue sans numero 13004 Marseille', conso_5_usages_par_m2_ep: 169, emission_ges_5_usages_par_m2: 21, surface_habitable_logement: 55, _geopoint: '43.3501,5.4401' }),
 ];
 // Cas SeLoger : conso 172, GES 26, surface 50 m², tout Marseille. Les DPE indiquent l'étage 0
@@ -431,20 +433,49 @@ http
       return send(res, 200, { type: 'FeatureCollection', features, query: q });
     }
     if (p === '/bdnb') {
-      // Table de liaison (étape 1 de lib/bdnb.ts) : toujours un bâtiment rattaché, jamais comptée ni scriptée.
-      const adr = u.searchParams.get('cle_interop_adr');
-      if (adr) return send(res, 200, [{ batiment_groupe_id: `bg-${adr.replace('eq.', '')}` }]);
-      const cle = (u.searchParams.get('cle_interop_adr_principale_ban') || '').replace('eq.', '');
-      bdnb.counts.set(cle, (bdnb.counts.get(cle) || 0) + 1);
-      const queue = bdnb.scripts.get(cle);
-      const step = queue && queue.length ? (queue.length > 1 ? queue.shift() : queue[0]) : null;
-      if (step) {
-        res.writeHead(step.status, { 'Content-Type': 'application/json', ...(step.headers || {}) });
-        return res.end(JSON.stringify(step.body ?? (step.status === 200 ? [] : { message: 'erreur simulée' })));
+      // Faux PostgREST BDNB : réponses plafonnées à 10 lignes (comme l'API réelle, `x-max-items-per-call: 10`), `offset`
+      // pour paginer, filtres `eq.` ou `in.(a,b)`. Compteurs : `__rel` / `__data` = requêtes HTTP de chaque étape ;
+      // un compteur par clé = demandes de DONNÉES de cette clé (page 0 seulement). Les scripts par clé ne sont consommés
+      // qu'à la page 0 ; une requête en erreur échoue pour TOUT le lot, comme l'API réelle.
+      const list = (v) => { const m = (v || '').match(/^(?:eq\.|in\.\()(.*?)\)?$/); return m && m[1] ? m[1].split(',') : []; };
+      const offset = Number(u.searchParams.get('offset') || 0);
+      const page = (rows) => send(res, 200, rows.slice(offset, offset + 10));
+      const adrKeys = list(u.searchParams.get('cle_interop_adr'));
+      if (adrKeys.length) {
+        // Table de liaison : un bâtiment par clé (15 pour `_MULTI`, aucun pour `_SANSLIEN`), jamais scriptée.
+        bdnb.counts.set('__rel', (bdnb.counts.get('__rel') || 0) + 1);
+        const rows = [];
+        for (const k of [...adrKeys].sort()) {
+          if (k.includes('_SANSLIEN')) continue;
+          if (k.includes('_MULTI')) for (let i = 1; i <= 15; i++) rows.push({ cle_interop_adr: k, batiment_groupe_id: `bg-${k}-${String(i).padStart(2, '0')}` });
+          else rows.push({ cle_interop_adr: k, batiment_groupe_id: `bg-${k}` });
+        }
+        return page(rows);
       }
-      if (cle.includes('_PANNE')) return send(res, 504);
-      if (cle.includes('_ABSENT')) return send(res, 200, []);
-      return send(res, 200, [{ batiment_groupe_id: `bg-${cle}`, libelle_adr_principale_ban: cle, hauteur_mean: 15, annee_construction: 1950, nb_log: 12, nb_log_rnc: null, nb_niveau: 5, surface_emprise_sol: 200, classe_bilan_dpe: 'D' }]);
+      const keys = list(u.searchParams.get('cle_interop_adr_principale_ban'));
+      bdnb.counts.set('__data', (bdnb.counts.get('__data') || 0) + 1);
+      const rows = [];
+      let failure = null;
+      for (const cle of keys) {
+        if (offset === 0) bdnb.counts.set(cle, (bdnb.counts.get(cle) || 0) + 1);
+        const queue = offset === 0 ? bdnb.scripts.get(cle) : null;
+        const step = queue && queue.length ? (queue.length > 1 ? queue.shift() : queue[0]) : null;
+        if (step) {
+          if (step.status !== 200) { failure = failure || step; continue; }
+          for (const r of step.body ?? []) rows.push({ ...r, cle_interop_adr_principale_ban: cle });
+          continue;
+        }
+        if (cle.includes('_PANNE')) { failure = failure || { status: 504 }; continue; }
+        if (cle.includes('_ABSENT') || cle.includes('_SANSLIEN')) continue;
+        const base = { libelle_adr_principale_ban: cle, hauteur_mean: 15, annee_construction: 1950, nb_log: 12, nb_log_rnc: null, nb_niveau: 5, surface_emprise_sol: 200, classe_bilan_dpe: 'D', cle_interop_adr_principale_ban: cle };
+        if (cle.includes('_MULTI')) for (let i = 1; i <= 15; i++) rows.push({ ...base, batiment_groupe_id: `bg-${cle}-${String(i).padStart(2, '0')}`, surface_emprise_sol: 100 + i, usage_principal_bdnb_open: 'Résidentiel collectif' });
+        else rows.push({ ...base, batiment_groupe_id: `bg-${cle}` });
+      }
+      if (failure) {
+        res.writeHead(failure.status, { 'Content-Type': 'application/json', ...(failure.headers || {}) });
+        return res.end(JSON.stringify(failure.body ?? (failure.status === 200 ? [] : { message: 'erreur simulée' })));
+      }
+      return page(rows);
     }
 
     if (p === '/rest/v1/dpe_search_query') {
