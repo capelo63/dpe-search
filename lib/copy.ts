@@ -91,9 +91,11 @@ export const COPY = {
     },
     energieFinaleLabel: 'Énergie finale totale annuelle',
     energieFinaleExample: 'kWh/an (ex. 7 415, le total du logement, pas par m²)',
-    nbNiveauxLabel: "Nombre de niveaux de l'immeuble",
-    nbNiveauxExample: "(ex. 6 pour « Étage 5/6 » : le total, pas ton étage)",
-    nbNiveauxDetailLabel: "Nombre de niveaux de l'immeuble, au total (facultatif)",
+    // Un seul champ « étages de l'immeuble » (ancien « niveaux max » et « niveaux au total » réunis).
+    nbNiveauxLabel: "Nombre d'étages de l'immeuble",
+    nbNiveauxExample: "Si l'annonce dit 3e étage sur 4, mets 4",
+    nbNiveauxDetailLabel: "Nombre d'étages de l'immeuble (facultatif)",
+    nbNiveauxHelp: "Si l'annonce dit 3e étage sur 4, mets 4",
     energieFinaleDetailLabel: 'Énergie finale totale annuelle, en kWh/an (facultatif)',
     fieldLabels: {
       consoKwh: 'Consommation',
@@ -104,7 +106,7 @@ export const COPY = {
       dateDpe: 'Date du DPE',
       arrondissement: 'Arrondissement',
       energieFinaleKwh: 'Énergie finale totale annuelle',
-      nbNiveaux: "Nombre de niveaux de l'immeuble",
+      nbNiveaux: "Nombre d'étages de l'immeuble",
     },
     refineTitle: 'Pour affiner (facultatif)',
     refineHint: "Non lus sur la capture. Remplis ce que tu sais : plus il y a de critères, plus les adresses sont départagées.",

@@ -274,7 +274,7 @@ test('récap : « Énergie finale totale annuelle » avec unité et exemple', as
   await expect(page.locator('#recap-energie')).toHaveValue('7415');
 });
 
-test('récap : « Nombre de niveaux de l’immeuble » — lu (« Étage 5/6 »), à vérifier (« sur 10 »), ou non lu sous « Pour affiner »', async ({ page }) => {
+test('récap : « Nombre d’étages de l’immeuble » — lu (« Étage 5/6 »), à vérifier (« sur 10 »), ou non lu sous « Pour affiner »', async ({ page }) => {
   await seedDraft(page, {
     raw: '',
     parsed: { conso: 148, ges: 32, etage: 5, nbNiveaux: 6, confidence: 0.5 },
@@ -282,7 +282,8 @@ test('récap : « Nombre de niveaux de l’immeuble » — lu (« Étage 5/6 »)
   });
   await page.waitForURL(/step=recap/);
   const lu = page.getByTestId('recap-niveaux');
-  await expect(lu).toContainText("Nombre de niveaux de l'immeuble");
+  await expect(lu).toContainText("Nombre d'étages de l'immeuble");
+  await expect(lu).toContainText("Si l'annonce dit 3e étage sur 4, mets 4");
   await expect(lu).toHaveAttribute('data-reliability', 'ancre');
   await expect(page.locator('#recap-niveaux')).toHaveValue('6');
   await expect(page.getByTestId('capture-recap').locator('[data-testid="recap-optional"] [data-testid="recap-niveaux"]')).toHaveCount(0);
@@ -299,7 +300,7 @@ test('récap : niveaux lus « à vérifier » cités dans le bandeau ; non lus �
   });
   await page.waitForURL(/step=recap/);
   await expect(page.getByTestId('recap-niveaux')).toContainText('à vérifier');
-  await expect(page.getByTestId('capture-recap')).toContainText("Nombre de niveaux de l'immeuble");
+  await expect(page.getByTestId('capture-recap')).toContainText("Nombre d'étages de l'immeuble");
   await expect(page.getByTestId('recap-niveaux')).toHaveAttribute('data-reliability', 'repli');
 });
 
@@ -310,7 +311,7 @@ test('récap : niveaux non lus → champ sous « Pour affiner (facultatif) », s
     capture: { reliability: { ...REL_OK, nbNiveaux: 'absent' } },
   });
   await page.waitForURL(/step=recap/);
-  await expect(page.getByTestId('recap-optional')).toContainText("Nombre de niveaux de l'immeuble");
+  await expect(page.getByTestId('recap-optional')).toContainText("Nombre d'étages de l'immeuble");
   await expect(page.getByTestId('recap-niveaux')).toHaveAttribute('data-reliability', 'absent');
   await page.locator('#recap-niveaux').fill('6');
 });
