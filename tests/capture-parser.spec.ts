@@ -6,6 +6,9 @@ import { workScale } from '../lib/capture/preprocess';
 import { resizeGray } from '../lib/capture/resample';
 import { ExtractedDpeSchema } from '../lib/capture/types';
 import type { OcrResult } from '../lib/capture/types';
+import { readLieu, readTypeBien, pickSurface } from '../lib/annonce-text';
+import { parseAnnonce } from '../lib/parse-annonce';
+import { extractedToDraft } from '../lib/capture/to-draft';
 
 const load = (n: string): OcrResult => JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/ocr', `${n}.json`), 'utf8'));
 const TODAY = new Date('2026-12-06');
@@ -83,7 +86,7 @@ test.describe('Parseur de capture (fixtures JSON, mots + boîtes)', () => {
     expect(ExtractedDpeSchema.safeParse(e).success).toBe(true);
     expect(ExtractedDpeSchema.safeParse({ ...e, texte: 'annonce' }).success).toBe(false);
     expect(Object.keys(e).sort()).toEqual(
-      ['anneeConstruction', 'arrondissement', 'arrondissementsCites', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'nbNiveaux', 'reliability', 'surface'].sort()
+      ['anneeConstruction', 'arrondissement', 'arrondissementsCites', 'codePostal', 'consoKwh', 'dateDpe', 'energieFinaleKwh', 'etage', 'gesKg', 'nbNiveaux', 'reliability', 'surface', 'typeBien'].sort()
     );
   });
 });
@@ -645,5 +648,205 @@ test.describe('Nombre de niveaux de l’immeuble', () => {
       expect(r.reliability.nbNiveaux, n).toBe('absent');
     }
     expect(niv('Immeuble de 6 étages', 'Étage 2').nbNiveaux).toBeNull();
+  });
+});
+
+// ---------- France entière : lieu, type de bien, étage / étages de l'immeuble, surface décimale ----------
+// Textes OCR synthétiques (aucune annonce réelle : ni adresse, ni téléphone, ni nom) dans tests/fixtures/annonces/.
+
+/** Fabrique un résultat OCR à partir de lignes de texte : un mot par jeton, une ligne par ligne. */
+function ocrOf(text: string): OcrResult {
+  const words = text
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((line, i) => {
+      let x = 20;
+      return line.split(/\s+/).map((t) => {
+        const w = { text: t, x0: x, y0: 40 + i * 50, x1: x + t.length * 14, y1: 62 + i * 50, conf: 95 };
+        x += t.length * 14 + 12;
+        return w;
+      });
+    });
+  return { width: 900, height: 120 + words.length * 4, words };
+}
+const annonce = (n: string) => fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/annonces', `${n}.txt`), 'utf8');
+const readAnnonce = (n: string) => parseCapture(ocrOf(annonce(n)), TODAY);
+const cp = (text: string) => parseCapture(ocrOf(text), TODAY).extracted;
+
+test.describe('France entière : fixtures synthétiques', () => {
+  test('Paris 20e : 75020, appartement, 3e étage sur 4 → étage 3 et 4 étages, surface décimale (26,83 et non 27)', () => {
+    const { extracted: e, decisions } = readAnnonce('paris');
+    expect(e).toMatchObject({ codePostal: '75020', arrondissement: null, typeBien: 'appartement', etage: 3, nbNiveaux: 4, surface: 26.83, consoKwh: 212, gesKg: 41 });
+    expect(e.reliability).toMatchObject({ codePostal: 'ancre', typeBien: 'ancre', etage: 'ancre', nbNiveaux: 'ancre', surface: 'ancre' });
+    // Le quartier n'est pas une commune : rien dans la lecture du lieu ne vient de « Père Lachaise - Réunion ».
+    expect(decisions.find((d) => d.field === 'codePostal')!.why).not.toMatch(/lachaise|reunion/i);
+    expect(decisions.find((d) => d.field === 'surface')!.why).toMatch(/décimale/);
+  });
+
+  test('Lyon 3e : 69003, studio, « Étage 5/6 » → étage 5 et 6 étages', () => {
+    const { extracted: e } = readAnnonce('lyon');
+    expect(e).toMatchObject({ codePostal: '69003', typeBien: 'appartement', etage: 5, nbNiveaux: 6, surface: 21.4 });
+    expect(e.reliability).toMatchObject({ codePostal: 'ancre', nbNiveaux: 'ancre' });
+  });
+
+  test('commune rurale : « 71270 Charette-Varennes » lu, la référence « Réf. 18342 » ne l’est pas', () => {
+    const { extracted: e } = readAnnonce('rural');
+    expect(e).toMatchObject({ codePostal: '71270', typeBien: 'appartement', etage: 0, surface: 64.2 });
+    expect(e.reliability.codePostal).toBe('ancre');
+  });
+
+  test('maison : « Maison 5 pièces » / « villa » → maison lue ; « Pau 64000 » ; le terrain (450 m²) n’est pas la surface', () => {
+    const { extracted: e } = readAnnonce('maison');
+    expect(e).toMatchObject({ codePostal: '64000', typeBien: 'maison', surface: 118.4 });
+    expect(e.reliability).toMatchObject({ codePostal: 'ancre', typeBien: 'ancre' });
+  });
+
+  test('Marseille inchangé : « Marseille 4e », 13004, « 4e arrondissement » (texte collé) → arrondissement 4', () => {
+    for (const t of ['Marseille 4e', 'MARSEILLE 4E', 'Marseille (4e)', '13004 Marseille', 'Marseille 4ème']) {
+      const e = cp(t);
+      expect(e, t).toMatchObject({ codePostal: '13004', arrondissement: 4 });
+      expect(e.reliability.codePostal, t).toBe('ancre');
+    }
+    expect(parseAnnonce('Appartement 4e arrondissement').codePostal).toBe('13004');
+    expect(cp('Visite au 4e étage de Marseille').codePostal).toBeNull(); // « Marseille » sans nombre d'arrondissement
+  });
+});
+
+test.describe('lieu : formes reconnues, rien d’inventé', () => {
+  const lieu = (text: string) => readLieu(text.split('\n'), { streetFilter: true });
+
+  test('arrondissements : Paris 20e → 75020, Paris 1er → 75001, Lyon 3e → 69003, Marseille 4e → 13004', () => {
+    expect(lieu('Paris 20e').codePostal).toBe('75020');
+    expect(lieu('PARIS 1ER').codePostal).toBe('75001');
+    expect(lieu('Paris 16ème arrondissement').codePostal).toBe('75016');
+    expect(lieu('Lyon 3e').codePostal).toBe('69003');
+    expect(lieu('Lyon 9ème').codePostal).toBe('69009');
+    expect(lieu('Marseille 4e')).toMatchObject({ codePostal: '13004', arrondissement: 4 });
+    // Hors de la ville : Paris compte 20 arrondissements, Lyon 9, Marseille 16.
+    expect(lieu('Paris 21e').codePostal).toBeNull();
+    expect(lieu('Lyon 10e').codePostal).toBeNull();
+    expect(lieu('Marseille 17e').codePostal).toBeNull();
+  });
+
+  test('un étage n’est pas un arrondissement : « Paris 3e étage », « Lyon 2e étage »', () => {
+    expect(lieu('Appartement Paris 3e étage').codePostal).toBeNull();
+    expect(lieu('Lyon 2e étage sans ascenseur').codePostal).toBeNull();
+  });
+
+  test('n’importe quel code postal à 5 chiffres collé à un nom de commune, dans les deux sens', () => {
+    for (const [t, code] of [['31000 Toulouse', '31000'], ['Toulouse 31000', '31000'], ['Saint-Étienne (42000)', '42000'], ['2A: Ajaccio 20000', '20000'], ['Fort-de-France 97200', '97200'], ['Paris 75020', '75020']] as const) {
+      const r = lieu(t);
+      expect(r.codePostal, t).toBe(code);
+      expect(r.rel, t).toBe('ancre');
+    }
+  });
+
+  test('code isolé : lu mais « à vérifier » ; plusieurs codes isolés : rien deviné', () => {
+    expect(lieu('Code : 31000')).toMatchObject({ codePostal: '31000', rel: 'repli' });
+    expect(lieu('31000\n75020 € ?')).toMatchObject({ codePostal: '31000', rel: 'repli' });
+    expect(lieu('31000 et 31100')).toMatchObject({ codePostal: null, rel: 'absent' });
+  });
+
+  test('pas un code postal : référence, montant, surface, adresse d’agence, forme impossible', () => {
+    for (const t of ['Réf. 31000', 'N° 31000', 'Mandat 31000', '12345 €', '31000 m²', '24 rue des Lilas 31000 Toulouse', '00123', '99999', '123456', '1 31000.5']) {
+      expect(lieu(t).codePostal, t).toBeNull();
+    }
+  });
+
+  test('un nom de quartier n’est pas une commune : jamais lu', () => {
+    for (const t of ['Père Lachaise - Réunion', 'Part-Dieu', 'Quartier Belsunce', 'Vieux-Port', 'Saint-Étienne', 'Toulouse', 'Paris']) {
+      expect(lieu(t), t).toMatchObject({ codePostal: null, rel: 'absent' });
+    }
+  });
+
+  test('lieux discordants : le code postal explicite l’emporte, « à vérifier » ; Marseille 4e et 5e : arrondissements cités', () => {
+    expect(lieu('Marseille 5e\nCode postal 13004')).toMatchObject({ codePostal: '13004', arrondissement: 4, rel: 'repli', cited: [4, 5] });
+    const mixte = lieu('Paris 20e\nLyon 3e (69003)');
+    expect(mixte).toMatchObject({ codePostal: '69003', rel: 'repli', cited: [] });
+    expect(mixte.why).toMatch(/codes postaux discordants/);
+    // Un code isolé n'ébranle pas un lieu lu.
+    expect(lieu('Marseille 4e\nAnnonce 31000')).toMatchObject({ codePostal: '13004', rel: 'ancre' });
+  });
+
+  test('fusion de deux passes : le lieu ambigu d’une passe reste « à vérifier »', () => {
+    const p1 = parseCapture(ocrOf('Marseille 5e\nCode postal 13004'), TODAY);
+    const p2 = parseCapture(ocrOf('Code postal 13004'), TODAY);
+    expect(p1.extracted.reliability.codePostal).toBe('repli');
+    expect(p2.extracted.reliability.codePostal).toBe('ancre');
+    expect(mergeParse(p2, p1).extracted).toMatchObject({ codePostal: '13004', arrondissementsCites: [4, 5] });
+    expect(mergeParse(p2, p1).extracted.reliability.codePostal).toBe('repli');
+    expect(mergeParse(p1, p2).extracted.reliability.codePostal).toBe('repli');
+  });
+});
+
+test.describe('type de bien', () => {
+  const type = (t: string) => readTypeBien(t.split('\n'));
+
+  test('maison / villa → maison ; appartement / studio → appartement (lus)', () => {
+    for (const t of ['Maison 120 m²', 'Belle villa', 'MAISON DE VILLE']) expect(type(t), t).toMatchObject({ v: 'maison', rel: 'ancre' });
+    for (const t of ['Appartement lumineux', 'Studio meublé', 'Appartements neufs']) expect(type(t), t).toMatchObject({ v: 'appartement', rel: 'ancre' });
+  });
+
+  test('« 2 pièces » à « 5 pièces », « T2 » à « T5 » → appartement « à vérifier » ; maison + pièces → maison lue', () => {
+    for (const t of ['2 pièces', '3 pièces 60 m²', '4 pieces', '5 pièces', 'T2', 'T3 lumineux', 't4', 'T5']) expect(type(t), t).toMatchObject({ v: 'appartement', rel: 'repli' });
+    expect(type('Maison 5 pièces')).toMatchObject({ v: 'maison', rel: 'ancre' });
+    expect(type('Villa T5')).toMatchObject({ v: 'maison', rel: 'ancre' });
+  });
+
+  test('rien de lu : 1 pièce, T1, T6, texte sans type ; « maison de retraite » n’est pas un type de bien', () => {
+    for (const t of ['1 pièce', 'T1', 'T6', '6 pièces', 'Diagnostic de performance énergétique', 'Proche maison de retraite et maison de quartier']) expect(type(t).v, t).toBeNull();
+  });
+
+  test('les deux types cités : le premier (titre) est retenu, « à vérifier »', () => {
+    expect(type('Appartement 3 pièces\nProche maison de ville')).toMatchObject({ v: 'appartement', rel: 'repli' });
+    expect(type('Maison avec appartement indépendant')).toMatchObject({ v: 'maison', rel: 'repli' });
+  });
+});
+
+test.describe('étage, étages de l’immeuble, surface', () => {
+  test('« 3e étage sur 4 » → 3 et 4 (lu) ; « Étage 5/6 » → 5 et 6 ; « 4e étage (sur 10) » reste « à vérifier » ; jamais inférieur à l’étage', () => {
+    expect(cp('3e étage sur 4')).toMatchObject({ etage: 3, nbNiveaux: 4 });
+    expect(cp('3e étage sur 4').reliability.nbNiveaux).toBe('ancre');
+    expect(cp('Étage 5/6')).toMatchObject({ etage: 5, nbNiveaux: 6 });
+    expect(cp('4e étage (sur 10)')).toMatchObject({ etage: 4, nbNiveaux: 10 });
+    expect(cp('4e étage (sur 10)').reliability.nbNiveaux).toBe('repli');
+    expect(cp('3e étage sur 2').nbNiveaux).toBeNull();
+  });
+
+  test('surface : la valeur décimale quand le titre arrondit, sinon la première', () => {
+    expect(cp('Appartement 27 m²\nSurface habitable : 26,83 m²').surface).toBe(26.83);
+    expect(cp('Appartement 26,83 m²\nSurface 27 m²').surface).toBe(26.83);
+    expect(cp('Appartement 27 m²\nSurface habitable : 31,5 m²').surface).toBe(27); // 31,5 n'est pas l'arrondi de 27
+    expect(cp('Appartement 54 m²').surface).toBe(54);
+    expect(pickSurface([27, 26.83])).toEqual({ v: 26.83, decimal: true });
+    expect(pickSurface([])).toBeNull();
+  });
+});
+
+test.describe('texte collé (parseAnnonce)', () => {
+  test('Paris, Lyon, commune rurale et maison : lieu, type, étage, étages, surface', () => {
+    expect(parseAnnonce(annonce('paris'))).toMatchObject({ codePostal: '75020', typeBien: 'appartement', etage: 3, nbNiveaux: 4, surface: 26.83, conso: 212, ges: 41 });
+    expect(parseAnnonce(annonce('lyon'))).toMatchObject({ codePostal: '69003', typeBien: 'appartement', etage: 5, nbNiveaux: 6, surface: 21.4 });
+    expect(parseAnnonce(annonce('rural'))).toMatchObject({ codePostal: '71270', typeBien: 'appartement', etage: 0 });
+    expect(parseAnnonce(annonce('maison'))).toMatchObject({ codePostal: '64000', typeBien: 'maison', surface: 118.4 });
+  });
+
+  test('« 4e arrondissement » seul : Marseille par défaut, Paris ou Lyon si le texte les cite ; rien de lu sinon', () => {
+    expect(parseAnnonce('Appartement 4e arrondissement').codePostal).toBe('13004');
+    expect(parseAnnonce('Appartement Paris, 4e arrondissement').codePostal).toBe('75004');
+    expect(parseAnnonce('Studio à Lyon, 7e arrondissement').codePostal).toBe('69007');
+    expect(parseAnnonce('Appartement lumineux').codePostal).toBeUndefined();
+  });
+});
+
+test.describe('brouillon de capture', () => {
+  test('extractedToDraft : code postal, type, étages de l’immeuble ; ancien lecteur (arrondissement seul) = code 130NN', () => {
+    const e = parseCapture(ocrOf(annonce('paris')), TODAY).extracted;
+    const d = extractedToDraft(e);
+    expect(d.parsed).toMatchObject({ codePostal: '75020', typeBien: 'appartement', etage: 3, nbNiveaux: 4, surface: 26.83 });
+    expect(d.capture!.reliability).toMatchObject({ codePostal: 'ancre', typeBien: 'ancre' });
+    const ancien = extractedToDraft({ ...e, codePostal: null, typeBien: null, arrondissement: 4, reliability: { ...e.reliability, arrondissement: 'repli', codePostal: 'absent' } });
+    expect(ancien.parsed.codePostal).toBe('13004');
+    expect(ancien.capture!.reliability.codePostal).toBe('repli');
   });
 });

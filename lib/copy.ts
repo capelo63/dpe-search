@@ -80,6 +80,9 @@ export const COPY = {
     missingFiguresConso: "Je n'ai pas pu lire la consommation sur ta capture : saisis-la ci-dessous (elle figure dans la fenêtre « Performance énergétique » de l'annonce).",
     missingFiguresGes: "Je n'ai pas pu lire les émissions de GES sur ta capture : saisis-les ci-dessous (elles figurent dans la fenêtre « Performance énergétique » de l'annonce).",
     unreadHint: 'non lu — on te le demandera ensuite',
+    lieuLabel: 'Lieu',
+    typeBienLabel: 'Type de bien',
+    typeBienNone: '—',
     checkHelp: (fields: string[]) =>
       `« à vérifier » : ${fields.join(', ')}. ${fields.length > 1 ? 'Valeurs déduites' : 'Valeur déduite'} de la position des chiffres sur la capture, sans unité clairement lue. Compare-${fields.length > 1 ? 'les' : 'la'} avec l'annonce avant de continuer.`,
     // Deux arrondissements cités (ou plus) : le bandeau le dit au lieu de « valeur déduite de la position des chiffres ».
@@ -105,6 +108,8 @@ export const COPY = {
       anneeConstruction: 'Année de construction',
       dateDpe: 'Date du DPE',
       arrondissement: 'Arrondissement',
+      codePostal: 'Lieu',
+      typeBien: 'Type de bien',
       energieFinaleKwh: 'Énergie finale totale annuelle',
       nbNiveaux: "Nombre d'étages de l'immeuble",
     },

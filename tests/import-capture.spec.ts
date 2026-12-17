@@ -11,11 +11,11 @@ const PNG_1X1 = Buffer.from(
   'base64'
 );
 
-const REL_OK = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'ancre', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent' };
+const REL_OK = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'ancre', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', codePostal: 'absent', typeBien: 'absent' };
 
 function extracted(over: Record<string, unknown> = {}, rel: Record<string, string> = {}) {
   return {
-    consoKwh: 172, gesKg: 26, surface: 50.1, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: null,
+    consoKwh: 172, gesKg: 26, surface: 50.1, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: null, codePostal: null, typeBien: null,
     ...over,
     reliability: { ...REL_OK, ...rel },
   };
@@ -227,7 +227,7 @@ test('échec de lecture : miniature conservée, message du diagnostic, « Change
 test('récap partiel : conso et GES non lus mais étage et arrondissement lus → récap avec message, puis la conso est demandée', async ({ page }) => {
   await injectReader(
     page,
-    extracted({ consoKwh: null, gesKg: null, surface: null, etage: 4, arrondissement: 4, anneeConstruction: 1965 }, { consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'ancre', arrondissement: 'ancre', anneeConstruction: 'ancre' })
+    extracted({ consoKwh: null, gesKg: null, surface: null, etage: 4, codePostal: '13004', anneeConstruction: 1965 }, { consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'ancre', codePostal: 'ancre', anneeConstruction: 'ancre' })
   );
   await page.goto('/recherche'); // échauffe la compilation (dev) : sinon un rechargement complet efface le fichier choisi
   await page.goto('/');
@@ -238,7 +238,7 @@ test('récap partiel : conso et GES non lus mais étage et arrondissement lus �
   await expect(page.getByTestId('recap-missing-figures')).toHaveText(
     "Je n'ai pas pu lire la consommation ni les émissions de GES sur ta capture : saisis-les ci-dessous (elles figurent dans la fenêtre « Performance énergétique » de l'annonce)."
   );
-  // Le bandeau remplace « non lu — on te le demandera ensuite » sous la consommation et le GES (pas sous l'arrondissement).
+  // Le bandeau remplace « non lu — on te le demandera ensuite » sous la consommation et le GES (pas sous le lieu).
   await expect(page.getByTestId('recap-conso')).not.toContainText('on te le demandera ensuite');
   await expect(page.getByTestId('recap-ges')).not.toContainText('on te le demandera ensuite');
   await expect(page.locator('#recap-etage')).toHaveValue('4');
@@ -258,7 +258,8 @@ test('récap partiel : seul le GES manque → message ciblé ; rien de lu → to
   await expect(page.getByTestId('recap-missing-figures')).toContainText('les émissions de GES');
   await expect(page.getByTestId('recap-missing-figures')).not.toContainText('consommation');
   await expect(page.getByTestId('recap-ges')).not.toContainText('on te le demandera ensuite');
-  await expect(page.getByTestId('recap-arrondissement')).toContainText('on te le demandera ensuite'); // l'arrondissement non lu garde sa mention
+  await expect(page.getByTestId('recap-lieu')).toContainText('on te le demandera ensuite'); // le lieu non lu garde sa mention
+  await expect(page.getByTestId('recap-typebien')).toContainText('on te le demandera ensuite'); // le type de bien non lu aussi
 });
 
 test('récap : « Énergie finale totale annuelle » avec unité et exemple', async ({ page }) => {
@@ -346,39 +347,40 @@ for (const width of [375, 530]) {
   });
 }
 
-test('arrondissement ambigu (4e et 5e cités) : message dédié, pas « valeur déduite de la position des chiffres »', async ({ page }) => {
+test('lieu ambigu (arrondissements 4e et 5e cités) : message dédié, pas « valeur déduite de la position des chiffres »', async ({ page }) => {
   await seedDraft(page, {
     raw: '',
-    parsed: { conso: 161, ges: 24, arrondissement: '13004', confidence: 0.75 },
-    capture: { reliability: { ...REL_OK, arrondissement: 'repli' }, arrondissementsCites: [4, 5] },
+    parsed: { conso: 161, ges: 24, codePostal: '13004', confidence: 0.75 },
+    capture: { reliability: { ...REL_OK, arrondissement: 'repli', codePostal: 'repli' }, arrondissementsCites: [4, 5] },
   });
   await page.waitForURL(/step=recap/);
   await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite deux arrondissements (4e et 5e) : vérifie lequel est le bon.');
-  await expect(page.getByTestId('recap-check-help')).toHaveCount(0); // seul l'arrondissement est « à vérifier »
-  // Le message est collé à la ligne Arrondissement (juste en dessous, avant les autres champs), pas relégué sous la liste.
-  const rowBox = (await page.getByTestId('recap-arrondissement').boundingBox())!;
+  await expect(page.getByTestId('recap-check-help')).toHaveCount(0); // seul le lieu est « à vérifier »
+  // Le message est collé à la ligne Lieu (juste en dessous, avant les autres champs), pas relégué sous la liste.
+  const rowBox = (await page.getByTestId('recap-lieu').boundingBox())!;
   const msgBox = (await page.getByTestId('recap-arrondissement-ambigu').boundingBox())!;
   expect(msgBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
   expect(msgBox.y - (rowBox.y + rowBox.height)).toBeLessThan(24);
-  // Le sélecteur reste modifiable (clic réel au centre, pas seulement selectOption) et le message disparaît.
-  const sel = page.locator('#recap-arrondissement');
-  const b = (await sel.boundingBox())!;
-  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [b.x + b.width / 2, b.y + b.height / 2])).toBe('recap-arrondissement');
-  await sel.selectOption('5');
+  // Le lieu reste modifiable (saisie assistée) : on remplace le code retenu, le message disparaît.
+  await expect(page.getByTestId('lieu-chip')).toContainText('13004');
+  await page.getByRole('button', { name: /Retirer/ }).click();
+  await page.getByTestId('recap-lieu').getByRole('combobox').fill('13005');
+  await page.getByTestId('lieu-suggestions').getByRole('option').first().click();
+  await expect(page.getByTestId('lieu-chip')).toContainText('13005');
   await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveCount(0);
 });
 
-test('arrondissement ambigu + autre champ « à vérifier » : message dédié ET bandeau sans l’arrondissement', async ({ page }) => {
+test('lieu ambigu + autre champ « à vérifier » : message dédié ET bandeau sans le lieu', async ({ page }) => {
   await seedDraft(page, {
     raw: '',
-    parsed: { conso: 148, ges: 32, arrondissement: '13001', confidence: 0.75 },
-    capture: { reliability: { ...REL_OK, consoKwh: 'repli', arrondissement: 'repli' }, arrondissementsCites: [1, 4, 5] },
+    parsed: { conso: 148, ges: 32, codePostal: '13001', confidence: 0.75 },
+    capture: { reliability: { ...REL_OK, consoKwh: 'repli', arrondissement: 'repli', codePostal: 'repli' }, arrondissementsCites: [1, 4, 5] },
   });
   await page.waitForURL(/step=recap/);
   await expect(page.getByTestId('recap-arrondissement-ambigu')).toHaveText('La page cite plusieurs arrondissements (1er, 4e et 5e) : vérifie lequel est le bon.');
   const help = page.getByTestId('recap-check-help');
   await expect(help).toContainText('Consommation');
-  await expect(help).not.toContainText('Arrondissement');
+  await expect(help).not.toContainText('Lieu');
 });
 
 test('fichier non image (type MIME trompeur) : refusé par les octets magiques', async ({ page }) => {
@@ -393,6 +395,7 @@ test('fichier non image (type MIME trompeur) : refusé par les octets magiques',
 
 test('dépôt (drop) et collage (Ctrl+V) d’une image : brouillon enregistré, sans l’image', async ({ page }) => {
   for (const how of ['drop', 'paste'] as const) {
+    // Lecteur d'avant les codes postaux (seul l'arrondissement de Marseille) : il vaut son code postal.
     await injectReader(page, extracted({ arrondissement: 4 }, { arrondissement: 'ancre' }));
     await page.goto('/');
     await untilNavigated(page, () => (how === 'drop' ? dropImage(page) : pasteImage(page)));
@@ -402,10 +405,105 @@ test('dépôt (drop) et collage (Ctrl+V) d’une image : brouillon enregistré, 
     await expect(page.locator('#recap-conso')).toHaveValue('172');
     await expect(page.locator('#recap-ges')).toHaveValue('26');
     await expect(page.locator('#recap-etage')).toHaveValue('5');
-    await expect(page.locator('#recap-arrondissement')).toHaveValue('4');
+    await expect(page.getByTestId('lieu-chip')).toContainText('13004');
     await expect(page.locator('#recap-surface')).toHaveValue('50.1');
     await page.evaluate(() => window.sessionStorage.clear());
   }
+});
+
+// ---------- France entière : lieu (codes postaux), type de bien, étage et étages de l'immeuble ----------
+
+/** Lecture simulée via l'interface (la validation du code postal par /api/communes s'applique, comme en vrai). */
+async function readViaUi(page: Page, result: unknown) {
+  await injectReader(page, result);
+  await page.goto('/recherche'); // échauffe la compilation (dev) : sinon un rechargement complet efface le fichier choisi
+  await page.goto('/');
+  await hydrated(page);
+  await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await page.waitForURL(/step=recap/, { timeout: 60_000 });
+  await expect(page.getByTestId('capture-recap')).toBeVisible();
+}
+
+test('récap France : appartement à Paris 20e (75020) lu → lieu en chip, type, étage, étages de l’immeuble, question du type sautée', async ({ page }) => {
+  await readViaUi(
+    page,
+    extracted({ codePostal: '75020', typeBien: 'appartement', etage: 3, nbNiveaux: 4, surface: 26.83 }, { codePostal: 'ancre', typeBien: 'ancre', nbNiveaux: 'ancre' })
+  );
+  await expect(page.getByTestId('recap-arrondissement')).toHaveCount(0); // plus de ligne « Arrondissement » 1 à 16
+  await expect(page.getByTestId('recap-lieu')).toHaveAttribute('data-reliability', 'ancre');
+  await expect(page.getByTestId('lieu-chip')).toHaveCount(1);
+  await expect(page.getByTestId('lieu-chip')).toContainText('75020');
+  await expect(page.getByTestId('lieu-chip')).toContainText('Paris 20e');
+  await expect(page.locator('#recap-typebien')).toHaveValue('appartement');
+  await expect(page.getByTestId('recap-typebien')).toContainText('lu');
+  await expect(page.locator('#recap-etage')).toHaveValue('3');
+  await expect(page.locator('#recap-niveaux')).toHaveValue('4');
+  await expect(page.getByTestId('recap-niveaux')).toContainText("Nombre d'étages de l'immeuble");
+  await expect(page.locator('#recap-surface')).toHaveValue('26.83');
+  await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=details/); // ni « Maison ou appartement ? », ni lieu, ni surface : tout est lu
+});
+
+test('récap France : commune rurale (71270) et code postal inconnu → inconnu = « non lu », le parcours le redemande', async ({ page }) => {
+  await readViaUi(page, extracted({ codePostal: '71270', typeBien: 'appartement', etage: null }, { codePostal: 'ancre', typeBien: 'ancre' }));
+  await expect(page.getByTestId('lieu-chip')).toContainText('71270');
+  await expect(page.getByTestId('recap-lieu')).toHaveAttribute('data-reliability', 'ancre');
+  await page.goto('/');
+  await readViaUi(page, extracted({ codePostal: '97999', typeBien: 'maison' }, { codePostal: 'ancre', typeBien: 'ancre' }));
+  await expect(page.getByTestId('lieu-chip')).toHaveCount(0);
+  await expect(page.getByTestId('recap-lieu')).toHaveAttribute('data-reliability', 'absent');
+  await expect(page.getByTestId('recap-lieu')).toContainText('on te le demandera ensuite');
+  await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=lieu/); // le type de bien est lu : seul le lieu est redemandé
+});
+
+test('récap France : maison lue → étage et étages de l’immeuble masqués (même lus), question du type sautée', async ({ page }) => {
+  await readViaUi(page, extracted({ codePostal: '64000', typeBien: 'maison', etage: 0, nbNiveaux: 2 }, { codePostal: 'ancre', typeBien: 'ancre', nbNiveaux: 'ancre' }));
+  await expect(page.locator('#recap-typebien')).toHaveValue('maison');
+  await expect(page.locator('#recap-etage')).toHaveCount(0);
+  await expect(page.locator('#recap-niveaux')).toHaveCount(0);
+  // Corriger le type en « appartement » les fait réapparaître, avec les valeurs lues.
+  await page.locator('#recap-typebien').selectOption('appartement');
+  await expect(page.locator('#recap-etage')).toHaveValue('0');
+  await expect(page.locator('#recap-niveaux')).toHaveValue('2');
+  await expect(page.getByTestId('recap-typebien')).toContainText('modifié');
+  await page.locator('#recap-typebien').selectOption('maison');
+  await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=details/);
+  await expect(page.getByLabel(/Nombre d.étages de l.immeuble/)).toHaveCount(0);
+});
+
+test('récap France : type « à vérifier » signalé, type non lu → la question « Maison ou appartement ? » est posée ensuite', async ({ page }) => {
+  await readViaUi(page, extracted({ codePostal: '69003', typeBien: 'appartement' }, { codePostal: 'ancre', typeBien: 'repli' }));
+  await expect(page.getByTestId('recap-typebien')).toContainText('à vérifier');
+  await expect(page.getByTestId('recap-check-help')).toContainText('Type de bien');
+  await page.goto('/');
+  await readViaUi(page, extracted({ codePostal: '69003' }, { codePostal: 'ancre' }));
+  await expect(page.locator('#recap-typebien')).toHaveValue('');
+  await expect(page.getByTestId('recap-typebien')).toContainText('on te le demandera ensuite');
+  await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=typebien/);
+});
+
+test('récap France : lieu non lu → saisie assistée dans le récap (codes postaux, plafond de 5, « Toute la ville »)', async ({ page }) => {
+  await readViaUi(page, extracted({}, {}));
+  await expect(page.getByTestId('recap-lieu')).toContainText('on te le demandera ensuite');
+  const box = page.getByTestId('recap-lieu').getByRole('combobox');
+  await box.fill('31000');
+  await page.getByTestId('lieu-suggestions').getByRole('option').first().click();
+  await expect(page.getByTestId('lieu-chip')).toContainText('31000');
+  await expect(page.getByTestId('recap-lieu')).toContainText('modifié');
+  await expect(page.getByTestId('recap-lieu')).not.toContainText('on te le demandera ensuite');
+  for (const cp of ['31100', '31200', '31300', '31400']) {
+    await box.fill(cp);
+    await page.getByTestId('lieu-suggestions').getByRole('option').first().click();
+  }
+  await expect(page.getByTestId('lieu-chip')).toHaveCount(5);
+  await expect(page.getByTestId('lieu-limit')).toBeVisible();
+  for (let i = 0; i < 5; i++) await page.getByRole('button', { name: /Retirer/ }).first().click();
+  await box.fill('Lyon');
+  await page.getByTestId('lieu-suggestions').getByRole('option', { name: /Toute la ville/ }).click();
+  await expect(page.getByTestId('lieu-chip')).toContainText('Toute la ville : Lyon');
 });
 
 test('récap capture : à vérifier / non lu signalés, valeurs éditables, « C’est bon » → questions manquantes seulement', async ({ page }) => {
@@ -537,7 +635,7 @@ test('capture sans surface : la surface devient une question avant « Dernière 
 });
 
 test('surface saisie à l’écran « Quelle surface » : conservée jusqu’à la dernière étape', async ({ page }) => {
-  await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, arrondissement: '13004', confidence: 0.75 }, capture: { reliability: { ...REL_OK, surface: 'absent' } } });
+  await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, codePostal: '13004', confidence: 0.75 }, capture: { reliability: { ...REL_OK, surface: 'absent' } } });
   await page.waitForURL(/step=recap/);
   await page.getByRole('button', { name: "C'est bon" }).click();
   await page.waitForURL(/step=typebien/);
@@ -550,7 +648,7 @@ test('surface saisie à l’écran « Quelle surface » : conservée jusqu’à 
 });
 
 test('surface lue sur la capture : aucune question « surface »', async ({ page }) => {
-  await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, surface: 50.1, arrondissement: '13004', confidence: 0.75 }, capture: { reliability: REL_OK } });
+  await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, surface: 50.1, codePostal: '13004', confidence: 0.75 }, capture: { reliability: REL_OK } });
   await page.waitForURL(/step=recap/);
   await page.getByRole('button', { name: "C'est bon" }).click();
   await page.waitForURL(/step=typebien/);

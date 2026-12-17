@@ -263,7 +263,9 @@ function RechercheWizard() {
         conso: draft.parsed.conso != null ? String(draft.parsed.conso) : '',
         ges: draft.parsed.ges != null ? String(draft.parsed.ges) : '',
         etage: draft.parsed.etage != null ? String(draft.parsed.etage) : '',
-        codesPostaux: draft.parsed.arrondissement ? [draft.parsed.arrondissement] : [],
+        codesPostaux: draft.parsed.codePostal ? [draft.parsed.codePostal] : [],
+        // Type lu sur la capture : la question « Maison ou appartement ? » est préremplie, donc sautée.
+        typeBien: draft.parsed.typeBien ?? '',
         surfaceApprox: draft.parsed.surface != null ? String(draft.parsed.surface) : '',
         dateDpe: draft.parsed.dateDpe ?? '',
         anneeConstruction: draft.parsed.anneeConstruction != null ? String(draft.parsed.anneeConstruction) : '',
@@ -436,7 +438,7 @@ function RechercheWizard() {
             conso: answers.conso !== '' ? Number(answers.conso.replace(',', '.')) : undefined,
             ges: answers.ges !== '' ? Number(answers.ges.replace(',', '.')) : undefined,
             etage: answers.etage !== '' ? Number(answers.etage) : undefined,
-            arrondissement: answers.codesPostaux[0],
+            codePostal: answers.codesPostaux[0],
             surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
             dateDpe: answers.dateDpe || undefined,
             anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
@@ -543,6 +545,7 @@ function RechercheWizard() {
           <RecapStep
             answers={answers}
             set={set}
+            setMany={(patch) => setAnswers((prev) => ({ ...prev, ...patch }))}
             capture={captureRel ? { reliability: captureRel, previewUrl, arrondissementsCites: captureCites } : undefined}
             onRedo={() => {
               clearCapturePreview();
@@ -818,17 +821,19 @@ type CaptureRecap = { reliability: Record<CaptureField, Reliability>; previewUrl
 function RecapStep({
   answers,
   set,
+  setMany,
   capture,
   onRedo,
   onContinue,
 }: {
   answers: Answers;
   set: <K extends keyof Answers>(key: K, value: Answers[K]) => void;
+  setMany: (patch: Partial<Answers>) => void;
   capture?: CaptureRecap;
   onRedo: () => void;
   onContinue: () => void;
 }) {
-  if (capture) return <CaptureRecapView answers={answers} set={set} capture={capture} onRedo={onRedo} onContinue={onContinue} />;
+  if (capture) return <CaptureRecapView answers={answers} set={set} setMany={setMany} capture={capture} onRedo={onRedo} onContinue={onContinue} />;
 
   const pills: { label: string }[] = [];
   if (answers.conso) pills.push({ label: `${answers.conso} kWh/m²/an` });
@@ -880,12 +885,14 @@ function RecapStep({
 function CaptureRecapView({
   answers,
   set,
+  setMany,
   capture: captureProp,
   onRedo,
   onContinue,
 }: {
   answers: Answers;
   set: <K extends keyof Answers>(key: K, value: Answers[K]) => void;
+  setMany: (patch: Partial<Answers>) => void;
   capture: CaptureRecap;
   onRedo: () => void;
   onContinue: () => void;
@@ -927,36 +934,56 @@ function CaptureRecapView({
       />
       {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
       <Badge id={id} field={field} />
-      {capture.reliability[field] === 'absent' && !edited.has(id) && (((field === 'consoKwh' || field === 'gesKg') && !figuresBanner) || field === 'arrondissement') && (
+      {capture.reliability[field] === 'absent' && !edited.has(id) && ((field === 'consoKwh' || field === 'gesKg') && !figuresBanner) && (
         <span className="text-xs text-muted-foreground">{C.unreadHint}</span>
       )}
     </div>
   );
 
-  const arr = answers.codesPostaux[0] ? String(Number(answers.codesPostaux[0]) - 13000) : '';
-  const arrondissementRow = (
-    <div key="arrondissement" className="flex flex-wrap items-center gap-3" data-testid="recap-arrondissement" data-reliability={capture.reliability.arrondissement}>
-      <label htmlFor="recap-arrondissement" className="w-40 text-sm font-bold text-ink">
-        Arrondissement
+  // Type de bien : lu (maison / appartement) ou non lu ; une maison masque l'étage et les étages de l'immeuble.
+  const typeBienRow = (
+    <div key="typebien" className="flex flex-wrap items-center gap-3" data-testid="recap-typebien" data-reliability={capture.reliability.typeBien}>
+      <label htmlFor="recap-typebien" className="w-40 text-sm font-bold text-ink">
+        {C.typeBienLabel}
       </label>
       <select
-        id="recap-arrondissement"
-        className="input w-32"
-        value={arr}
+        id="recap-typebien"
+        className="input w-44"
+        value={answers.typeBien === 'maison' || answers.typeBien === 'appartement' ? answers.typeBien : ''}
         onChange={(e) => {
-          set('codesPostaux', e.target.value ? [`130${e.target.value.padStart(2, '0')}`] : []);
-          touch('arrondissement');
+          set('typeBien', e.target.value as Answers['typeBien']);
+          touch('typebien');
         }}
       >
-        <option value="">—</option>
-        {Array.from({ length: 16 }, (_, i) => i + 1).map((n) => (
-          <option key={n} value={n}>
-            {n}
-          </option>
-        ))}
+        <option value="">{C.typeBienNone}</option>
+        <option value="maison">{COPY.typeBien.chip.maison}</option>
+        <option value="appartement">{COPY.typeBien.chip.appartement}</option>
       </select>
-      <Badge id="arrondissement" field="arrondissement" />
-      {capture.reliability.arrondissement === 'absent' && !edited.has('arrondissement') && <span className="text-xs text-muted-foreground">{C.unreadHint}</span>}
+      <Badge id="typebien" field="typeBien" />
+      {capture.reliability.typeBien === 'absent' && !edited.has('typebien') && <span className="text-xs text-muted-foreground">{C.unreadHint}</span>}
+    </div>
+  );
+
+  // Lieu : même saisie assistée que le parcours (codes postaux, cinq au plus, « Toute la ville » pour Paris, Lyon, Marseille).
+  const lieuRow = (
+    <div key="lieu" data-testid="recap-lieu" data-reliability={capture.reliability.codePostal}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="w-40 text-sm font-bold text-ink">{C.lieuLabel}</span>
+        <Badge id="lieu" field="codePostal" />
+        {capture.reliability.codePostal === 'absent' && !edited.has('lieu') && <span className="text-xs text-muted-foreground">{C.unreadHint}</span>}
+      </div>
+      <div className="mt-2">
+        <LieuPicker
+          autoFocus={false}
+          value={{ codesPostaux: answers.codesPostaux, chercherToutMarseille: answers.chercherToutMarseille, lieux: answers.lieux }}
+          onChange={(lieu) => {
+            setMany(lieu);
+            // Le chargement des libellés (« 13004 » → « Marseille 4e ») appelle aussi onChange : seul un changement de lieu compte comme une modification.
+            const same = lieu.chercherToutMarseille === answers.chercherToutMarseille && lieu.codesPostaux.join(',') === answers.codesPostaux.join(',');
+            if (!same) touch('lieu');
+          }}
+        />
+      </div>
     </div>
   );
 
@@ -974,13 +1001,13 @@ function CaptureRecapView({
   const shown = optional.filter((o) => !(isHouse(answers) && (o.id === 'etage' || o.id === 'niveaux')));
   const readOptional = shown.filter((o) => capture.reliability[o.field] !== 'absent');
   const unreadOptional = shown.filter((o) => capture.reliability[o.field] === 'absent');
-  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'arrondissement', energieFinaleKwh: 'energie', nbNiveaux: 'niveaux' };
+  const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'lieu', codePostal: 'lieu', typeBien: 'typebien', energieFinaleKwh: 'energie', nbNiveaux: 'niveaux' };
   const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
   const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
   // Arrondissement ambigu (la page en cite plusieurs) : message dédié, pas « valeur déduite de la position des chiffres ».
   const cites = capture.arrondissementsCites ?? [];
-  const ambiguousArr = cites.length >= 2 && capture.reliability.arrondissement === 'repli' && !edited.has('arrondissement');
-  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && !(f === 'arrondissement' && cites.length >= 2) && !(isHouse(answers) && (f === 'etage' || f === 'nbNiveaux'))).map((f) => C.fieldLabels[f]);
+  const ambiguousArr = cites.length >= 2 && capture.reliability.codePostal === 'repli' && !edited.has('lieu');
+  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && f !== 'arrondissement' && !(f === 'codePostal' && cites.length >= 2) && !(isHouse(answers) && (f === 'etage' || f === 'nbNiveaux'))).map((f) => C.fieldLabels[f]);
   const hasCheck = checkFields.length > 0;
 
   return (
@@ -1006,9 +1033,10 @@ function CaptureRecapView({
       )}
 
       <div className="mt-6 space-y-3">
+        {typeBienRow}
         {row('conso', 'consoKwh', 'Consommation', 'kWh/m²/an', answers.conso, (v) => set('conso', v))}
         {row('ges', 'gesKg', 'Émissions GES', 'kg CO₂/m²/an', answers.ges, (v) => set('ges', v))}
-        {arrondissementRow}
+        {lieuRow}
         {ambiguousArr && (
           <p data-testid="recap-arrondissement-ambigu" className="rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">
             {C.ambiguousArrondissement(cites)}

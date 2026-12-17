@@ -1,11 +1,11 @@
 # Import par capture d'écran (lecture OCR dans le navigateur)
 
-Un visiteur dépose (ou colle) une capture d'écran d'annonce ; on en lit **uniquement des chiffres** (consommation, GES, surface, étage, année, date du DPE, arrondissement) avec de l'OCR qui tourne **dans son navigateur**. Pas de clé d'API, pas de route serveur de lecture, pas de migration.
+Un visiteur dépose (ou colle) une capture d'écran d'annonce ; on en lit **uniquement des chiffres** (consommation, GES, surface, étage, année, date du DPE, lieu — code postal —, type de bien) avec de l'OCR qui tourne **dans son navigateur**. Pas de clé d'API, pas de route serveur de lecture, pas de migration.
 
 ## Principes
 
 - **L'image ne quitte jamais l'appareil** : aucun envoi réseau, aucun stockage (ni sessionStorage, ni localStorage, ni serveur), aucun log. Elle reste en mémoire ; l'URL d'objet de l'aperçu est révoquée à la sortie du récap et le worker est terminé après la lecture.
-- **On ne copie rien de l'annonce** : le schéma de sortie (`ExtractedDpeSchema`, Zod `.strict()`) ne contient que des nombres, une date et un arrondissement. Aucun texte libre.
+- **On ne copie rien de l'annonce** : le schéma de sortie (`ExtractedDpeSchema`, Zod `.strict()`) ne contient que des nombres, une date, un code postal à 5 chiffres et un type (`maison` | `appartement`). Aucun texte libre (jamais un nom de commune, de quartier ou d'adresse).
 - **On ne devine jamais** : valeur illisible ou hors plage = `null`, signalée « non lu » sur le récap.
 - **Chaque valeur porte une fiabilité** : `ancre` (rattachée à une unité/un libellé), `repli` (déduite par position → « à vérifier »), `absent`.
 - **Rien ne part sans confirmation** : l'écran « On a lu ça sur ta capture, c'est bon ? » est obligatoire avant le parcours de questions.
@@ -35,7 +35,7 @@ Les deux chemins (capture, saisie manuelle) convergent sur le même parcours ; l
 - **Deux gros nombres côte à côte** (même encadré, barre facultative, astérisque ignoré) : le premier est la conso, le second le GES ; ils corrigent une lecture par unité qui les contredit.
 - **Cohérence** : conso > GES, sinon « à vérifier ». GES lu à deux endroits avec deux valeurs → « à vérifier ».
 - **Fiabilité honnête** : `ancre` seulement si le chiffre ET son unité sont fiables (unité canonique à un caractère près pour « ² », confiance unité ≥ 50, chiffre ≥ 60, pas de lecture discordante, cohérence OK) ; sinon `repli` (valeur préremplie, « à vérifier »).
-- Champs texte : surface (« NN m² », virgule → point), étage (« Étage 5/6 » → 5, « Rez-de-chaussée » → 0), année (« Construit en 1950 »), date du DPE (« Date de réalisation du DPE : 19 mai 2026 » → 2026-05-19), arrondissement (« Marseille 4e » ou 130NN).
+- Champs texte : surface (« NN m² », virgule → point), étage (« Étage 5/6 » → 5, « Rez-de-chaussée » → 0), année (« Construit en 1950 »), date du DPE (« Date de réalisation du DPE : 19 mai 2026 » → 2026-05-19), lieu (voir « France entière » plus bas), type de bien.
 - **Plausibilité** (hors plage → `null`, sans erreur) : conso 1–1000, GES 0–300, surface 5–500, étage −1..60, année 1500..année courante, date 2006..aujourd'hui.
 
 ### Relecture numérique ciblée et deuxième passe (`lib/capture/ocr-reader.ts`)
@@ -166,13 +166,46 @@ Lue à gauche d'une unité « kWh/an » (sans « m² »), en groupes de milliers
 
 ## Récap partiel (conso/GES non lus)
 
-Avant : la capture n'ouvrait le récap que si la consommation ou le GES était lu (`hasDiagnosticFigures`). Maintenant : dès qu'**au moins un champ** est lu (`hasAnyField` : conso, GES, surface, étage, année, date, arrondissement, énergie finale), le récap s'ouvre. Si la consommation et/ou le GES manquent, un bandeau (`recap-missing-figures`) l'annonce — message pour les deux, pour la conso seule ou pour le GES seul — et les champs restent vides, à saisir ; une fois renseignés, le bandeau disparaît. La consommation reste demandée avant le lancement de la recherche (étape `conso`). Rien de lu du tout : toujours « Je ne trouve pas de diagnostic énergétique ».
+Avant : la capture n'ouvrait le récap que si la consommation ou le GES était lu (`hasDiagnosticFigures`). Maintenant : dès qu'**au moins un champ** est lu (`hasAnyField` : conso, GES, surface, étage, année, date, arrondissement, code postal, type de bien, énergie finale), le récap s'ouvre. Si la consommation et/ou le GES manquent, un bandeau (`recap-missing-figures`) l'annonce — message pour les deux, pour la conso seule ou pour le GES seul — et les champs restent vides, à saisir ; une fois renseignés, le bandeau disparaît. La consommation reste demandée avant le lancement de la recherche (étape `conso`). Rien de lu du tout : toujours « Je ne trouve pas de diagnostic énergétique ».
 
 
 ## Nombre de niveaux de l'immeuble
 
-Champ facultatif `nbNiveaux` (total des niveaux, 1..60) lu par `parseNiveaux` : « Étage 5/6 » → 6 **ancre** ; « 4e étage (sur 10) » → 10 **repli** (à vérifier) ; incohérent (N < étage) ignoré. Captures réelles : SeLoger (étage 5, 6 niveaux, ancre), Bien'ici page (0/5, ancre), Bien'ici pages complètes (« 4e étage (sur 10) » → étage 4, 10 niveaux, repli). Détails côté critère : `docs/ui-notes.md`.
+Champ facultatif `nbNiveaux` (« Nombre d'étages de l'immeuble », 1..60 ; un seul champ depuis la PR « niveaux-unique ») lu par `parseNiveaux` : « Étage 5/6 » → 6 et « 3e étage sur 4 » → 4 **ancre** ; « 4e étage (sur 10) » (parenthèses : ce que compte « sur N » n'est pas précisé) → 10 **repli** (à vérifier) ; incohérent (N < étage) ignoré. Captures réelles : SeLoger (étage 5, 6 niveaux, ancre), Bien'ici page (0/5, ancre), Bien'ici pages complètes (« 4e étage (sur 10) » → étage 4, 10 niveaux, repli). Détails côté critère : `docs/ui-notes.md`.
 
 ## Arrondissement ambigu : message dédié
 
 Quand la page cite plusieurs arrondissements (fil d'Ariane « 4e (13004) » et titre « MARSEILLE 5E »), `parseArrondissement` renvoie aussi la liste (`arrondissementsCites`, ≥ 2, ordre croissant ; vide sinon ; conservée à la fusion des deux passes, l'ambiguïté vue par une seule passe l'emporte). Elle voyage dans le brouillon (`capture.arrondissementsCites`, assainie à la lecture) jusqu'au récap, qui affiche « La page cite deux arrondissements (4e et 5e) : vérifie lequel est le bon. » (« plusieurs » à partir de trois) au lieu de « valeur déduite de la position des chiffres… ». Le bandeau « à vérifier » ne cite plus l'arrondissement dans ce cas ; le message disparaît dès que l'arrondissement est modifié.
+
+## France entière : lieu, type de bien, étages (PR C)
+
+Le récap « On a lu ça sur ta capture, c'est bon ? » n'est plus limité à Marseille.
+
+### Ce que le parseur lit (`lib/annonce-text.ts`, partagé avec `lib/parse-annonce.ts`)
+
+Module de fonctions pures, **sans la table des communes** (`lib/communes.ts`, ~1,2 Mo, serveur seulement) : le parseur tourne dans le navigateur. Il reconnaît la *forme* d'un lieu ; la validité d'un code postal est vérifiée ensuite par la route publique `/api/communes?codes=` (`validateLieu`, `lib/capture/index.ts`).
+
+- **Lieu** (`readLieu`) → champ `codePostal` (5 chiffres) :
+  - « Paris 20e » → 75020, « Paris 1er » → 75001, « Lyon 3e » → 69003, « Marseille 4e » → 13004 (aussi « (4e) », « 4ème », « Marseille 4° ») ; numéro hors de la ville (Paris 21e, Lyon 10e, Marseille 17e) : rien ; « Paris 3e étage » n'est pas un arrondissement ;
+  - un code d'arrondissement (75020, 69003, 13004) : **lu** ;
+  - n'importe quel autre code postal à 5 chiffres (01 à 95, 97, 98) collé à un nom de commune, dans les deux sens (« 31000 Toulouse », « Saint-Étienne (42000) », « Code postal 31000 ») : **lu** ;
+  - un code isolé : lu mais **à vérifier**, et seulement si la page n'en donne aucun autre ; plusieurs codes isolés : rien deviné ;
+  - jamais un code postal : référence (« Réf. 18342 », « N° », « Mandat »…), montant (« 12345 € »), surface, ligne d'adresse postale de l'agence (« 24 rue … »), forme impossible (00123, 99999) ;
+  - **un nom de quartier n'est pas une commune** (« Père Lachaise - Réunion », « Part-Dieu », « Vieux-Port ») : seuls un nombre d'arrondissement ou un code postal sont reconnus, jamais un nom seul ;
+  - lieux discordants (« Marseille 5e » et code 13004 ; « Paris 20e » et « Lyon 3e ») : le code postal explicite l'emporte, **à vérifier**, message « codes postaux discordants » ; pour les arrondissements de Marseille, la liste `arrondissementsCites` et le message dédié sont conservés.
+  - Le champ historique `arrondissement` (1..16, Marseille) reste rempli quand le code retenu est 13001–13016 ; un lecteur plus ancien qui ne donne que lui est converti en `130NN` par `extractedToDraft`.
+  - Code lu mais **inconnu** de `/api/communes` : devient « non lu » (le parcours redemande le lieu). Route injoignable : le code est gardé (le serveur le revérifie au lancement).
+- **Type de bien** (`readTypeBien`) → `typeBien` : « maison », « villa » → maison ; « appartement », « studio » → appartement (lus) ; « 2 pièces » à « 5 pièces », « T2 » à « T5 » → appartement **à vérifier** (une maison compte aussi ses pièces), sauf si « maison » ou « villa » est écrit (« Maison 5 pièces » → maison lue). « maison de retraite », « maison de quartier », « maison médicale »… ne comptent pas. Les deux types cités : le premier (le titre) l'emporte, à vérifier. 1 pièce, T1, T6 : rien.
+- **Étage et étages de l'immeuble** : « 3e étage sur 4 » → étage 3 et 4 étages (lu) ; « Étage 5/6 » → 5 et 6 ; « 4e étage (sur 10) » → 4 et 10, à vérifier ; jamais un nombre d'étages inférieur à l'étage.
+- **Surface** : la valeur décimale quand elle est présente (« Surface habitable : 26,83 m² »), le titre pouvant l'arrondir (« 27 m² ») ; le terrain, le jardin, la cave… ne sont jamais la surface.
+
+### Le récap
+
+- La ligne « Arrondissement » (1 à 16) est remplacée par **« Lieu »** : la même saisie assistée que le parcours (`LieuPicker` : chips de codes postaux, cinq au plus, « Toute la ville » pour Paris, Lyon et Marseille), lue / à vérifier / non lu. Lieu non lu : « non lu — on te le demandera ensuite », puis l'étape « Où est le bien ? ».
+- Nouvelle ligne **« Type de bien »** (—, Maison, Appartement), lu / à vérifier / non lu. **Type lu** (même « à vérifier », confirmé au récap) : il préremplit la réponse, donc la question « Maison ou appartement ? » est **sautée** ; non lu : la question est posée ensuite. Corriger le type au récap met à jour étage et niveaux.
+- **Maison** : l'étage et le « Nombre d'étages de l'immeuble » sont masqués (même lus) et ne sont jamais envoyés ; repasser sur « Appartement » les réaffiche avec les valeurs lues. Le champ « Nombre d'étages de l'immeuble » est celui de la PR « niveaux-unique » (aucun doublon recréé).
+- Brouillon : `parsed.codePostal` (5 chiffres) et `parsed.typeBien` sont revalidés à la lecture (valeur invalide : écartée, donc redemandée) ; la fiabilité `codePostal` / `typeBien` manquante vaut « non lu ».
+
+### Tests et données
+
+Textes synthétiques (aucune annonce réelle, ni adresse, ni téléphone, ni nom) : `tests/fixtures/annonces/{paris,lyon,rural,maison}.txt`, convertis en mots OCR par `tests/capture-parser.spec.ts` ; scénarios du récap dans `tests/import-capture.spec.ts` ; préremplissage du parcours dans `tests/recherche-wizard.spec.ts`. Le scoring et la règle d'unicité ne sont pas touchés.

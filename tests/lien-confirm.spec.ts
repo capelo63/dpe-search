@@ -10,7 +10,7 @@ const ANSWERS = {
   conso: '177', ges: '29', etage: '5', codesPostaux: ['13004'], chercherToutMarseille: false, surfaceApprox: '', surfaceTolerancePct: '15',
   nbNiveauMax: '', nbLotsMin: '', nbLotsMax: '', anneeConstruction: '', dateDpe: '', listingUrl: '', listingAgence: '', notes: '',
 };
-const DRAFT = { raw: '', parsed: { conso: 177, ges: 29, etage: 5, arrondissement: '13004', confidence: 1 }, resume: { answers: ANSWERS } };
+const DRAFT = { raw: '', parsed: { conso: 177, ges: 29, etage: 5, codePostal: '13004', confidence: 1 }, resume: { answers: ANSWERS } };
 const NEXT = '/recherche?rc=177&rg=29&rz=13004&re=5';
 const hash = () => `valide-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}abcdef`;
 const verifications = async (page: Page, tokenHash: string) => ((await (await page.request.get(`${MOCK}/__stats?hash=${tokenHash}`)).json()) as { count: number }).count;

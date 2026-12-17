@@ -5,13 +5,17 @@
 // restent toujours affichées et modifiables avant la recherche (écran récap
 // "On a compris ça, c'est bon ?", cf. app/recherche).
 
+import { pickSurface, readLieu, readTypeBien, type TypeBien } from '@/lib/annonce-text';
+
 export type ParsedAnnonce = {
   conso?: number;
   ges?: number;
   /** Numéro d'étage du logement (RDC = 0) — jamais le nombre d'étages de l'immeuble. */
   etage?: number;
-  /** Code postal Marseille (13001-13016). */
-  arrondissement?: string;
+  /** Code postal du bien, partout en France (« Paris 20e » → 75020, « Lyon 3e » → 69003, « Marseille 4e » → 13004). */
+  codePostal?: string;
+  /** Maison (« maison », « villa ») ou appartement (« appartement », « studio », « T2 » à « T5 », « 2 à 5 pièces »). */
+  typeBien?: TypeBien;
   surface?: number;
   /** Date de réalisation du DPE (AAAA-MM-JJ) — lue uniquement par l'import de capture. */
   dateDpe?: string;
@@ -19,9 +23,9 @@ export type ParsedAnnonce = {
   anneeConstruction?: number;
   /** Énergie finale annuelle (kWh/an), facultative (capture d'écran). */
   energieFinaleKwh?: number;
-  /** Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 » → 6) — lu uniquement par l'import de capture. */
+  /** Nombre d'étages de l'immeuble (« 3e étage sur 4 » → 4, « Étage 5/6 » → 6). */
   nbNiveaux?: number;
-  /** Proportion (0-1) des champs "question" (conso/ges/etage/arrondissement) trouvés. Purement informatif. */
+  /** Proportion (0-1) des champs "question" (conso/ges/etage/code postal) trouvés. Purement informatif. */
   confidence: number;
 };
 
@@ -88,6 +92,9 @@ const ETAGE_MOTS: Record<string, number> = {
 function parseEtage(text: string): number | undefined {
   if (/\b(rdc|rez[\s-]de[\s-]chauss[ée]e)\b/i.test(text)) return 0;
 
+  const surTotal = text.match(/(?<![a-zà-ÿ])[ée]tage\s*:?\s*(\d{1,2})\s*(?:\/|sur)\s*\d{1,2}\b/i);
+  if (surTotal) return Number(surTotal[1]);
+
   const numeroOrdinal = text.match(/\b(\d{1,2})\s*(?:er|ère|ème|eme|e|nd)\s*[ée]tage\b/i);
   if (numeroOrdinal) return Number(numeroOrdinal[1]);
 
@@ -101,38 +108,38 @@ function parseEtage(text: string): number | undefined {
 }
 
 /**
- * Arrondissement Marseille -> code postal 13001-13016. Exige le mot
- * "Marseille" ou "arrondissement" accolé au nombre pour ne jamais confondre
- * avec un étage ("2e étage" ne doit jamais devenir l'arrondissement 2).
+ * Nombre d'étages de l'immeuble : « 3e étage sur 4 » → 4, « Étage 5/6 » → 6 ; jamais inférieur à l'étage du logement.
+ * « immeuble de 5 étages » n'est pas lu (formule trop libre : on ne devine pas).
  */
-function parseArrondissement(text: string): string | undefined {
-  const codePostal = text.match(/\b(130(?:0[1-9]|1[0-6]))\b/);
-  if (codePostal) return codePostal[1];
-
-  const avecMarseille = text.match(/marseille\s+(\d{1,2})\s*(?:er|ère|ème|eme|e)\b/i);
-  const avecArrondissement = text.match(/\b(\d{1,2})\s*(?:er|ère|ème|eme|e)\s*arrondissement/i);
-  const m = avecMarseille ?? avecArrondissement;
+function parseNbNiveaux(text: string): number | undefined {
+  const m = text.match(/\b(\d{1,2})\s*(?:er|ère|ème|eme|e|nd)\s*[ée]tage\s+sur\s+(\d{1,2})\b/i) ?? text.match(/(?<![a-zà-ÿ])[ée]tage\s*:?\s*(\d{1,2})\s*(?:\/|sur)\s*(\d{1,2})\b/i);
   if (!m) return undefined;
-
-  const n = Number(m[1]);
-  if (n < 1 || n > 16) return undefined;
-  return `130${String(n).padStart(2, '0')}`;
+  const [etage, total] = [Number(m[1]), Number(m[2])];
+  return total >= 1 && total <= 60 && total >= etage ? total : undefined;
 }
 
-/** Informatif seulement (section détails) : best-effort, ne bloque rien. */
+/** Surface : la valeur décimale quand elle est présente (« 26,83 m² »), le titre pouvant l'arrondir (« 27 m² »). */
 function parseSurface(text: string): number | undefined {
-  return matchInRange(/(\d{1,4}(?:[.,]\d+)?)\s*m[²2](?!\s*\/)/i, text, 1, 1000);
+  const cands: number[] = [];
+  for (const m of text.matchAll(/(\d{1,4}(?:[.,]\d+)?)\s*m[²2](?!\s*\/)/gi)) {
+    const n = toNumber(m[1]);
+    if (!Number.isNaN(n) && n >= 1 && n <= 1000) cands.push(n);
+  }
+  return pickSurface(cands)?.v;
 }
 
 export function parseAnnonce(text: string): ParsedAnnonce {
   const conso = parseConso(text);
   const ges = parseGes(text);
   const etage = parseEtage(text);
-  const arrondissement = parseArrondissement(text);
+  const lieu = readLieu(text.split('\n'), { bareArrondissement: true });
+  const codePostal = lieu.codePostal ?? undefined;
+  const typeBien = readTypeBien([text]).v ?? undefined;
+  const nbNiveaux = parseNbNiveaux(text);
   const surface = parseSurface(text);
 
-  const questionFields = [conso, ges, etage, arrondissement];
+  const questionFields = [conso, ges, etage, codePostal];
   const confidence = questionFields.filter((v) => v != null).length / questionFields.length;
 
-  return { conso, ges, etage, arrondissement, surface, confidence };
+  return { conso, ges, etage, codePostal, typeBien, nbNiveaux, surface, confidence };
 }

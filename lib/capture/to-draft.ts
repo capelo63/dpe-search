@@ -8,7 +8,9 @@ export function extractedToDraft(e: ExtractedDpe): RechercheDraft {
     conso: e.consoKwh ?? undefined,
     ges: e.gesKg ?? undefined,
     etage: e.etage ?? undefined,
-    arrondissement: e.arrondissement != null ? `130${String(e.arrondissement).padStart(2, '0')}` : undefined,
+    // Lecteur plus ancien : seul l'arrondissement de Marseille est connu, il vaut son code postal.
+    codePostal: e.codePostal ?? (e.arrondissement != null ? `130${String(e.arrondissement).padStart(2, '0')}` : undefined),
+    typeBien: e.typeBien ?? undefined,
     surface: e.surface ?? undefined,
     dateDpe: e.dateDpe ?? undefined,
     anneeConstruction: e.anneeConstruction ?? undefined,
@@ -16,7 +18,9 @@ export function extractedToDraft(e: ExtractedDpe): RechercheDraft {
     nbNiveaux: e.nbNiveaux ?? undefined,
     confidence: 0,
   };
-  const q = [parsed.conso, parsed.ges, parsed.etage, parsed.arrondissement];
+  const q = [parsed.conso, parsed.ges, parsed.etage, parsed.codePostal];
   parsed.confidence = q.filter((v) => v != null).length / q.length;
-  return { raw: '', parsed, capture: { reliability: e.reliability, ...((e.arrondissementsCites?.length ?? 0) >= 2 ? { arrondissementsCites: e.arrondissementsCites } : {}) } };
+  const reliability = { ...e.reliability };
+  if (e.codePostal == null && e.arrondissement != null) reliability.codePostal = reliability.arrondissement;
+  return { raw: '', parsed, capture: { reliability, ...((e.arrondissementsCites?.length ?? 0) >= 2 ? { arrondissementsCites: e.arrondissementsCites } : {}) } };
 }

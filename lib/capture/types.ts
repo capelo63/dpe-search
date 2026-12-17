@@ -17,6 +17,8 @@ export const FIELDS = [
   'arrondissement',
   'energieFinaleKwh',
   'nbNiveaux',
+  'codePostal',
+  'typeBien',
 ] as const;
 export type CaptureField = (typeof FIELDS)[number];
 
@@ -36,12 +38,16 @@ export const ExtractedDpeSchema = z
       .nullable(),
     /** 1..16 */
     arrondissement: z.number().int().min(1).max(16).nullable(),
-    /** Énergie finale annuelle, kWh/an (« 7 415 kWh/an ») : total, jamais par m². Facultative. */
     /** Arrondissements cités par la page quand ils DIFFÈRENT (≥ 2, ordre croissant) ; vide sinon. */
     arrondissementsCites: z.array(z.number().int().min(1).max(16)).max(8).default([]),
+    /** Énergie finale annuelle, kWh/an (« 7 415 kWh/an ») : total, jamais par m². Facultative. */
     energieFinaleKwh: z.number().int().min(ENERGIE_FINALE_MIN).max(ENERGIE_FINALE_MAX).nullable().default(null),
-    /** Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 » → 6, « 4e étage (sur 10) » → 10), 1..60. Facultatif. */
+    /** Nombre d'étages de l'immeuble (« Étage 5/6 » → 6, « 3e étage sur 4 » → 4), 1..60. Facultatif. */
     nbNiveaux: z.number().int().min(1).max(60).nullable().default(null),
+    /** Code postal à 5 chiffres du bien (« Paris 20e » → 75020, « 31000 Toulouse » → 31000) ; sa validité est vérifiée par /api/communes. */
+    codePostal: z.string().regex(/^\d{5}$/).nullable().default(null),
+    /** Type de bien lu (« maison », « villa » / « appartement », « studio », « T3 »…). */
+    typeBien: z.enum(['maison', 'appartement']).nullable().default(null),
     reliability: z
       .object({
         consoKwh: rel,
@@ -53,6 +59,8 @@ export const ExtractedDpeSchema = z
         arrondissement: rel,
         energieFinaleKwh: rel.default('absent'),
         nbNiveaux: rel.default('absent'),
+        codePostal: rel.default('absent'),
+        typeBien: rel.default('absent'),
       })
       .strict(),
   })
@@ -103,7 +111,7 @@ export function hasDiagnosticFigures(e: ExtractedDpe): boolean {
 
 /** Au moins un champ lu (même sans conso ni GES) : le récap s'ouvre, les chiffres manquants seront demandés. */
 export function hasAnyField(e: ExtractedDpe): boolean {
-  return [e.consoKwh, e.gesKg, e.surface, e.etage, e.anneeConstruction, e.dateDpe, e.arrondissement, e.energieFinaleKwh].some((v) => v != null);
+  return [e.consoKwh, e.gesKg, e.surface, e.etage, e.anneeConstruction, e.dateDpe, e.arrondissement, e.codePostal, e.typeBien, e.energieFinaleKwh].some((v) => v != null);
 }
 
 /** Options d'une lecture : annulation (« Changer d'image ») et étapes pour l'affichage. */

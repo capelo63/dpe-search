@@ -46,6 +46,8 @@ export function readAndClearRechercheDraft(): RechercheDraft | null {
       if (n === undefined) delete draft.parsed.energieFinaleKwh;
       else draft.parsed.energieFinaleKwh = n;
     }
+    if (draft.parsed && draft.parsed.codePostal !== undefined && !(typeof draft.parsed.codePostal === 'string' && /^\d{5}$/.test(draft.parsed.codePostal))) delete draft.parsed.codePostal;
+    if (draft.parsed && draft.parsed.typeBien !== undefined && draft.parsed.typeBien !== 'maison' && draft.parsed.typeBien !== 'appartement') delete draft.parsed.typeBien;
     if (draft.parsed && draft.parsed.nbNiveaux !== undefined) {
       const n = draft.parsed.nbNiveaux;
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 60) delete draft.parsed.nbNiveaux;
