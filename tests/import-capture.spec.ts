@@ -840,19 +840,22 @@ test('OCR réel, DPE après 2021 à deux jauges (image synthétique) : 212 kWh/m
 // jauge de droite. Dessinée ici (valeurs inventées) à la taille d'une vraie capture (627 × 238) et en plus petit (330 × 125,
 // chiffres de ~13 px). Aucune image n'est versionnée.
 const FENETRE = [
-  { w: 627, conso: '212', ges: '46', lettre: 'D' },
+  { w: 627, conso: '212', ges: '46', lettre: 'D', lettreGes: undefined as string | undefined },
   { w: 627, conso: '95', ges: '8', lettre: 'B' },
   { w: 627, conso: '305', ges: '62', lettre: 'E' },
   { w: 627, conso: '142', ges: '22', lettre: 'C' },
   { w: 330, conso: '212', ges: '46', lettre: 'D' },
   { w: 330, conso: '95', ges: '8', lettre: 'B' },
   { w: 330, conso: '142', ges: '22', lettre: 'C' },
+  // Classe énergie et classe climat différentes (Paris 20e observé : 228 D, GES « 8* » B) : la flèche porte la lettre de la consommation, la jauge de droite celle du GES.
+  { w: 627, conso: '228', ges: '8', lettre: 'D', lettreGes: 'B' },
+  { w: 330, conso: '228', ges: '8', lettre: 'D', lettreGes: 'B' },
 ];
 for (const cas of FENETRE) {
-  test(`OCR réel, fenêtre DPE recadrée ${cas.w} px : ${cas.conso} kWh/m²/an et ${cas.ges}* kg CO₂/m²/an (classe ${cas.lettre})`, async ({ page }) => {
+  test(`OCR réel, fenêtre DPE recadrée ${cas.w} px : ${cas.conso} kWh/m²/an et ${cas.ges}* kg CO₂/m²/an (classe ${cas.lettre}${cas.lettreGes ? `, climat ${cas.lettreGes}` : ''})`, async ({ page }) => {
     test.setTimeout(180_000);
     await page.goto('/');
-    const b64 = await page.evaluate(([conso, ges, letter, width]) => {
+    const b64 = await page.evaluate(([conso, ges, letter, width, letterGes]) => {
           const W = Number(width); const s = W / 627, H = Math.round(238 * s);
           const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d')!; x.scale(s, s);
           x.fillStyle = '#fff'; x.fillRect(0, 0, 627, 238);
@@ -872,7 +875,7 @@ for (const cas of FENETRE) {
           x.strokeStyle = '#8fd0ee'; x.lineWidth = 2; x.strokeRect(385, 62, 238, 94);
           T('* Dont émissions de gaz à effet de serre', 394, 80, 11, true);
           x.fillStyle = '#4d5d82'; x.beginPath(); x.roundRect(394, 90, 120, 38, 18); x.fill();
-          T(letter, 404, 120, 28, true, '#fff');
+          T(letterGes, 404, 120, 28, true, '#fff');
           x.strokeStyle = '#33415c'; x.beginPath(); x.moveTo(520, 112); x.lineTo(548, 112); x.stroke();
           T(ges, 554, 124, 28, true); T('kgCO₂/m².an', 556, 140, 8, true);
           T('Diagnostic réalisé après le 1er juillet 2021 (afficher le schéma complet)', 13, 172, 11, false);
@@ -880,7 +883,7 @@ for (const cas of FENETRE) {
           T('Entre 1 490 € et 2 020 € par an', 13, 210, 11, false);
       
       return c.toDataURL('image/png').split(',')[1];
-    }, [cas.conso, cas.ges, cas.lettre, String(cas.w)]);
+    }, [cas.conso, cas.ges, cas.lettre, String(cas.w), cas.lettreGes ?? cas.lettre]);
     await untilNavigated(page, () =>
       page.setInputFiles('[data-testid=capture-file]', { name: 'fenetre-dpe.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') })
     );
