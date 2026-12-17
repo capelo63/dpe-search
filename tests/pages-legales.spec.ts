@@ -182,3 +182,22 @@ test('/api/communes?verify= : aucune journalisation des valeurs', async () => {
   const src = readFileSync('app/api/communes/route.ts', 'utf8') as string;
   expect(src).not.toMatch(/console\.|logger|log\(/);
 });
+
+test('confidentialité : rubrique « Formulaire de contact » (données, finalité, base légale, destinataires, conservation, droits) et Brevo pour le formulaire', async ({ page }) => {
+  await page.goto('/confidentialite');
+  const section = page.locator('#formulaire-contact');
+  await expect(section.getByRole('heading', { level: 2 })).toHaveText('Formulaire de contact');
+  const text = await section.innerText();
+  expect(text).toContain('Données : ton adresse e-mail et le contenu de ton message');
+  expect(text).toContain('Aucun message n\'est enregistré dans la base de l\'application : il part par e-mail.');
+  expect(text).toContain('Finalité : te répondre.');
+  expect(text).toContain('Base légale : notre intérêt légitime à répondre aux demandes qui nous sont adressées.');
+  expect(text).toContain('Destinataires : la boîte contact@whereislebien.fr et notre prestataire d\'envoi d\'e-mails, Brevo.');
+  expect(text).toContain('Conservation : jusqu\'à 12 mois après la dernière réponse.');
+  expect(text).toContain('Droits : voir « Tes droits » ci-dessous.');
+  expect(text).toContain('ton adresse IP sert uniquement à limiter le nombre d\'envois par heure');
+  const all = await bodyText(page);
+  expect(all).toContain('Brevo (France) : envoi des e-mails de connexion et des messages du formulaire de contact.');
+  expect(all).toContain('Messages du formulaire de contact : jusqu\'à 12 mois après la dernière réponse.');
+  await expect(page.getByRole('navigation', { name: 'Sommaire' }).getByRole('link', { name: 'Formulaire de contact' })).toHaveAttribute('href', '#formulaire-contact');
+});

@@ -1,0 +1,57 @@
+# Formulaire de contact (`/contact`, `POST /api/contact`)
+
+Le message part **par e-mail** vers `contact@whereislebien.fr` (API transactionnelle Brevo), l'adresse de l'utilisateur en `Reply-To`. **Rien n'est stocké** : pas de message, pas d'adresse e-mail en base. Le contenu n'est **jamais journalisé** (ni console, ni logs) : seuls des codes d'erreur et des statuts HTTP le sont.
+
+## À configurer avant la mise en production
+
+| Variable (Vercel, serveur uniquement) | Rôle |
+|---|---|
+| `BREVO_API_KEY` | Clé d'API transactionnelle Brevo (Brevo → SMTP et API → Clés API). Sans elle : le formulaire répond « momentanément indisponible » et renvoie vers l'adresse e-mail. |
+| `BREVO_SENDER_EMAIL` | Expéditeur, **à valider dans Brevo** (défaut : `contact@whereislebien.fr`). |
+| `SUPABASE_SERVICE_ROLE_KEY` | Compteur d'envois (voir « Plafond global »). Sans elle, le formulaire **refuse d'envoyer**. |
+
+Jamais de préfixe `NEXT_PUBLIC_` : ces valeurs ne doivent pas atteindre le navigateur. Et jouer une fois `supabase/migrations/20261217_dpe_contact_envoi.sql` dans le SQL Editor Supabase.
+
+Brevo n'était jusqu'ici branché que côté Supabase (SMTP des e-mails de connexion) : le code n'avait aucune clé d'API. La clé d'API est donc nouvelle ; elle partage le **quota d'envoi du compte Brevo** avec les e-mails de connexion, d'où le plafond ci-dessous.
+
+## Chaîne de contrôles (dans l'ordre)
+
+1. **Champ piège** (`website`, hors écran, `aria-hidden`, `tabindex=-1`) rempli → réponse « envoyé » sans rien envoyer (le robot n'apprend rien).
+2. **Délai minimum de 3 s** entre l'affichage du formulaire et l'envoi (`shownAt`, posé par le navigateur). Un robot peut le falsifier : protection de confort, pas une garantie.
+3. **Validation** côté serveur : e-mail (format, 254 caractères), sujet dans la liste (Question, Problème technique, Mes données personnelles, Autre), message de 1 à 2 000 caractères (un emoji compte pour un). Le sujet est figé par la liste et l'e-mail interdit sauts de ligne et chevrons : aucune injection d'en-tête.
+4. **Limite par adresse IP : 5 envois par heure** (tentatives valides seulement : un robot piégé ou une saisie invalide n'épuise pas la limite).
+5. Service configuré (`BREVO_API_KEY` et `SUPABASE_SERVICE_ROLE_KEY`), sinon 503.
+6. **Plafond global : 30 envois par 24 h glissantes** (ci-dessous).
+7. Envoi Brevo, puis une ligne dans le compteur.
+
+Aucune interprétation HTML : le message part en `textContent` (jamais `htmlContent`) ; l'interface affiche la confirmation, jamais le message.
+
+Réponses : `{ ok: true }`, ou `{ error, message }` avec `error` ∈ `invalid` (400, `fields`), `too_fast` (400), `rate_limited` (429), `daily_cap` (429), `unavailable` (503), `send_failed` (502). Chaque message d'erreur invite à écrire à `contact@whereislebien.fr`, affiché en lien `mailto` sous le formulaire.
+
+## Limite par IP : une protection d'appoint
+
+⚠️ Le compteur par IP est **en mémoire de l'instance** serveur. En serverless (Vercel), il **n'est pas fiable à lui seul** : une instance froide repart de zéro, plusieurs instances en parallèle ne partagent rien, et l'adresse vient d'un en-tête (`x-forwarded-for`) renseigné par l'hébergeur. Il décourage l'abus d'une seule source, pas une attaque répartie. **C'est le plafond global, en base, qui protège le quota Brevo.** Même limite connue pour `lib/rate-limit.ts`.
+
+L'adresse IP n'est ni journalisée ni stockée : seulement gardée en mémoire pendant l'heure, pour ce compteur (dit dans la politique de confidentialité).
+
+## Plafond global : 30 envois par jour
+
+Le quota Brevo est partagé avec les e-mails de connexion : un spam du formulaire ne doit pas empêcher les utilisateurs de se connecter. Table `dpe_contact_envoi` : **une ligne par envoi réussi, avec sa date (`envoye_le`) et rien d'autre** (ni message, ni e-mail, ni IP). Avant chaque envoi, la route compte les lignes des dernières 24 h ; à 30, elle répond `daily_cap` sans rien envoyer.
+
+- **Aucun accès public** : RLS activée, **aucune policy**, droits retirés à `anon` et `authenticated`. L'accès se fait côté serveur seulement, avec la clé *service role* (`lib/contact-quota.ts`, la seule utilisation de cette clé dans le code ; elle contourne la RLS par conception).
+- **Échec fermé** : base injoignable ou clé absente → on n'envoie pas (réponse `unavailable`). Le quota Brevo prime sur la disponibilité du formulaire.
+- Un envoi réussi dont l'enregistrement échoue reste réussi (avertissement sans contenu).
+- Course possible : des envois simultanés peuvent dépasser le plafond de quelques unités (compter puis écrire n'est pas atomique). Sans conséquence pour un plafond de protection.
+- Changer le plafond : `CONTACT_DAILY_CAP` dans `lib/contact.ts`. Purge optionnelle des lignes de plus de 7 jours (la table ne grossit que de 30 lignes par jour au plus) : `delete from public.dpe_contact_envoi where envoye_le < now() - interval '7 days';`.
+
+## Accessibilité
+
+Champs avec `<label>`, erreurs reliées aux champs (`aria-invalid`, `aria-describedby`, `role="alert"`), focus sur le premier champ en erreur puis sur la confirmation, compteur de caractères visible et relié au champ, ordre de tabulation sans le champ piège. Contrôlé par axe (`tests/accessibilite.spec.ts`) et l'audit mobile 360/390 px.
+
+## Tests
+
+`tests/contact-api.spec.ts` (route appelée directement, faux Brevo et faux compteur : envoi, honeypot, délai, validation, limite IP, plafond, compteur en panne, service non configuré, Brevo en erreur, aucune fuite dans les journaux) et `tests/contact.spec.ts` (page, pré-remplissage, compteur, clavier, bout en bout contre le faux backend). Aucun envoi réel.
+
+## Données personnelles
+
+Rubrique « Formulaire de contact » de la politique de confidentialité (`components/legal/content.tsx`) : données, finalité (répondre), base légale (intérêt légitime), destinataires (la boîte de contact et Brevo), conservation, droits. **Durée de conservation : 12 mois après la dernière réponse, valeur à confirmer par l'éditeur** (`LEGAL.contactRetentionMonths`, `lib/legal.ts`) : les messages vivent dans la boîte de contact, pas dans l'application, il faut donc les purger à la main à l'échéance.

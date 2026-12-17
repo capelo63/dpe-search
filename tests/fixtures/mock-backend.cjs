@@ -7,6 +7,7 @@ const http = require('http');
 
 const store = { dpe_search_query: new Map(), dpe_candidate: [] };
 const bdnb = { counts: new Map(), scripts: new Map() };
+const contact = { mails: [], sent: [], apiKeys: [], brevoStatus: 200, counterDown: false };
 let seq = 0;
 
 const query = (id, o = {}) => ({
@@ -476,6 +477,36 @@ http
         return res.end(JSON.stringify(failure.body ?? (failure.status === 200 ? [] : { message: 'erreur simulée' })));
       }
       return page(rows);
+    }
+
+    // --- Formulaire de contact : faux Brevo (POST /brevo, courriers gardés en mémoire) et faux compteur d'envois
+    // (table dpe_contact_envoi : une date par envoi réussi). Pilotage : POST /__contact { count, brevoStatus, reset },
+    // lecture : GET /__contact -> { count, mails }. Les tests filtrent les courriers par un marqueur unique.
+    if (p === '/__contact') {
+      if (req.method === 'POST') {
+        const b = (await readBody(req)) || {};
+        if (b.reset) { contact.mails.length = 0; contact.sent.length = 0; contact.brevoStatus = 200; contact.counterDown = false; contact.apiKeys.length = 0; }
+        if (typeof b.count === 'number') { contact.sent.length = 0; for (let i = 0; i < b.count; i++) contact.sent.push(new Date().toISOString()); }
+        if (typeof b.brevoStatus === 'number') contact.brevoStatus = b.brevoStatus;
+        if (typeof b.counterDown === 'boolean') contact.counterDown = b.counterDown;
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 200, { count: contact.sent.length, mails: contact.mails, apiKeys: contact.apiKeys });
+    }
+    if (p === '/brevo') {
+      const b = await readBody(req);
+      contact.apiKeys.push(req.headers['api-key'] || null);
+      if (contact.brevoStatus !== 200) return send(res, contact.brevoStatus, { code: 'simulated', message: 'erreur simulée' });
+      contact.mails.push(b);
+      return send(res, 201, { messageId: '<test@brevo>' });
+    }
+    if (p === '/rest/v1/dpe_contact_envoi') {
+      if (contact.counterDown) return send(res, 500, { message: 'compteur indisponible' });
+      if (req.method === 'POST') { contact.sent.push(new Date().toISOString()); return send(res, 201, null); }
+      const since = (u.searchParams.get('envoye_le') || '').match(/gte\.(.+)/)?.[1] || '';
+      const n = contact.sent.filter((t) => !since || t >= since).length;
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Range': n ? `0-${n - 1}/${n}` : '*/0' });
+      return res.end(req.method === 'HEAD' ? undefined : '[]');
     }
 
     if (p === '/rest/v1/dpe_search_query') {

@@ -335,7 +335,39 @@ export const COPY = {
     home: "Retour à l'accueil",
   },
 
-  // Pied de page (components/SiteFooter.tsx) et pages légales provisoires (components/LegalPlaceholder.tsx).
+  // Page /contact (components/ContactForm.tsx, app/(app)/contact/page.tsx).
+  contactForm: {
+    title: 'Contact',
+    intro: 'Une question, un problème, une demande liée à tes données ? Écris-nous.',
+    emailLabel: 'Ton adresse e-mail',
+    emailHint: 'Pour pouvoir te répondre.',
+    subjectLabel: 'Sujet',
+    messageLabel: 'Ton message',
+    submit: 'Envoyer',
+    sending: 'Envoi…',
+    counter: (n: number, max: number) => `${n} / ${max} caractères`,
+    errors: {
+      emailEmpty: 'Indique ton adresse e-mail pour que nous puissions te répondre.',
+      emailInvalid: 'Cette adresse e-mail ne semble pas valide.',
+      messageEmpty: 'Écris ton message.',
+      messageTooLong: 'Ton message est trop long.',
+    },
+    sent: 'Message envoyé. Réponse sous un mois pour toute demande liée à tes données.',
+    // Échecs : le texte invite toujours à écrire à l'adresse de repli (affichée en lien à côté).
+    failure: {
+      too_fast: 'Envoi trop rapide : réessaie dans quelques secondes.',
+      rate_limited: "Trop d'envois depuis cette adresse. Écris-nous directement à",
+      daily_cap: "Le formulaire a atteint son plafond d'envois du jour. Écris-nous directement à",
+      unavailable: 'Le formulaire est momentanément indisponible. Écris-nous directement à',
+      send_failed: "Le message n'a pas pu être envoyé. Écris-nous directement à",
+      network: "Le message n'a pas pu être envoyé (connexion). Écris-nous directement à",
+    },
+    fallbackLead: 'Tu préfères nous écrire directement ? Notre adresse :',
+    privacyLead: 'Pour savoir comment sont traitées tes données :',
+    privacyLink: 'politique de confidentialité',
+  },
+
+  // Pied de page (components/SiteFooter.tsx) et lien de retour des pages légales.
   footer: {
     legal: 'Mentions légales',
     privacy: 'Politique de confidentialité',
@@ -343,9 +375,6 @@ export const COPY = {
     contact: 'Contact',
   },
   legalPlaceholder: {
-    status: 'Page en cours de rédaction.',
-    detail: 'Le texte définitif sera publié ici prochainement.',
-    contactIntro: 'Pour nous écrire :',
     back: "← Retour à l'accueil",
   },
 
