@@ -217,7 +217,7 @@ export function ShortlistView({
 
   // --- Données du bâtiment (BDNB) : à la demande seulement, jamais au chargement de la page. ---
   const [enrich, setEnrich] = useState<EnrichState>('idle');
-  const [cardState, setCardState] = useState<Record<string, 'loading' | 'error' | 'ratelimited' | 'nonumber'>>({});
+  const [cardState, setCardState] = useState<Record<string, 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'absent'>>({});
   const inFlight = useRef(false);
   const pendingTargets = useMemo(() => planEnrichment(query, candidates).targets.length, [query, candidates]);
 
@@ -298,14 +298,15 @@ export function ShortlistView({
     if (cardState[id] === 'loading') return;
     setCardState((s) => ({ ...s, [id]: 'loading' }));
     const data = await callEnrich(id);
-    const settle = (v: 'error' | 'ratelimited' | 'nonumber' | null) =>
+    const settle = (v: 'error' | 'ratelimited' | 'nonumber' | 'absent' | null) =>
       setCardState((s) => {
         const { [id]: _drop, ...rest } = s;
         return v ? { ...rest, [id]: v } : rest;
       });
     if (!data) return settle('error');
     mergeEnriched(data.updated);
-    settle(data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : data.noNumber ? 'nonumber' : null);
+    // Échec (panne, délai, limite) = « réessaie » ; réponse vide authentique de la BDNB = « pas de données », définitif.
+    settle(data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : data.noNumber ? 'nonumber' : data.absent > 0 && data.found === 0 ? 'absent' : null);
   }
 
   async function patchStatus(ids: string[], nextStatus: CandidateStatus) {

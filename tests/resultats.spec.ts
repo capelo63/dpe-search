@@ -1119,7 +1119,7 @@ test('« Voir le bâtiment » en échec : message sur la carte, réessai possibl
   await page.goto(`/shortlist/${abs.body.queryId}`);
   const c2 = page.locator('[data-testid="result-card"]').first();
   await c2.getByTestId('view-building').click();
-  await expect(c2.getByTestId('building-absent')).toHaveText('Bâtiment absent de la base nationale.');
+  await expect(c2.getByTestId('building-absent')).toHaveText('Pas de données de bâtiment pour cette adresse.');
   await page.reload();
   await expect(page.locator('[data-testid="result-card"]').first().getByTestId('building-absent')).toBeVisible();
   await expect(page.getByTestId('refine-button')).toHaveCount(0);
@@ -1255,7 +1255,7 @@ test('reprise : « absent de la BDNB » (daté) est repris ; un échec ne l’es
   const cards = page.locator('[data-testid="result-card"]');
   const rpa1 = cards.filter({ hasText: 'Rpa1' });
   const rpa2 = cards.filter({ hasText: 'Rpa2' });
-  await expect(rpa1.getByTestId('building-absent')).toContainText('Bâtiment absent de la base nationale.'); // absence reprise
+  await expect(rpa1.getByTestId('building-absent')).toContainText('Pas de données de bâtiment pour cette adresse.'); // absence reprise
   await expect(rpa1.getByTestId('view-building')).toHaveCount(0);
   await expect(rpa2.getByTestId('building-facts')).toHaveCount(0); // l'échec n'a rien laissé
   await expect(rpa2.getByTestId('view-building')).toBeVisible();

@@ -51,7 +51,7 @@ export function ResultCard({
   onToggleKept: () => void;
   onToggleDiscarded: () => void;
   /** Données du bâtiment : `idle` = pas encore demandées (bouton), `loading`, `error`, `ratelimited`, `nonumber`, `loaded`. */
-  buildingState?: 'idle' | 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'loaded';
+  buildingState?: 'idle' | 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'absent' | 'loaded';
   /** Données du bâtiment reprises d'une recherche précédente de l'utilisateur (aucune requête n'a été faite pour cette recherche). */
   buildingReused?: boolean;
   onViewBuilding?: () => void;
@@ -138,7 +138,7 @@ export function ResultCard({
           {buildingState === 'error' && <span data-testid="building-error" className="font-bold text-destructive">{COPY.results.buildingError}</span>}
           {buildingState === 'ratelimited' && <span data-testid="building-ratelimited" className="font-bold text-destructive">{COPY.results.buildingRateLimited}</span>}
           {buildingState === 'nonumber' && <span data-testid="building-nonumber" className="text-muted-foreground">{COPY.results.buildingNoNumber}</span>}
-          {buildingState === 'loaded' && candidate.bdnbEnrichedAt != null && candidate.bdnbAnneeConstruction == null && candidate.bdnbNbNiveau == null && candidate.bdnbNbLots == null && (
+          {(buildingState === 'absent' || (buildingState === 'loaded' && candidate.bdnbEnrichedAt != null && candidate.bdnbAnneeConstruction == null && candidate.bdnbNbNiveau == null && candidate.bdnbNbLots == null)) && (
             <span data-testid="building-absent" className="text-muted-foreground">{COPY.results.buildingAbsent}{buildingReused ? ` ${COPY.results.buildingReused}.` : ''}</span>
           )}
         </div>

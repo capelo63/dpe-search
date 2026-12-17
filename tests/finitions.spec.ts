@@ -100,3 +100,10 @@ test.describe('noms de communes', () => {
     await expect(page.locator('[data-testid="result-card"]').first()).toContainText('63000 Clermont-Ferrand');
   });
 });
+
+// ---------- 8. Erreur temporaire de la BDNB ≠ adresse sans bâtiment ----------
+test('messages distincts : panne temporaire (« réessaie ») et adresse sans bâtiment (définitif)', () => {
+  expect(COPY.results.buildingError).toBe('Données du bâtiment indisponibles, réessaie.');
+  expect(COPY.results.buildingAbsent).toBe('Pas de données de bâtiment pour cette adresse.');
+  expect(COPY.results.buildingAbsent).not.toMatch(/réessaie/);
+});
