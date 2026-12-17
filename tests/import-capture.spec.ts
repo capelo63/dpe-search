@@ -889,3 +889,19 @@ for (const cas of FENETRE) {
     await expect(page.locator('#recap-ges')).toHaveValue(cas.ges);
   });
 }
+
+test('lieu saisi à la main sur l’écran de lecture (DPE seul) : l’étape suivante ne redemande pas le lieu', async ({ page }) => {
+  await seedDraft(page, { raw: '', parsed: { conso: 172, ges: 26, confidence: 0.75 }, capture: { reliability: { ...REL_OK, surface: 'absent', etage: 'absent' } } });
+  await page.waitForURL(/step=recap/);
+  await page.getByTestId('recap-lieu').getByRole('combobox').fill('Lyon 3e');
+  await page.getByTestId('lieu-suggestions').getByRole('option').first().click();
+  await expect(page.getByTestId('lieu-chip')).toHaveCount(1);
+  await page.getByRole('button', { name: "C'est bon" }).click();
+  await page.waitForURL(/step=typebien/);
+  await expect(page.locator('[role="progressbar"]')).toHaveAttribute('aria-valuemax', '2'); // type de bien et surface : le lieu saisi ne compte pas
+  await page.locator('[data-testid="type-appartement"]').click();
+  await page.waitForURL(/step=surface/); // jamais « lieu »
+  await expect(page.getByRole('heading', { name: /Où est le bien/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Je ne sais pas, passer' }).click();
+  await page.waitForURL(/step=details/);
+});
