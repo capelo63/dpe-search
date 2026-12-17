@@ -228,3 +228,11 @@ Module de fonctions pures, **sans la table des communes** (`lib/communes.ts`, ~1
 ### Tests et données
 
 Textes synthétiques (aucune annonce réelle, ni adresse, ni téléphone, ni nom) : `tests/fixtures/annonces/{paris,lyon,rural,maison}.txt`, convertis en mots OCR par `tests/capture-parser.spec.ts` ; scénarios du récap dans `tests/import-capture.spec.ts` ; préremplissage du parcours dans `tests/recherche-wizard.spec.ts`. Le scoring et la règle d'unicité ne sont pas touchés.
+
+## « Lu » plutôt que « à vérifier » quand la lettre de classe confirme
+
+Une consommation ou un GES « à vérifier » (par exemple l'unité illisible : « 212 | 46* » sans « kWh/m²/an » lisible) passe à « lu » quand la lettre de classe (A–G) lue sur l'image est cohérente avec la valeur (`classOf`). La note de décision le dit : « classe D cohérente ; relevé à « lu » : cohérent avec la lettre de classe lue sur l'image ».
+
+- La lettre ne valide que la **tranche** de la valeur, pas ses chiffres : une lecture douteuse n'est **jamais** relevée (relecture discordante, chiffre coupé ou avalé, lectures discordantes, consommation ≤ GES, valeur refusée).
+- Une lettre contraire laisse la valeur « à vérifier » (la consommation est même rétrogradée si elle était « lue »). Pour le GES, la lettre voisine du cadre est celle de la consommation : une lettre différente ne prouve rien et ne rétrograde jamais.
+- Effet sur les captures de référence (`tests/fixtures/ocr/_reference-fiabilites.json`) : `real-bienici` et `real-bienici-crop` passent de (à vérifier, à vérifier) à (à vérifier, lu) pour (consommation, GES), le GES 32 étant cohérent avec la lettre D du panneau GES ; la consommation reste « à vérifier » (lettre D voisine contraire à la classe C de 148). `real-bienici-crop2` lu à ×1 et ×1,5 : (lu, lu) ; à ×2 et ×3 la lettre n'est pas retrouvée, donc « à vérifier ».

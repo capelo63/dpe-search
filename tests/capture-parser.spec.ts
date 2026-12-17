@@ -398,11 +398,13 @@ test.describe('Petites captures : agrandissement adaptatif et garde-fous de coh�
     expect(6000 * big * 6000 * big).toBeLessThanOrEqual(14_000_000 + 1);
   });
 
-  test('fichier d’origine lu à ×1, ×1,5, ×2, ×3 : 161 / 24 à chaque échelle (« à vérifier »), jamais 24 pris pour la consommation', () => {
+  test('fichier d’origine lu à ×1, ×1,5, ×2, ×3 : 161 / 24 à chaque échelle (« lu » si la lettre de classe est retrouvée et cohérente, sinon « à vérifier »), jamais 24 pris pour la consommation', () => {
     for (const k of ['x1', 'x1.5', 'x2', 'x3'] as const) {
       const e = readBoth(k);
       expect(e, k).toMatchObject({ consoKwh: 161, gesKg: 24 });
-      expect(e.reliability, k).toMatchObject({ consoKwh: 'repli', gesKg: 'repli' });
+      // « lu » quand la lettre de classe C est retrouvée près de la flèche et cohérente (×1, ×1,5) ; sinon « à vérifier » (×2, ×3 : lettre non retrouvée).
+      const attendu = k === 'x1' || k === 'x1.5' ? 'ancre' : 'repli';
+      expect(e.reliability, k).toMatchObject({ consoKwh: attendu, gesKg: attendu });
     }
   });
 
@@ -428,7 +430,7 @@ test.describe('Petites captures : agrandissement adaptatif et garde-fous de coh�
     expect(e.consoKwh).toBe(161);
   });
 
-  test('nombre sans unité lue, classe voisine incompatible : refusé ; classe compatible : proposé « à vérifier »', () => {
+  test('nombre sans unité lue, classe voisine incompatible : refusé ; classe compatible : proposé et « lu »', () => {
     const o = noUnits(scales.scales.x2.pass1);
     const only24 = o.words.filter((w) => !/^161/.test(w.text));
     const withC = show(o, only24); // la lettre « C » est lue près de la flèche ; 24 relève de la classe A
@@ -437,7 +439,8 @@ test.describe('Petites captures : agrandissement adaptatif et garde-fous de coh�
     expect(withC.decisions.find((d) => d.field === 'consoKwh')!.why).toMatch(/refusé/);
     const withA = show(o, only24.map((w) => (w.text === 'C' ? { ...w, text: 'A' } : w)));
     expect(withA.extracted.consoKwh).toBe(24);
-    expect(withA.extracted.reliability.consoKwh).toBe('repli');
+    // Classe compatible : valeur cohérente avec la lettre lue → « lue » (plus « à vérifier »).
+    expect(withA.extracted.reliability.consoKwh).toBe('ancre');
   });
 
   test('« 131 » de la ligne « (énergie finale) » (énergie finale par m²) n’est jamais la consommation ni le GES', () => {
@@ -1015,6 +1018,27 @@ test.describe('Cadre « consommation | GES » : trait collé, nombres séparés 
     const out = parseCapture({ width: 1254, height: 476, words: mots }, TODAY);
     expect([out.extracted.consoKwh, out.extracted.gesKg]).toEqual([305, 62]);
     expect(out.decisions.find((d) => d.field === 'consoKwh')!.why).toMatch(/classe E cohérente/);
+  });
+
+  test('valeur « à vérifier » (aucune unité lue) mais cohérente avec la lettre de classe : « lue » ; lettre contraire : reste « à vérifier »', () => {
+    const sansUnite = (lettre: string) => [...entete, W('305', 27, 197, 130, 227, 92), W('|', 131, 197, 132, 227, 90), W('62*', 133, 196, 216, 231, 70), W(lettre, 268, 181, 358, 280, 89), ...unites];
+    const bonne = parseCapture({ width: 1254, height: 476, words: sansUnite('E') }, TODAY);
+    expect(bonne.extracted.consoKwh).toBe(305);
+    expect(bonne.extracted.reliability.consoKwh).toBe('ancre');
+    expect(bonne.decisions.find((d) => d.field === 'consoKwh')!.why).toMatch(/relevé à « lu » : cohérent avec la lettre de classe/);
+    const mauvaise = parseCapture({ width: 1254, height: 476, words: sansUnite('B') }, TODAY);
+    expect(mauvaise.extracted.reliability.consoKwh).toBe('repli');
+    // Sans lettre lue : rien à confronter, la valeur reste « à vérifier ».
+    const sansLettre = parseCapture({ width: 1254, height: 476, words: [...sansUnite('E').slice(0, -1 - unites.length), ...unites] }, TODAY);
+    expect(sansLettre.extracted.reliability.consoKwh).toBe('repli');
+  });
+
+  test('« 212 » recollé avec la lettre « D) » : lu (plus « à vérifier ») ; lecture douteuse (relecture discordante) : jamais relevée', () => {
+    const e = parseCapture({ width: 1254, height: 476, words: [...entete, ...reel, ...pied] }, TODAY).extracted;
+    expect([e.consoKwh, e.reliability.consoKwh]).toEqual([212, 'ancre']);
+    const douteux = reel.map((w) => (w.text === '21' ? { ...w, doubt: true } : w));
+    const d = parseCapture({ width: 1254, height: 476, words: [...entete, ...douteux, ...pied] }, TODAY);
+    expect(d.extracted.reliability.consoKwh).toBe('repli');
   });
 
   test('fixture synthétique « 305 | 62* » : le cadre est repéré ; relu, il remplace le bruit de la page entière (« 05 », « 5| »)', () => {
