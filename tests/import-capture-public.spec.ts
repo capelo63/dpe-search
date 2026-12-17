@@ -9,8 +9,8 @@ const PNG_1X1 = Buffer.from(
   'base64'
 );
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
-const REL = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'absent', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'ancre' };
-const EXTRACTED = { consoKwh: 172, gesKg: 26, surface: null, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: 4, reliability: REL };
+const REL = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'absent', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'ancre', codePostal: 'ancre' };
+const EXTRACTED = { consoKwh: 172, gesKg: 26, surface: null, etage: 5, anneeConstruction: null, dateDpe: null, arrondissement: 4, codePostal: '13004', typeBien: null, reliability: REL };
 
 /** Suit toutes les navigations (y compris redirections serveur) pour prouver qu'aucune ne passe par /login. */
 function trackPaths(page: Page) {
@@ -67,7 +67,7 @@ test('sans session : capture → récap visible, aucun passage par /login ; conn
   // Les critères de la recherche (seulement eux) voyagent dans `next` : reprise possible dans un autre navigateur.
   expect(new URL(page.url()).searchParams.get('next')).toBe('/recherche?rc=172&rg=26&re=5&rv=a&rz=13004'); // rv=a : le type de bien choisi voyage aussi
   const draft = JSON.parse((await page.evaluate((k) => window.sessionStorage.getItem(k), DRAFT_KEY)) ?? 'null');
-  expect(draft.parsed).toMatchObject({ conso: 172, ges: 26, etage: 5, arrondissement: '13004' });
+  expect(draft.parsed).toMatchObject({ conso: 172, ges: 26, etage: 5, codePostal: '13004' });
   expect(JSON.stringify(draft)).not.toMatch(/data:image|blob:|iVBOR/);
 });
 
@@ -86,7 +86,7 @@ test('sans session : « Je saisis les valeurs moi-même » reste public jusqu’
 test('connexion exigée au lancement puis retour : les valeurs saisies sont conservées dans le brouillon', async ({ page }) => {
   await page.goto('/mentions-legales');
   await page.evaluate(
-    (k) => window.sessionStorage.setItem(k, JSON.stringify({ raw: '', parsed: { conso: 148, ges: 32, etage: 0, arrondissement: '13004', surface: 54.98, confidence: 1 } })),
+    (k) => window.sessionStorage.setItem(k, JSON.stringify({ raw: '', parsed: { conso: 148, ges: 32, etage: 0, codePostal: '13004', surface: 54.98, confidence: 1 } })),
     DRAFT_KEY
   );
   await page.goto('/recherche');
@@ -98,7 +98,7 @@ test('connexion exigée au lancement puis retour : les valeurs saisies sont cons
   await page.getByRole('button', { name: 'Voir les résultats' }).click();
   await page.waitForURL(/\/login\?/);
   const draft = JSON.parse((await page.evaluate((k) => window.sessionStorage.getItem(k), DRAFT_KEY)) ?? 'null');
-  expect(draft.parsed).toMatchObject({ conso: 148, ges: 32, etage: 0, arrondissement: '13004', surface: 54.98 });
+  expect(draft.parsed).toMatchObject({ conso: 148, ges: 32, etage: 0, codePostal: '13004', surface: 54.98 });
   // Après connexion (retour sur /recherche) : on reprend à l'écran de lancement, pas au récap.
   expect(draft.resume).toBeTruthy();
 });

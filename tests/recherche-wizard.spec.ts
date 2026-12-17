@@ -209,6 +209,46 @@ test('annonce collée (conso + GES + étage détectés) : ne reste que type de b
   expect(await progressText(page)).toBe('Dernière étape');
 });
 
+// --- France entière : lieu et type de bien lus dans l'annonce (texte ou capture) préremplissent le parcours ---
+
+test('annonce lue à Paris 20e (75020), appartement : récap avec lieu et type, puis seule la surface est demandée', async ({ page }) => {
+  await seedDraftAndGoToRecherche(
+    page,
+    { conso: 212, ges: 41, etage: 3, nbNiveaux: 4, codePostal: '75020', typeBien: 'appartement', confidence: 1 },
+    'Appartement 2 pièces, Paris 20e, 3e étage sur 4. Conso 212 kWh/m2/an, GES 41 kg CO2/m2/an.'
+  );
+  await page.waitForURL(/step=recap/);
+  await expect(page.getByText('75020 Paris 20e')).toBeVisible();
+  await expect(page.getByText('Appartement', { exact: true })).toBeVisible();
+  await page.locator('button:has-text("Continuer")').click();
+  await page.waitForURL(/step=surface/); // ni « Maison ou appartement ? » ni « Où est le bien ? »
+  expect(await progressText(page)).toBe('Question 1 sur 1');
+});
+
+test('maison lue (Pau 64000) : l’étage et les étages de l’immeuble ne sont jamais demandés ; les valeurs lues ne partent pas', async ({ page }) => {
+  await seedDraftAndGoToRecherche(
+    page,
+    { conso: 187, ges: 36, etage: 0, nbNiveaux: 2, codePostal: '64000', typeBien: 'maison', confidence: 1 },
+    'Maison 5 pièces, Pau 64000.'
+  );
+  await page.waitForURL(/step=recap/);
+  await page.locator('button:has-text("Continuer")').click();
+  await page.waitForURL(/step=surface/);
+  await page.locator('button:has-text("Je ne sais pas, passer")').click();
+  await page.waitForURL(/step=details/);
+  await expect(page.getByLabel(/Nombre d.étages de l.immeuble/)).toHaveCount(0);
+  await expect(page.getByLabel(/Étage/)).toHaveCount(0);
+});
+
+test('brouillon non fiable : code postal à 5 chiffres exigé et type de bien connu, sinon écartés et redemandés', async ({ page }) => {
+  await seedDraftAndGoToRecherche(page, { conso: 187, ges: 36, etage: 1, codePostal: '6400', typeBien: 'château', confidence: 1 }, '');
+  await page.waitForURL(/step=recap/);
+  await page.locator('button:has-text("Continuer")').click();
+  await page.waitForURL(/step=typebien/);
+  await chooseType(page);
+  await page.waitForURL(/step=lieu/);
+});
+
 // --- Finitions : étage facultatif, aide « Tout Marseille », date improbable, garde-fou de volume ---
 
 test('étape étage : facultative (Continuer actif champ vide, avec ou sans GES)', async ({ page }) => {

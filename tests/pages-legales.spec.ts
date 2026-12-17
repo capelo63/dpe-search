@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 // Pages légales (texte source : « Pages légales — Where is le bien ? »). Serveur sans NEXT_PUBLIC_INDEXING_ENABLED :
 // noindex. Aucun crochet, aucune section « Points à confirmer », aucun passage dépendant d'une valeur inconnue
@@ -163,4 +164,21 @@ test('aucun outil d’audience ni script tiers : aucune requête vers un autre d
   expect(scripts.filter((s) => /^https?:\/\//.test(s))).toEqual([]);
   const cookies = (await page.context().cookies()).map((c) => c.name);
   expect(cookies.filter((n) => !/^sb-/.test(n))).toEqual([]); // seuls les cookies de session de connexion (Supabase)
+});
+
+test('confidentialité et CGU : l’image reste sur l’appareil, seuls des noms de communes (texte) sont envoyés pour vérification', async ({ page }) => {
+  await page.goto('/confidentialite');
+  const t = (await page.locator('[data-testid=legal-page]').innerText()).replace(/\s+/g, ' ');
+  expect(t).toContain("L'image d'une capture d'écran importée ne quitte jamais ton appareil");
+  expect(t).toContain('Seuls des noms de communes lus sur la capture (du texte, jamais l\'image) sont envoyés à notre serveur');
+  expect(t).toContain('ne sont pas enregistrés par l\'application');
+  expect(t).not.toContain('Les captures d\'écran importées ne quittent jamais');
+  await page.goto('/cgu');
+  const c = (await page.locator('[data-testid=legal-page]').innerText()).replace(/\s+/g, ' ');
+  expect(c).toContain('seuls des noms de communes lus (du texte) sont transmis à notre serveur pour vérification');
+});
+
+test('/api/communes?verify= : aucune journalisation des valeurs', async () => {
+  const src = readFileSync('app/api/communes/route.ts', 'utf8') as string;
+  expect(src).not.toMatch(/console\.|logger|log\(/);
 });

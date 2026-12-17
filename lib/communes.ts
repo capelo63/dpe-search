@@ -166,3 +166,16 @@ export function communeOfAddress(codePostal: string, identifiantBan?: string | n
   const hit = insee ? cs.find((c) => c.insee === insee) : null;
   return hit ? hit.label : postalCodeLabel(codePostal);
 }
+
+/**
+ * Codes postaux dont la commune porte l'un des noms donnés (normalisés : accents, tirets, « st » indifférents).
+ * Sert à écarter le bruit d'une capture : un nombre à 5 chiffres n'est un lieu que s'il est lu à côté du nom de SA commune.
+ */
+export function postalCodesWithMatchingName(candidates: readonly { codePostal: string; noms: readonly string[] }[]): string[] {
+  return candidates
+    .filter((c) => {
+      const wanted = new Set(c.noms.map(normalizeSearch));
+      return communesForPostalCode(c.codePostal).some((commune) => wanted.has(commune.search));
+    })
+    .map((c) => c.codePostal);
+}

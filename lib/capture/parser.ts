@@ -8,6 +8,7 @@
 import type { CaptureField, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadingCandidate, Reliability } from './types';
 import { ExtractedDpeSchema, FIELDS } from './types';
 import { isEnergieFinaleValide } from '@/lib/energie-finale';
+import { pickSurface, readLieu, readTypeBien, STREET } from '@/lib/annonce-text';
 
 // ---------- Plages de plausibilité (hors plage → null, sans erreur) ----------
 export function plausible(field: CaptureField, v: number, today = new Date()): boolean {
@@ -412,13 +413,15 @@ function parseSurface(lines: W[][]): { v: number | null; why: string } {
       cands.push({ v, h: Math.max(...ln.map((w) => w.h)) });
     }
   }
-  if (!cands.length) return { v: null, why: 'aucun « NN m² » plausible' };
-  return { v: cands[0].v, why: cands.length > 1 ? `premier de ${cands.length} « m² » (haut de page)` : 'nombre + « m² »' };
+  const pick = pickSurface(cands.map((c) => c.v));
+  if (!pick) return { v: null, why: 'aucun « NN m² » plausible' };
+  if (pick.decimal) return { v: pick.v, why: `valeur décimale (${pick.v} m²), le titre l'arrondit (${cands[0].v} m²)` };
+  return { v: pick.v, why: cands.length > 1 ? `premier de ${cands.length} « m² » (haut de page)` : 'nombre + « m² »' };
 }
 
 /**
- * Nombre TOTAL de niveaux de l'immeuble :
- *  - « Étage 5/6 », « Étage : 5 sur 6 » → 6, lu (« ancre ») ;
+ * Nombre d'étages de l'immeuble (le « 4 » de « 3e étage sur 4 ») :
+ *  - « Étage 5/6 », « Étage : 5 sur 6 », « 3e étage sur 4 » → 6, 6, 4, lu (« ancre ») ;
  *  - « 4e étage (sur 10) » → 10, « à vérifier » (« repli ») : la formule n'est pas explicite sur ce qu'elle compte ;
  *  - jamais inférieur à l'étage lu (incohérent : ignoré).
  * Les lignes « nombre d'étages … » / « immeuble de … » ne sont pas des mentions d'étage de l'annonce (ignorées, comme pour l'étage).
@@ -432,9 +435,12 @@ function parseNiveaux(lines: W[][], etage: number | null): { v: number | null; w
     if (/nombre d'?etages?|etages? au total|immeuble de/.test(t)) continue;
     let m = t.match(/\betage\s*:?\s*(\d{1,2})\s*(?:\/|sur)\s*(\d{1,2})\b/);
     if (m && ok(Number(m[2]), Number(m[1]))) strong.push({ v: Number(m[2]), src: `« Étage ${m[1]}/${m[2]} »` });
-    m = t.match(/\b(\d{1,2})\s*(?:er|e|eme)\s+etage\s*\(?\s*sur\s*(\d{1,2})\s*\)?/);
-    if (m && ok(Number(m[2]), Number(m[1]))) weak.push({ v: Number(m[2]), src: `« ${m[1]}e étage (sur ${m[2]}) »` });
-    else {
+    m = t.match(/\b(\d{1,2})\s*(?:er|e|eme)\s+etage\s*(\()?\s*sur\s*(\d{1,2})\s*\)?/);
+    if (m && ok(Number(m[3]), Number(m[1]))) {
+      // « 3e étage sur 4 » : formule explicite, lue ; « 4e étage (sur 10) » : ce que compte « sur N » n'est pas précisé, à vérifier.
+      if (m[2]) weak.push({ v: Number(m[3]), src: `« ${m[1]}e étage (sur ${m[3]}) »` });
+      else strong.push({ v: Number(m[3]), src: `« ${m[1]}e étage sur ${m[3]} »` });
+    } else {
       // « (sur 10) » seul sur la ligne (coupé de « 4e étage » par la mise en page) : accepté seulement si un étage a été lu.
       m = t.match(/^\(\s*sur\s*(\d{1,2})\s*\)$/);
       if (m && etage != null && ok(Number(m[1]), etage)) weak.push({ v: Number(m[1]), src: `« (sur ${m[1]}) » isolé` });
@@ -522,30 +528,22 @@ function parseDate(lines: W[][], words: W[] = lines.flat()): { v: string | null;
   return { v: null, why: 'aucune date de réalisation du DPE' };
 }
 
-function parseArrondissement(lines: W[][]): { v: number | null; why: string; rel: Reliability; cited: number[] } {
-  // Toutes les mentions : « Marseille 4e », « MARSEILLE 5E », codes 13004. Une annonce peut afficher deux arrondissements
-  // (fil d'Ariane et titre) : on ne choisit pas sans le dire. Les lignes d'adresse postale (agence : « 24 rue …
-  // 13007 Marseille 7e ») ne décrivent pas le bien : ignorées.
-  const found: { v: number; src: string; explicit: boolean }[] = [];
-  for (const ln of lines) {
-    const t = norm(lineText(ln));
-    if (/\b(rue|avenue|av\.|boulevard|bd|chemin|impasse|cours|traverse|allee|place|quai)\b/.test(t)) continue;
-    for (const m of t.matchAll(/marseille\s*\(?\s*(\d{1,2})\s*(?:er|e|eme|°)\b/g)) {
-      if (plausible('arrondissement', Number(m[1]))) found.push({ v: Number(m[1]), src: `« Marseille ${m[1]}e »`, explicit: false });
-    }
-    for (const m of t.matchAll(/\b130(0[1-9]|1[0-6])\b/g)) found.push({ v: Number(m[1]), src: `code postal 130${m[1]}`, explicit: true });
-  }
-  if (!found.length) return { v: null, why: 'aucun arrondissement', rel: 'absent', cited: [] };
-  const distinct = [...new Set(found.map((f) => f.v))];
-  if (distinct.length === 1) return { v: distinct[0], why: found[0].src, rel: 'ancre', cited: [] };
-  // Ambigu : la valeur retenue est celle du code postal s'il y en a un, sinon la plus citée ; toujours « à vérifier ».
-  const coded = found.find((f) => f.explicit);
-  const counts = new Map<number, number>();
-  for (const f of found) counts.set(f.v, (counts.get(f.v) ?? 0) + 1);
-  const v = coded ? coded.v : [...counts.entries()].sort((x, y) => y[1] - x[1])[0][0];
-  return { v, why: `arrondissements discordants dans la page (${distinct.join(' et ')}) : ${coded ? `retenu celui du ${coded.src}` : `retenu ${v}`}, à vérifier`, rel: 'repli', cited: [...distinct].sort((a, b) => a - b) };
+/**
+ * Lieu (code postal) : « 13004 Marseille 4e », « Paris 20e »… ; voir lib/annonce-text.ts.
+ * Adresses postales (pied de page de l'agence : « 71 boulevard … - 75012 PARIS ») : l'OCR coupe souvent la ligne en
+ * plusieurs morceaux, le mot « boulevard » n'est alors plus sur la même ligne que le code. On écarte donc tout mot situé
+ * près (en hauteur et en largeur) d'un mot de voie, avant de relire les lignes.
+ */
+function parseLieu(words: W[]) {
+  const streets = words.filter((w) => STREET.test(norm(w.text.replace(/[^\p{L}.]/gu, ''))));
+  // Même rangée (écart vertical < 0,6 hauteur de caractère) ; le code suit sa rue (jusqu'à ~45 hauteurs à droite du mot de voie).
+  const near = (w: W) =>
+    streets.some((s) => {
+      const h = Math.max(s.h, w.h);
+      return Math.abs(s.cy - w.cy) <= 0.6 * h && w.cx - s.cx <= 45 * h && s.cx - w.cx <= 12 * h;
+    });
+  return readLieu(groupLines(words.filter((w) => !near(w))).map(lineText));
 }
-
 
 // ---------- Panneaux, recoupement des occurrences, cohérence de classe ----------
 // Bornes hautes des classes A→F (G au-delà) du DPE actuel.
@@ -701,7 +699,7 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
 
   const rel: Record<CaptureField, Reliability> = {
     consoKwh: 'absent', gesKg: 'absent', surface: 'absent', etage: 'absent',
-    anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', energieFinaleKwh: 'absent', nbNiveaux: 'absent',
+    anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', energieFinaleKwh: 'absent', nbNiveaux: 'absent', codePostal: 'absent', typeBien: 'absent',
   };
   let conso: number | null = null;
   let ges: number | null = null;
@@ -853,7 +851,8 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
   const niveaux = parseNiveaux(allLines, etage.v);
   const annee = parseAnnee(allLines);
   const date = parseDate(allLines, allWords);
-  const arr = parseArrondissement(allLines);
+  const lieu = parseLieu(allWords);
+  const typeBien = readTypeBien(allLines.map(lineText));
   const ef = parseEnergieFinale(allLines);
 
   const extracted: ExtractedDpe = {
@@ -863,8 +862,11 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     etage: etage.v,
     anneeConstruction: annee.v,
     dateDpe: date.v && plausibleDate(date.v, today) ? date.v : null,
-    arrondissement: arr.v,
-    arrondissementsCites: arr.v != null ? arr.cited : [],
+    arrondissement: lieu.arrondissement,
+    arrondissementsCites: lieu.cited,
+    codePostal: lieu.codePostal,
+    lieuCandidats: lieu.candidates.map((c) => ({ codePostal: c.codePostal, noms: c.noms })),
+    typeBien: typeBien.v,
     energieFinaleKwh: ef.v,
     nbNiveaux: niveaux.v,
     reliability: {
@@ -874,13 +876,15 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
       etage: etage.v != null ? 'ancre' : 'absent',
       anneeConstruction: annee.v != null ? 'ancre' : 'absent',
       dateDpe: date.v != null ? 'ancre' : 'absent',
-      arrondissement: arr.v != null ? arr.rel : 'absent',
+      arrondissement: lieu.arrondissement != null ? lieu.rel : 'absent',
+      codePostal: lieu.codePostal != null ? lieu.rel : 'absent',
+      typeBien: typeBien.v != null ? typeBien.rel : 'absent',
       energieFinaleKwh: ef.rel,
       nbNiveaux: niveaux.v != null ? niveaux.rel : 'absent',
     },
   };
   const textWhy: Partial<Record<CaptureField, string>> = {
-    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, arrondissement: arr.why, energieFinaleKwh: ef.why, nbNiveaux: niveaux.why,
+    surface: surf.why, etage: etage.why, anneeConstruction: annee.why, dateDpe: date.why, arrondissement: lieu.why, codePostal: lieu.why, typeBien: typeBien.why, energieFinaleKwh: ef.why, nbNiveaux: niveaux.why,
   };
   for (const f of FIELDS) {
     const dbg = f === 'consoKwh' ? panelInfo?.debugConso : f === 'gesKg' ? panelInfo?.debugGes : undefined;
@@ -960,7 +964,7 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
     const d1 = p1.decisions.find((d) => d.field === f)!;
     const d2 = p2.decisions.find((d) => d.field === f)!;
     // Une ambiguïté d'arrondissement vue par UNE passe est une information : l'autre passe n'a pas lu la seconde mention.
-    const ambiguous = (d: FieldDecision) => f === 'arrondissement' && /discordants/.test(d.why);
+    const ambiguous = (d: FieldDecision) => (f === 'arrondissement' || f === 'codePostal') && /discordants/.test(d.why);
     const takeSecond = ambiguous(d1) ? false : ambiguous(d2) ? true : RANK[p2.extracted.reliability[f]] > RANK[p1.extracted.reliability[f]];
     const src = takeSecond ? p2 : p1;
     (out as Record<string, unknown>)[f] = src.extracted[f];
@@ -968,6 +972,14 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
     out.reliability[f] = src.extracted.reliability[f];
     decisions.push({ ...(takeSecond ? d2 : d1), why: `[passe ${takeSecond ? 2 : 1}] ${(takeSecond ? d2 : d1).why.replace(/^\[passe [12]\] /, "")}` });
     if (src.extracted[f] != null) used.add(takeSecond ? 2 : 1);
+  }
+  // Codes à vérifier auprès de la table des communes : union des deux passes, sauf si un lieu est lu ou si une passe a vu des lieux discordants.
+  const discordant = [p1, p2].some((p) => /discordants/.test(p.decisions.find((d) => d.field === 'codePostal')?.why ?? ''));
+  if (out.codePostal != null || discordant) out.lieuCandidats = [];
+  else {
+    const byCp = new Map<string, Set<string>>();
+    for (const c of [...p1.extracted.lieuCandidats, ...p2.extracted.lieuCandidats]) for (const n of c.noms) byCp.set(c.codePostal, (byCp.get(c.codePostal) ?? new Set()).add(n));
+    out.lieuCandidats = [...byCp.entries()].slice(0, 6).map(([codePostal, noms]) => ({ codePostal, noms: [...noms].slice(0, 8) }));
   }
   if (out.consoKwh != null && out.gesKg != null && out.consoKwh <= out.gesKg) {
     out.reliability.consoKwh = out.reliability.gesKg = 'repli';

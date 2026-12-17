@@ -16,13 +16,13 @@ async function signIn(page: Page) {
 }
 
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
-const REL = { consoKwh: 'repli', gesKg: 'ancre', surface: 'ancre', etage: 'absent', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'ancre' };
-const RECAP_DRAFT = { raw: '', parsed: { conso: 177, ges: 29, surface: 54.98, arrondissement: '13004', confidence: 0.75 }, capture: { reliability: REL } };
+const REL = { consoKwh: 'repli', gesKg: 'ancre', surface: 'ancre', etage: 'absent', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'ancre', codePostal: 'ancre' };
+const RECAP_DRAFT = { raw: '', parsed: { conso: 177, ges: 29, surface: 54.98, codePostal: '13004', confidence: 0.75 }, capture: { reliability: REL } };
 const ANSWERS = {
   conso: '177', ges: '29', etage: '', codesPostaux: ['13004'], chercherToutMarseille: false, surfaceApprox: '', surfaceTolerancePct: '15',
   nbNiveauMax: '', nbLotsMin: '', nbLotsMax: '', anneeConstruction: '', dateDpe: '', listingUrl: '', listingAgence: '', notes: '',
 };
-const RESUME_DRAFT = { raw: '', parsed: { conso: 177, ges: 29, arrondissement: '13004', confidence: 1 }, resume: { answers: ANSWERS } };
+const RESUME_DRAFT = { raw: '', parsed: { conso: 177, ges: 29, codePostal: '13004', confidence: 1 }, resume: { answers: ANSWERS } };
 
 async function seed(page: Page, draft: object) {
   await page.goto('/mentions-legales');
