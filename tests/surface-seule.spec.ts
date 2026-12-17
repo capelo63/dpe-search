@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { scoreCandidate, type ScorableCandidate, type ScoringQuery } from '../lib/scoring';
 import { groupCandidates } from '../lib/group';
-import { confirmedOnSurfaceOnly, othersWithSameConsoGesAndNearSurface, showConfirmationAdvice } from '../lib/surface-seule';
+import { confirmedOnSurfaceOnly, othersWithSameConsoGesAndNearSurface, confirmationAdvice } from '../lib/surface-seule';
 
 // Transparence « surface seule » : un « Très probable » dont la seule preuve est la surface (±2 %) le dit, et dit combien
 // d'autres adresses ont les mêmes conso/GES avec une surface à moins de 8 %. Ni niveau, ni classement ne changent.
@@ -31,7 +31,7 @@ test.describe('calcul (pur)', () => {
     // Les « proches » restent « Possible » ; la surface à 20 % reste « Peu probable ».
     expect(g.filter((x) => x.primary.level === 'possible')).toHaveLength(3);
     expect(g.find((x) => x.primary.surfaceHabitable === 89)!.primary.level).toBe('peu_probable');
-    expect(showConfirmationAdvice(g)).toBe(true);
+    expect(confirmationAdvice(g)).toBe('defaut');
   });
   test('Lyon : un seul autre candidat à moins de 8 % → N = 1', () => {
     const g = groupsOf(query(), [75, 77]);
@@ -49,7 +49,20 @@ test.describe('calcul (pur)', () => {
     const top = g.find((x) => x.primary.surfaceHabitable === 75)!;
     expect(top.primary.level).toBe('tres_probable');
     expect(confirmedOnSurfaceOnly(top.primary)).toBe(false);
-    expect(showConfirmationAdvice(g)).toBe(false);
+    expect(confirmationAdvice(g)).toBeNull();
+  });
+  test('année saisie mais le DPE ne donne qu’une période : conseil « ne peut pas être vérifiée » ; sinon seulement la date', () => {
+    const q = query({ anneeConstruction: 1986 } as Partial<ScoringQuery>);
+    expect(confirmationAdvice(groupsOf(q, [75], { 1: { periodeConstruction: '1975-1988' } }))).toBe('periode');
+    expect(confirmationAdvice(groupsOf(q, [75]))).toBe('date');
+  });
+  test('candidat contredit par un critère saisi (année différente de l’année exacte du DPE) : ne compte pas', () => {
+    const q = query({ anneeConstruction: 1986 } as Partial<ScoringQuery>);
+    const g = groupsOf(q, [75, 77, 78, 79], { 2: { anneeConstructionAdeme: 1950 }, 3: { anneeConstructionAdeme: 1986 } });
+    const top = g.find((x) => x.primary.surfaceHabitable === 75)!;
+    expect(g.find((x) => x.primary.surfaceHabitable === 77)!.primary.contradicted.map((c) => c.key)).toContain('annee');
+    // 77 m² (année 1950, contredit) est écarté ; 78 m² (année 1986) a lui-même l'année confirmée mais reste un autre candidat : compté ; 79 m² (année inconnue) aussi.
+    expect(othersWithSameConsoGesAndNearSurface(top, g)).toBe(2);
   });
   test('un DPE d’immeuble entier ou une adresse déjà comptée ne s’ajoute pas ; deux DPE d’une même adresse comptent pour 1', () => {
     const g = groupsOf(query(), [75, 77, 77, 76], { 2: { ademePortee: 'immeuble' }, 4: { identifiantBan: 'b3', latitude: 45.81 } });
@@ -118,4 +131,12 @@ test('année confirmée : aucune mention « surface seule », aucun conseil', as
   await expect(cards.first().locator('[data-testid="confidence-badge"]')).toHaveText('Très probable');
   await expect(page.locator('[data-testid="surface-only"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="confirm-advice"]')).toHaveCount(0);
+});
+
+test('année saisie, DPE à période seulement : le conseil dit que l’année ne peut pas être vérifiée', async ({ page }) => {
+  await page.goto('/shortlist/q-surface-periode');
+  await expect(page.locator('[data-testid="surface-only"]')).toContainText('Confirmé sur la surface seule');
+  await expect(page.locator('[data-testid="confirm-advice"]')).toHaveText(
+    "L'année ne peut pas être vérifiée car ce DPE ne donne qu'une période ; la date du DPE (dans l'annonce ou le PDF) permet de confirmer."
+  );
 });

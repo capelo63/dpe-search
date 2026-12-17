@@ -37,7 +37,7 @@ test('table : tous les arrondissements (75101-75120, 69381-69389, 13201-13216) s
 test('table : un code postal multi-communes liste toutes ses communes (77700, 46100)', () => {
   const cs = communesForPostalCode('77700');
   expect(cs.map((c) => c.insee).sort()).toEqual(['77018', '77111', '77132', '77268', '77449']);
-  expect(cs.map((c) => c.label)).toEqual(expect.arrayContaining(['Serris', 'Chessy', 'Coupvray', 'Magny le Hongre', 'Bailly Romainvilliers']));
+  expect(cs.map((c) => c.label)).toEqual(expect.arrayContaining(['Serris', 'Chessy', 'Coupvray', 'Magny-le-Hongre', 'Bailly-Romainvilliers']));
   const figeac = communesForPostalCode('46100');
   expect(figeac.length).toBeGreaterThan(10);
   expect(figeac).toEqual(expect.arrayContaining([expect.objectContaining({ insee: '46102', label: 'Figeac' })]));

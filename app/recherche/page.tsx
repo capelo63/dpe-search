@@ -320,7 +320,8 @@ function RechercheWizard() {
   // corrigée ci-dessus). Calculé pendant le rendu plutôt que dans un effet :
   // disponible dès le premier rendu utile, pas un rendu de retard.
   const preAnsweredStepsRef = useRef<Set<StepId> | null>(null);
-  if (initialized && preAnsweredStepsRef.current === null) {
+  // Sur le récap de la capture, le lieu (ou le type) peut encore être saisi à la main : le compte n'est figé qu'en en sortant.
+  if (initialized && step !== 'recap' && preAnsweredStepsRef.current === null) {
     preAnsweredStepsRef.current = new Set(QUESTION_STEPS.filter((s) => isAnswered(s, answers, etageInRecap)));
   }
   // Pour une maison, l'étage n'est jamais posé : il ne compte pas dans la barre de progression.

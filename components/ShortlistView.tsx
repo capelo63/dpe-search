@@ -4,7 +4,7 @@ import { isReusedFromPrevious } from '@/lib/building-reuse';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
 import { fmt, scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
-import { planEnrichment } from '@/lib/enrich-plan';
+import { planEnrichment, pendingBdnbCriteria, type BdnbCriterion } from '@/lib/enrich-plan';
 import { candidateFromRow, type CandidateRow } from '@/lib/db';
 import { applyUniquenessRule, groupCandidates, groupKey, rankGroups, type CandidateGroup } from '@/lib/group';
 import { FiltresDynamiques, type Filters, type FilterBounds } from './FiltresDynamiques';
@@ -13,7 +13,7 @@ import { CarteLegende } from './CarteLegende';
 import { ResultCard } from './ui/ResultCard';
 import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
-import { confirmedOnSurfaceOnly, othersWithSameConsoGesAndNearSurface, showConfirmationAdvice } from '@/lib/surface-seule';
+import { confirmedOnSurfaceOnly, othersWithSameConsoGesAndNearSurface, confirmationAdvice } from '@/lib/surface-seule';
 import { wholeBigCity } from '@/lib/arrondissements';
 import { COPY, dominantDistrict, noMatchSubtitle, resultsSubtitle } from '@/lib/copy';
 
@@ -132,7 +132,7 @@ export function ShortlistView({
   );
 
   // Transparence « surface seule » (lecture seule : ni niveau, ni classement) : conseil sous le titre et ancre des « Possible ».
-  const adviceConfirm = showConfirmationAdvice(ranked);
+  const adviceConfirm = confirmationAdvice(ranked);
   const firstPossibleKey = ranked.find((g) => g.primary.level === 'possible')?.key ?? null;
 
   // Date ou surface saisies mais aucun logement ne correspond : on le dit
@@ -143,12 +143,21 @@ export function ShortlistView({
   const noSurfaceMatch = surfaceReference != null && groups.length > 0 && !hasConfirmed('surface');
   // Une maison n'a ni étage, ni niveaux d'immeuble, ni lots : ces critères n'apparaissent nulle part.
   const isHouse = query.typeBien === 'maison';
-  // Critères saisis qui dépendent de la BDNB : le bandeau propose de les appliquer.
-  const bdnbCriteria = [
-    query.anneeConstruction != null ? "l'année" : null,
-    !isHouse && (query.nbNiveaux != null || query.nbNiveauMax != null) ? 'le nombre de niveaux' : null,
-    !isHouse && (query.nbLotsMin != null || query.nbLotsMax != null) ? 'le nombre de lots' : null,
-  ].filter((v): v is string => v != null);
+  // Critères saisis qui dépendent de la BDNB : le bandeau propose de les appliquer, tant que la BDNB peut encore
+  // les faire avancer (pas déjà confirmés ni tranchés par le DPE).
+  const bdnbSaisis: BdnbCriterion[] = [
+    query.anneeConstruction != null ? 'annee' : null,
+    !isHouse && (query.nbNiveaux != null || query.nbNiveauMax != null) ? 'niveaux' : null,
+    !isHouse && (query.nbLotsMin != null || query.nbLotsMax != null) ? 'lots' : null,
+  ].filter((v): v is BdnbCriterion => v != null);
+  const bdnbPending = useMemo(() => {
+    const ids = new Set(Array.from(planEnrichment(query, candidates).candidateIdsByKey.values()).flat());
+    return pendingBdnbCriteria(bdnbSaisis, scored.filter((c) => ids.has(c.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, candidates, scored]);
+  const bdnbCriteria = bdnbPending.map((k) => COPY.results.refineCriterion[k]);
+  // Des critères dépendent de la BDNB mais tous sont déjà confirmés ou tranchés : rien à gagner, ni bandeau ni bouton.
+  const nothingToGain = bdnbSaisis.length > 0 && bdnbPending.length === 0;
   // Titre et sous-titre : calculés sur les adresses AFFICHÉES (`ranked` : après « Affiner les filtres » et
   // « Écarter »), donc ils suivent ces changements. Le niveau des adresses (règle d'unicité comprise) est
   // celui de `groups`.
@@ -208,7 +217,7 @@ export function ShortlistView({
 
   // --- Données du bâtiment (BDNB) : à la demande seulement, jamais au chargement de la page. ---
   const [enrich, setEnrich] = useState<EnrichState>('idle');
-  const [cardState, setCardState] = useState<Record<string, 'loading' | 'error' | 'ratelimited' | 'nonumber'>>({});
+  const [cardState, setCardState] = useState<Record<string, 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'absent'>>({});
   const inFlight = useRef(false);
   const pendingTargets = useMemo(() => planEnrichment(query, candidates).targets.length, [query, candidates]);
 
@@ -289,14 +298,15 @@ export function ShortlistView({
     if (cardState[id] === 'loading') return;
     setCardState((s) => ({ ...s, [id]: 'loading' }));
     const data = await callEnrich(id);
-    const settle = (v: 'error' | 'ratelimited' | 'nonumber' | null) =>
+    const settle = (v: 'error' | 'ratelimited' | 'nonumber' | 'absent' | null) =>
       setCardState((s) => {
         const { [id]: _drop, ...rest } = s;
         return v ? { ...rest, [id]: v } : rest;
       });
     if (!data) return settle('error');
     mergeEnriched(data.updated);
-    settle(data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : data.noNumber ? 'nonumber' : null);
+    // Échec (panne, délai, limite) = « réessaie » ; réponse vide authentique de la BDNB = « pas de données », définitif.
+    settle(data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : data.noNumber ? 'nonumber' : data.absent > 0 && data.found === 0 ? 'absent' : null);
   }
 
   async function patchStatus(ids: string[], nextStatus: CandidateStatus) {
@@ -396,7 +406,7 @@ export function ShortlistView({
       )}
       {adviceConfirm && (
         <p data-testid="confirm-advice" className="mt-2 text-sm font-bold text-ink-secondary">
-          {COPY.results.confirmAdvice}
+          {COPY.results.confirmAdvice[adviceConfirm]}
         </p>
       )}
       {chips}
@@ -460,12 +470,12 @@ export function ShortlistView({
         </div>
       )}
 
-      {(pendingTargets > 0 || enrich !== 'idle') && (
+      {((pendingTargets > 0 && !nothingToGain) || enrich !== 'idle') && (
         <div role="status" data-testid="refine-bar" className="flex flex-wrap items-center gap-3 rounded-field bg-secondary px-4 py-3 text-sm text-ink">
           {bdnbCriteria.length > 0 && pendingTargets > 0 && (
-            <p data-testid="refine-criteria" className="font-bold">{COPY.results.refineCriteria(bdnbCriteria.join(', ').replace(/, ([^,]*)$/, ' et $1'))}</p>
+            <p data-testid="refine-criteria" className="font-bold">{COPY.results.refineCriteria(bdnbCriteria.map((c) => c.text), bdnbCriteria.every((c) => c.feminine) && bdnbCriteria.length === 1)}</p>
           )}
-          {pendingTargets > 0 && (
+          {pendingTargets > 0 && !nothingToGain && (
             <Button type="button" variant="secondary" data-testid="refine-button" onClick={handleRefine} disabled={enrich === 'loading'}>
               {enrich === 'loading' ? COPY.results.refineLoading : COPY.results.refineButton}
             </Button>
@@ -475,7 +485,7 @@ export function ShortlistView({
           {enrich === 'ratelimited' && <p data-testid="bdnb-ratelimited" className="font-bold text-destructive">{COPY.results.buildingRateLimited}</p>}
           {enrich === 'done' && pendingTargets === 0 && rankingChanged !== null && (
             <p data-testid="refine-done" data-ranking-changed={rankingChanged ? 'true' : 'false'}>
-              {rankingChanged ? COPY.results.refineDone : COPY.results.refineDoneUnchanged}
+              {rankingChanged ? COPY.results.refineDone : COPY.results.refineDoneUnchanged(bdnbSaisis.length > 0)}
             </p>
           )}
         </div>

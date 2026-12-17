@@ -5,6 +5,7 @@ import { formatDate, type Criterion } from '@/lib/scoring';
 import type { CandidateGroup } from '@/lib/group';
 import { COPY } from '@/lib/copy';
 import { hasMapPosition } from '@/lib/geo-france';
+import { anneeAffichee } from '@/lib/annee-affichee';
 import { Button } from './Button';
 
 /**
@@ -50,7 +51,7 @@ export function ResultCard({
   onToggleKept: () => void;
   onToggleDiscarded: () => void;
   /** Données du bâtiment : `idle` = pas encore demandées (bouton), `loading`, `error`, `ratelimited`, `nonumber`, `loaded`. */
-  buildingState?: 'idle' | 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'loaded';
+  buildingState?: 'idle' | 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'absent' | 'loaded';
   /** Données du bâtiment reprises d'une recherche précédente de l'utilisateur (aucune requête n'a été faite pour cette recherche). */
   buildingReused?: boolean;
   onViewBuilding?: () => void;
@@ -68,13 +69,9 @@ export function ResultCard({
   const style = PROBABILITY_STYLES[candidate.level];
   const noNumber = !hasStreetNumber(candidate.adresse);
 
-  const annee = candidate.bdnbAnneeConstruction ?? candidate.anneeConstructionAdeme;
+  const annee = anneeAffichee(candidate);
   const facts = [
-    annee != null
-      ? { label: 'Construit en', value: String(annee) }
-      : candidate.periodeConstruction
-        ? { label: 'Période', value: candidate.periodeConstruction }
-        : null,
+    annee ? { label: annee.kind === 'annee' ? 'Construit en' : 'Période', value: annee.value } : null,
     !isHouse && candidate.bdnbNbNiveau != null ? { label: 'Étages', value: String(candidate.bdnbNbNiveau) } : null,
     !isHouse && candidate.bdnbNbLots != null ? { label: 'Logements', value: String(candidate.bdnbNbLots) } : null,
   ].filter((f): f is { label: string; value: string } => f !== null);
@@ -141,7 +138,7 @@ export function ResultCard({
           {buildingState === 'error' && <span data-testid="building-error" className="font-bold text-destructive">{COPY.results.buildingError}</span>}
           {buildingState === 'ratelimited' && <span data-testid="building-ratelimited" className="font-bold text-destructive">{COPY.results.buildingRateLimited}</span>}
           {buildingState === 'nonumber' && <span data-testid="building-nonumber" className="text-muted-foreground">{COPY.results.buildingNoNumber}</span>}
-          {buildingState === 'loaded' && candidate.bdnbEnrichedAt != null && candidate.bdnbAnneeConstruction == null && candidate.bdnbNbNiveau == null && candidate.bdnbNbLots == null && (
+          {(buildingState === 'absent' || (buildingState === 'loaded' && candidate.bdnbEnrichedAt != null && candidate.bdnbAnneeConstruction == null && candidate.bdnbNbNiveau == null && candidate.bdnbNbLots == null)) && (
             <span data-testid="building-absent" className="text-muted-foreground">{COPY.results.buildingAbsent}{buildingReused ? ` ${COPY.results.buildingReused}.` : ''}</span>
           )}
         </div>

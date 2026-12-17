@@ -176,7 +176,13 @@ export const COPY = {
     surfaceOnlyOthers: (n: number) =>
       `${n} ${n > 1 ? 'autres adresses ont' : 'autre adresse a'} les mêmes consommation et GES avec une surface à moins de 8 %`,
     surfaceOnlyOthersLink: 'Voir les « Possible »',
-    confirmAdvice: "Pour confirmer, ajoute l'année de construction ou la date du DPE (souvent dans l'annonce ou dans le PDF du DPE)",
+    confirmAdvice: {
+      defaut: "Pour confirmer, ajoute l'année de construction ou la date du DPE (souvent dans l'annonce ou dans le PDF du DPE)",
+      // Année déjà saisie mais le DPE ne donne qu'une période : elle ne peut pas être vérifiée.
+      periode: "L'année ne peut pas être vérifiée car ce DPE ne donne qu'une période ; la date du DPE (dans l'annonce ou le PDF) permet de confirmer.",
+      // Année déjà saisie, non vérifiée pour une autre raison : il ne manque que la date.
+      date: "Pour confirmer, ajoute la date du DPE (souvent dans l'annonce ou dans le PDF du DPE)",
+    },
     surfaceNearHelp:
       "L'annonce donne souvent la surface Carrez et le DPE la surface habitable, parfois plus grande de plusieurs pour cent.",
     // Plusieurs adresses « Possible » (2 ou 3) et aucune surface saisie : seule la surface les départagerait.
@@ -191,14 +197,26 @@ export const COPY = {
     refineButton: 'Affiner avec les données du bâtiment',
     refineLoading: 'Récupération des données du bâtiment…',
     refineDone: 'Classement affiné avec les données du bâtiment.',
-    refineDoneUnchanged: "Données du bâtiment ajoutées. Le classement n'a pas changé : aucun de tes critères n'en dépend.",
-    refineCriteria: (list: string) => `Tu as indiqué ${list} : applique-les pour affiner.`,
+    // « aucun de tes critères n'en dépend » n'est vrai que si aucun critère saisi ne dépend de la BDNB (sinon il a pu être confirmé grâce à elle).
+    refineDoneUnchanged: (criteriaDependOnBdnb: boolean) =>
+      criteriaDependOnBdnb
+        ? "Données du bâtiment ajoutées. Le classement n'a pas changé."
+        : "Données du bâtiment ajoutées. Le classement n'a pas changé : aucun de tes critères n'en dépend.",
+    // Le pronom s'accorde : « applique-la » (un seul critère féminin), « applique-le » (un seul masculin), « applique-les » (plusieurs).
+    refineCriterion: {
+      annee: { text: "l'année", feminine: true },
+      niveaux: { text: 'le nombre de niveaux', feminine: false },
+      lots: { text: 'le nombre de lots', feminine: false },
+    } as Record<'annee' | 'niveaux' | 'lots', { text: string; feminine: boolean }>,
+    refineCriteria: (items: string[], singleFeminine: boolean) =>
+      `Tu as indiqué ${items.join(', ').replace(/, ([^,]*)$/, ' et $1')} : applique-${items.length > 1 ? 'les' : singleFeminine ? 'la' : 'le'} pour affiner.`,
     buildingError: 'Données du bâtiment indisponibles, réessaie.',
     buildingRateLimited: 'Trop de demandes aux données du bâtiment en ce moment : réessaie dans une minute.',
     buildingReused: 'Reprises de ta recherche précédente',
     viewBuilding: 'Voir le bâtiment',
     viewBuildingLoading: 'Chargement…',
-    buildingAbsent: 'Bâtiment absent de la base nationale.',
+    // Réponse authentique de la BDNB : aucun bâtiment pour cette adresse (définitif, rien à réessayer). À ne pas confondre avec `buildingError` (panne temporaire).
+    buildingAbsent: 'Pas de données de bâtiment pour cette adresse.',
     // Plafond de lignes lues atteint : la liste est incomplète, on le dit et on propose de restreindre la recherche.
     truncated: (total: number) =>
       `Cette recherche correspond à ${total.toLocaleString('fr-FR')} diagnostics : seuls les premiers ont été lus, la liste est incomplète. Ajoute le GES, la surface ou un code postal pour la restreindre.`,

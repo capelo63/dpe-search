@@ -65,7 +65,7 @@ test('commune d’une adresse : celle de l’INSEE de sa clé BAN pour un code p
   expect(communeOfAddress('13004', '13204_2400_00039')).toBe('Marseille 4e');
   expect(communeOfAddress('77700', '77111_0001_00001')).toBe('Chessy');
   expect(communeOfAddress('77700', '77132_0001_00001')).toBe('Coupvray');
-  expect(communeOfAddress('77700', null)).toMatch(/^Bailly Romainvilliers et \d+ autres communes$/);
+  expect(communeOfAddress('77700', null)).toMatch(/^Bailly-Romainvilliers et \d+ autres communes$/);
   expect(communeOfAddress('00000', null)).toBeNull();
 });
 

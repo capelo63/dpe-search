@@ -59,3 +59,24 @@ export function planEnrichment(
   }
   return { targets, candidateIdsByKey, noNumber };
 }
+
+export type BdnbCriterion = 'annee' | 'niveaux' | 'lots';
+
+/**
+ * Critères saisis qui dépendent de la BDNB ET qu'elle pourrait encore faire avancer : pour au moins un candidat
+ * dont les données du bâtiment n'ont pas été demandées, le critère reste « non vérifié » (année : seulement si le
+ * DPE ne donne pas lui-même une année exacte, qui tranche — confirmée ou contredite). Un critère déjà confirmé ou
+ * contredit n'a plus rien à gagner. `saisis` : ceux que l'utilisateur a renseignés (maison : ni niveaux ni lots).
+ */
+export function pendingBdnbCriteria(
+  saisis: BdnbCriterion[],
+  pending: { anneeConstructionAdeme?: number | null; criteria: { key: string; status: string }[] }[]
+): BdnbCriterion[] {
+  const keys: Record<BdnbCriterion, string[]> = { annee: ['annee'], niveaux: ['niveaux', 'niveauxTotal'], lots: ['lots'] };
+  return saisis.filter((k) =>
+    pending.some((c) => {
+      if (k === 'annee' && c.anneeConstructionAdeme != null) return false;
+      return c.criteria.some((cr) => keys[k].includes(cr.key) && cr.status === 'unverified');
+    })
+  );
+}

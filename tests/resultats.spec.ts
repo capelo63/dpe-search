@@ -125,7 +125,7 @@ test('cas Bien\'ici (parcours réel, aucun appel BDNB) : 6 cartes, « 2 diagnost
   // Critères contredits affichés ; étage confirmé ; données du bâtiment non demandées -> non vérifié + bandeau pour les appliquer.
   await expect(fissiaux).toContainText('Contredit');
   await expect(fissiaux).toContainText('Rez-de-chaussée');
-  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-les pour affiner.");
+  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-la pour affiner.");
   await expect(deiss).toContainText('Non vérifié');
 
   // La date est corrigeable dans « Affiner les filtres » : quand elle correspond (Impasse Fissiaux), le sous-titre ne la nomme plus.
@@ -974,6 +974,19 @@ test.describe.serial('compteurs de requêtes BDNB sur les cas réels', () => {
     expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
   });
 
+  test('Figaro avec le nombre d’étages saisi, confirmé grâce à la BDNB : « Le classement n’a pas changé. » sans « aucun de tes critères n’en dépend »', async ({ page }) => {
+    const keys = ['13204_6100_00021', '13204_6200_00008'];
+    await bdnbResetKeys(page, keys);
+    for (const k of keys) await bdnbScript(page, k, [{ status: 200, body: [bdnbRow({ nb_niveau: 6 })] }]);
+    const { body } = await createQuery(page, { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15, nbNiveaux: 6 });
+    await page.goto(`/shortlist/${body.queryId}`);
+    await expect(page.getByTestId('refine-criteria')).toHaveText('Tu as indiqué le nombre de niveaux : applique-le pour affiner.');
+    await page.getByTestId('refine-button').click();
+    await expect(page.getByTestId('refine-done')).toBeVisible();
+    await expect(page.getByTestId('refine-done')).toHaveAttribute('data-ranking-changed', 'false');
+    await expect(page.getByTestId('refine-done')).toHaveText("Données du bâtiment ajoutées. Le classement n'a pas changé.");
+  });
+
   test('SeLoger 172/26 : « Voir le bâtiment » sur Chave = 1 requête ; puis « Affiner » = 5 de plus (Chave déjà faite, jamais refaite) ; 6 au total', async ({ page }) => {
     const keys = ['13204_1900_00301', '13204_9100_00019', '13204_700_00007', '13204_5200_00012', '13204_5300_00003', '13204_5500_00005'];
     await bdnbResetKeys(page, keys);
@@ -1026,7 +1039,7 @@ test('classement qui change après le clic quand un critère BDNB est saisi (ann
   await bdnbScript(page, '13204_CLA2_00001', [{ status: 200, body: [bdnbRow({ annee_construction: 1950 })] }]);
   const { body } = await createQuery(page, { consoEp: 163, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15, anneeConstruction: 1950 });
   await page.goto(`/shortlist/${body.queryId}`);
-  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-les pour affiner.");
+  await expect(page.getByTestId('refine-criteria')).toHaveText("Tu as indiqué l'année : applique-la pour affiner.");
   const cards = page.locator('[data-testid="result-card"]');
   await expect(cards).toHaveCount(2);
   expect(await bdnbCount(page, '13204_CLA1_00001')).toBe(0);
@@ -1087,6 +1100,19 @@ test('429 : nouvel essai espacé puis succès ; 429 persistant : message clair, 
   await expect(page.getByTestId('building-absent')).toHaveCount(0);
 });
 
+test('« Voir le bâtiment » : refus 4xx de la BDNB (422) = « Pas de données de bâtiment pour cette adresse », jamais « réessaie » ; rien d’enregistré', async ({ page }) => {
+  await bdnbReset(page, '13204_RJT');
+  await bdnbScript(page, '13204_RJT1_00001', [{ status: 422, body: { message: 'refusé' } }]);
+  const { body } = await createQuery(page, { consoEp: 179, emissionGes: 21, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 55, surfaceTolerancePct: 15 });
+  await page.goto(`/shortlist/${body.queryId}`);
+  const card = page.locator('[data-testid="result-card"]').first();
+  await card.getByTestId('view-building').click();
+  await expect(card.getByTestId('building-absent')).toHaveText('Pas de données de bâtiment pour cette adresse.');
+  await expect(card.getByTestId('building-error')).toHaveCount(0);
+  await page.reload(); // refus non enregistré : la carte propose de nouveau le bouton
+  await expect(page.locator('[data-testid="result-card"]').first().getByTestId('view-building')).toBeVisible();
+});
+
 test('« Voir le bâtiment » en échec : message sur la carte, réessai possible ; bâtiment absent de la BDNB : enregistré comme absent (pas redemandé) ; adresse sans numéro : aucune requête', async ({ page }) => {
   await bdnbReset(page, '13204_CRT');
   await bdnbScript(page, '13204_CRT1_00001', [{ status: 504 }]);
@@ -1106,7 +1132,7 @@ test('« Voir le bâtiment » en échec : message sur la carte, réessai possibl
   await page.goto(`/shortlist/${abs.body.queryId}`);
   const c2 = page.locator('[data-testid="result-card"]').first();
   await c2.getByTestId('view-building').click();
-  await expect(c2.getByTestId('building-absent')).toHaveText('Bâtiment absent de la base nationale.');
+  await expect(c2.getByTestId('building-absent')).toHaveText('Pas de données de bâtiment pour cette adresse.');
   await page.reload();
   await expect(page.locator('[data-testid="result-card"]').first().getByTestId('building-absent')).toBeVisible();
   await expect(page.getByTestId('refine-button')).toHaveCount(0);
@@ -1242,7 +1268,7 @@ test('reprise : « absent de la BDNB » (daté) est repris ; un échec ne l’es
   const cards = page.locator('[data-testid="result-card"]');
   const rpa1 = cards.filter({ hasText: 'Rpa1' });
   const rpa2 = cards.filter({ hasText: 'Rpa2' });
-  await expect(rpa1.getByTestId('building-absent')).toContainText('Bâtiment absent de la base nationale.'); // absence reprise
+  await expect(rpa1.getByTestId('building-absent')).toContainText('Pas de données de bâtiment pour cette adresse.'); // absence reprise
   await expect(rpa1.getByTestId('view-building')).toHaveCount(0);
   await expect(rpa2.getByTestId('building-facts')).toHaveCount(0); // l'échec n'a rien laissé
   await expect(rpa2.getByTestId('view-building')).toBeVisible();

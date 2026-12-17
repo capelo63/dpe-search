@@ -73,6 +73,21 @@ const fixtures = {
       cand('q-carte-mixte', 7, { adresse: 'RUE ABSENTE 63000 CLERMONT-FERRAND', identifiant_ban: 'cm7', code_postal: '63000', latitude: null, longitude: null }),
     ],
   },
+  // Finitions (valeurs inventées). Année saisie 1986 et DPE avec année exacte 1986 : la BDNB n'a rien à apporter.
+  'q-annee-tranchee': {
+    q: query('q-annee-tranchee', { code_postal: '63000', codes_postaux: ['63000'], annee_construction: 1986 }),
+    cands: [cand('q-annee-tranchee', 1, { adresse: '12 RUE DES ESSAIS 63000 CLERMONT-FERRAND', identifiant_ban: '63113_0123_00012', code_postal: '63000', ademe_annee_construction: 1986 })],
+  },
+  // Année saisie, DPE qui ne donne qu'une période : l'année reste à vérifier, la BDNB peut aider.
+  'q-annee-periode': {
+    q: query('q-annee-periode', { code_postal: '63000', codes_postaux: ['63000'], annee_construction: 1986 }),
+    cands: [cand('q-annee-periode', 1, { adresse: '12 RUE DES ESSAIS 63000 CLERMONT-FERRAND', identifiant_ban: '63113_0123_00012', code_postal: '63000', ademe_periode_construction: '1975-1988' })],
+  },
+  // Un seul critère masculin : « applique-le ».
+  'q-niveaux-seul': {
+    q: query('q-niveaux-seul', { code_postal: '63000', codes_postaux: ['63000'], nb_niveau_max: 4 }),
+    cands: [cand('q-niveaux-seul', 1, { adresse: '12 RUE DES ESSAIS 63000 CLERMONT-FERRAND', identifiant_ban: '63113_0123_00012', code_postal: '63000' })],
+  },
   // Transparence « surface seule » (valeurs inventées) : surface annoncée 74 m², conso 148 / GES 32.
   // Clermont : un seul candidat à ±2 %, trois autres à moins de 8 %, un à 20 % (contredit).
   ...Object.fromEntries([
@@ -86,6 +101,11 @@ const fixtures = {
       latitude: 45.78 + i / 100, longitude: 3.08, surface_habitable: m2,
     })),
   }])),
+  // Surface seule, année saisie 1986 mais le DPE ne donne qu'une période : l'année ne peut pas être vérifiée.
+  'q-surface-periode': {
+    q: query('q-surface-periode', { code_postal: '63000', codes_postaux: ['63000'], surface_min: 74, surface_max: 74, annee_construction: 1986 }),
+    cands: [cand('q-surface-periode', 1, { adresse: '1 RUE DES ESSAIS 63000 CLERMONT-FERRAND', identifiant_ban: 'sp1', code_postal: '63000', surface_habitable: 75, ademe_periode_construction: '1975-1988' })],
+  },
   // Année confirmée (BDNB) en plus de la surface : jamais « surface seule ».
   'q-surface-annee': {
     q: query('q-surface-annee', { code_postal: '63000', codes_postaux: ['63000'], surface_min: 74, surface_max: 74, annee_construction: 1900 }),
@@ -203,6 +223,8 @@ const ADEME_BDNB = [
   // 164 : échec 504 puis succès ; 165 : 429 puis succès ; 166 : 429 persistant ; 167 : « Voir le bâtiment » en échec ;
   // 168 : bâtiment absent de la BDNB (réponse vide) ; 169 : adresse sans numéro de voie.
   bdnbLigne(164, 'ERR', 1), bdnbLigne(165, 'RLM', 1), bdnbLigne(166, 'RLP', 1), bdnbLigne(167, 'CRT', 1), bdnbLigne(168, 'ABS', 1),
+  // 179 : refus 4xx de la BDNB (clé RJT) = « pas de données de bâtiment », pas une panne.
+  bdnbLigne(179, 'RJT', 1),
   // 175-178 : reprise des infos de bâtiment d'une recherche à l'autre (RPR : 3 bâtiments, le 3e seulement à 90 m² ; RPS : classement ;
   // RPQ : isolation entre utilisateurs ; RPA : « absent » repris, échec jamais repris).
   bdnbLigne(175, 'RPR', 1), bdnbLigne(175, 'RPR', 2), bdnbLigne(175, 'RPR', 3, 90),
