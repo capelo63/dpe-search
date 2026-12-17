@@ -161,6 +161,13 @@ Symptôme (capture à deux jauges côte à côte, « 212 kWh/m²/an » et « 46*
 - `numberTokens` écarte un chiffre isolé collé à un mot « CO », « m », « kg », « kWh » (ou suivi de « /m… »), plus petit : c'est un indice d'unité, jamais une valeur.
 - Cohérence avec la lettre de classe (déjà présente dans `crossCheckPanels`, bandes `classOf` : conso D 181–250, GES D 31–50) : une valeur contraire à la lettre lue près de la flèche est « à vérifier » avec le message « classe D lue près de la flèche mais 21 relève de la classe A » ; sans unité lue, elle est refusée (« non lu »).
 
+**Petite fenêtre recadrée (627 × 238, chiffres de 12 à 14 px dans un cadre « 212 | 46* »).** Sur une vraie capture, l'OCR sortait « 21 » + « 2] » : le trait vertical du cadre collé au dernier chiffre, boîte deux fois trop haute ; le « 2] » devenait le GES.
+- `splitBars` sépare « 2] » en chiffre + trait (`barGlued`) ; `mergeDigitFragments` recolle alors « 21 » + « 2 » en 212, ne recolle jamais deux nombres séparés par un trait (« 95 | 8* » ≠ 958).
+- Si la lecture de la page ne donne pas deux valeurs ancrées, `rereadFrame` (`ocr-reader.ts`) relit le cadre seul : repéré sous « Performance énergétique » (`findNumberFrameBox`), agrandi ×3 puis ×4 puis ×5, découpé case par case selon les traits verticaux, une ligne (PSM 7), chiffres et astérisque seulement, vote entre l'image et deux binarisations. La lettre de classe de la flèche est lue à part (A–G, blanche sur fond coloré). Si la consommation contredit la lettre, l'échelle suivante est essayée. `withFrameWords` remplace le bruit de la page par ces nombres ; à fiabilité égale, cette lecture l'emporte, sauf si elle contredit la lettre.
+- Cohérence : une valeur contraire à la lettre voisine de la flèche est « à vérifier » : « classe E lue près de la flèche mais 405 relève de la classe F ».
+- Le « 46 » de la jauge de droite recoupe déjà le GES (lectures concordantes) ; la fiabilité n'est pas relevée pour autant (le contrat de `_reference-fiabilites.json` est inchangé).
+- **Non résolu** : à 330 px de large, « 305 » peut être lu « 405 » (signalé « à vérifier » si la lettre est lue) ou rien du tout ; ces cas ne sont pas dans les tests.
+
 **Tests.** `tests/fixtures/ocr/dpe2021-*.json` : quatre images synthétiques (valeurs inventées : 212/46 D, 95/8 B, 305/62 E, 146/24 C) passées dans le vrai OCR, seuls les mots et boîtes sont gardés ; un test OCR réel (`import-capture.spec.ts`, canvas) ; tests de recollage, de non-recollage des petits nombres, d'indice et de lettre contraire (`capture-parser.spec.ts`).
 **Non vérifié** : la capture réelle de l'utilisateur n'est pas dans le dépôt ; la segmentation de son OCR peut différer de celle des images synthétiques.
 
