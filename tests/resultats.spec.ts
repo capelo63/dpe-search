@@ -974,6 +974,19 @@ test.describe.serial('compteurs de requêtes BDNB sur les cas réels', () => {
     expect(await bdnbCounts(page, keys)).toEqual([1, 1]);
   });
 
+  test('Figaro avec le nombre d’étages saisi, confirmé grâce à la BDNB : « Le classement n’a pas changé. » sans « aucun de tes critères n’en dépend »', async ({ page }) => {
+    const keys = ['13204_6100_00021', '13204_6200_00008'];
+    await bdnbResetKeys(page, keys);
+    for (const k of keys) await bdnbScript(page, k, [{ status: 200, body: [bdnbRow({ nb_niveau: 6 })] }]);
+    const { body } = await createQuery(page, { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15, nbNiveaux: 6 });
+    await page.goto(`/shortlist/${body.queryId}`);
+    await expect(page.getByTestId('refine-criteria')).toHaveText('Tu as indiqué le nombre de niveaux : applique-le pour affiner.');
+    await page.getByTestId('refine-button').click();
+    await expect(page.getByTestId('refine-done')).toBeVisible();
+    await expect(page.getByTestId('refine-done')).toHaveAttribute('data-ranking-changed', 'false');
+    await expect(page.getByTestId('refine-done')).toHaveText("Données du bâtiment ajoutées. Le classement n'a pas changé.");
+  });
+
   test('SeLoger 172/26 : « Voir le bâtiment » sur Chave = 1 requête ; puis « Affiner » = 5 de plus (Chave déjà faite, jamais refaite) ; 6 au total', async ({ page }) => {
     const keys = ['13204_1900_00301', '13204_9100_00019', '13204_700_00007', '13204_5200_00012', '13204_5300_00003', '13204_5500_00005'];
     await bdnbResetKeys(page, keys);

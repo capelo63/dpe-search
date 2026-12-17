@@ -197,7 +197,11 @@ export const COPY = {
     refineButton: 'Affiner avec les données du bâtiment',
     refineLoading: 'Récupération des données du bâtiment…',
     refineDone: 'Classement affiné avec les données du bâtiment.',
-    refineDoneUnchanged: "Données du bâtiment ajoutées. Le classement n'a pas changé : aucun de tes critères n'en dépend.",
+    // « aucun de tes critères n'en dépend » n'est vrai que si aucun critère saisi ne dépend de la BDNB (sinon il a pu être confirmé grâce à elle).
+    refineDoneUnchanged: (criteriaDependOnBdnb: boolean) =>
+      criteriaDependOnBdnb
+        ? "Données du bâtiment ajoutées. Le classement n'a pas changé."
+        : "Données du bâtiment ajoutées. Le classement n'a pas changé : aucun de tes critères n'en dépend.",
     // Le pronom s'accorde : « applique-la » (un seul critère féminin), « applique-le » (un seul masculin), « applique-les » (plusieurs).
     refineCriterion: {
       annee: { text: "l'année", feminine: true },

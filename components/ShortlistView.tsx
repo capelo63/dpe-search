@@ -484,7 +484,7 @@ export function ShortlistView({
           {enrich === 'ratelimited' && <p data-testid="bdnb-ratelimited" className="font-bold text-destructive">{COPY.results.buildingRateLimited}</p>}
           {enrich === 'done' && pendingTargets === 0 && rankingChanged !== null && (
             <p data-testid="refine-done" data-ranking-changed={rankingChanged ? 'true' : 'false'}>
-              {rankingChanged ? COPY.results.refineDone : COPY.results.refineDoneUnchanged}
+              {rankingChanged ? COPY.results.refineDone : COPY.results.refineDoneUnchanged(bdnbSaisis.length > 0)}
             </p>
           )}
         </div>
