@@ -331,3 +331,13 @@ test('garde-fou de volume : conso seule (ni GES ni surface) refusée, avec le ch
   await expect(page.getByText('Surface habitable (m²)')).toBeVisible(); // le panneau de détails s'est ouvert
   expect(stepOf(page.url())).toBe('details');
 });
+
+test('« Ajouter des détails » : un seul champ « Nombre d’étages de l’immeuble », avec son aide ; plus de « niveaux max » ni de « au total »', async ({ page }) => {
+  await page.goto('/recherche?step=details');
+  await page.locator('summary:has-text("Ajouter des détails")').click();
+  await expect(page.getByLabel("Nombre d'étages de l'immeuble (facultatif)")).toHaveCount(1);
+  await expect(page.getByText("Si l'annonce dit 3e étage sur 4, mets 4")).toBeVisible();
+  await expect(page.getByText(/Nb niveaux max/)).toHaveCount(0);
+  await expect(page.getByText(/au total/)).toHaveCount(0);
+  expect(await page.locator('[data-testid="detail-nb-niveaux"]').count()).toBe(1);
+});

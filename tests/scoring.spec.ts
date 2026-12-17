@@ -617,27 +617,41 @@ test('schéma API : énergie finale 200–100 000, décimales arrondies, sinon r
   expect(newSearchQuerySchema.safeParse(base).success).toBe(true); // facultative
 });
 
-// --- Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 ») : N−1..N+1 confirmé, contredit seulement si impossible ---
+// --- Nombre d'étages de l'immeuble (« 3e étage sur 4 » → 4) : BDNB à ±1 niveau confirmée ; au-delà non vérifiée ; contredit seulement si impossible ---
 test.describe('critère nombre de niveaux de l’immeuble', () => {
   const q = (nbNiveaux: number | null, etageMin: number | null = null): ScoringQuery => ({ ...BASE_QUERY, nbNiveaux, etageMin });
   const status = (query: ScoringQuery, b: number | null) =>
     scoreCandidate(query, candidate({ bdnbNbNiveau: b })).criteria.find((c) => c.key === 'niveauxTotal')?.status;
 
-  test('cas explicites : BDNB 2 niveaux ; annonce 3 et 1 confirmées, 6 non vérifiée, étage 4 contredite, BDNB absent non vérifié', () => {
+  test('cas explicites : BDNB 2 niveaux ; annonce 3 et 1 confirmées, 6 non vérifiée, étage 4 contredite, BDNB absent non vérifié ; BDNB plus haute de 2 : non vérifiée', () => {
     const get = (query: ScoringQuery, b: number | null) => scoreCandidate(query, candidate({ bdnbNbNiveau: b })).criteria.find((c) => c.key === 'niveauxTotal')!;
-    expect(get(q(3), 2)).toMatchObject({ status: 'confirmed', label: "Niveaux : 3 dans l'annonce, 2 dans la BDNB" });
-    expect(get(q(1), 2)).toMatchObject({ status: 'confirmed', label: "Niveaux : 1 dans l'annonce, 2 dans la BDNB" });
-    expect(get(q(6), 2)).toMatchObject({ status: 'unverified', label: "Niveaux : 6 dans l'annonce, 2 dans la BDNB (non comparable)" });
-    expect(get(q(6, 4), 2)).toMatchObject({ status: 'contradicted', label: "Niveaux : 6 dans l'annonce, 2 dans la BDNB" });
-    expect(get(q(25), null)).toMatchObject({ status: 'unverified', label: "Niveaux : 25 dans l'annonce, non renseigné dans la BDNB" });
+    expect(get(q(3), 2)).toMatchObject({ status: 'confirmed', label: "Immeuble : 3 étages dans l'annonce, 2 niveaux dans la BDNB" });
+    expect(get(q(1), 2)).toMatchObject({ status: 'confirmed', label: "Immeuble : 1 étage dans l'annonce, 2 niveaux dans la BDNB" });
+    expect(get(q(6), 2)).toMatchObject({ status: 'unverified', label: "Immeuble : 6 étages dans l'annonce, 2 niveaux dans la BDNB (non comparable)" });
+    expect(get(q(6, 4), 2)).toMatchObject({ status: 'contradicted', label: "Immeuble : 6 étages dans l'annonce, 2 niveaux dans la BDNB" });
+    expect(get(q(25), null)).toMatchObject({ status: 'unverified', label: "Immeuble : 25 étages dans l'annonce, niveaux non renseignés dans la BDNB" });
+    expect(get(q(2), 4)).toMatchObject({ status: 'unverified', label: "Immeuble : 2 étages dans l'annonce, 4 niveaux dans la BDNB (non comparable)" });
   });
-  test('N−1, N, N+1 confirmés', () => {
+  test('écart d\'un niveau : jamais contredit (annonce de 4 étages sans rez-de-chaussée = 5 niveaux BDNB)', () => {
+    for (const b of [3, 4, 5]) expect(status(q(4, 1), b), `bdnb=${b}`).toBe('confirmed');
     for (const b of [5, 6, 7]) expect(status(q(6, 5), b), `bdnb=${b}`).toBe('confirmed');
   });
-  test('écart plus grand mais possible : non vérifié (jamais contredit)', () => {
-    expect(status(q(6, 2), 4)).toBe('unverified');
+  test('écart de 2 ou plus, BDNB plus haute ou plus basse : non vérifié (jamais contredit pour cela)', () => {
+    expect(status(q(4, 1), 6)).toBe('unverified');
     expect(status(q(6, 2), 12)).toBe('unverified');
+    expect(status(q(6, 2), 4)).toBe('unverified');
     expect(status(q(6, null), 1)).toBe('unverified'); // sans étage connu, rien n'est impossible
+  });
+  test('BDNB bien plus haute : aucune contradiction, jamais « Peu probable » à cause du critère ; contredit seulement si impossible', () => {
+    const base = scoreCandidate(BASE_QUERY, candidate({ bdnbNbNiveau: 8 }));
+    const haute = scoreCandidate(q(4, 1), candidate({ bdnbNbNiveau: 8 }));
+    expect(haute.criteria.find((c) => c.key === 'niveauxTotal')).toMatchObject({ status: 'unverified', discriminating: false });
+    expect(haute.contradicted).toHaveLength(0);
+    expect(haute.level).toBe(base.level); // même niveau que sans le critère
+    expect(haute.level).not.toBe('peu_probable');
+    expect(scoreCandidate(q(4, 1), candidate({ bdnbNbNiveau: 5 })).contradicted).toHaveLength(0);
+    // Impossible : la BDNB est sous l'étage de l'annonce.
+    expect(scoreCandidate(q(6, 5), candidate({ bdnbNbNiveau: 3 })).contradicted.map((c) => c.key)).toEqual(['niveauxTotal']);
   });
   test('contredit seulement si le BDNB donne moins de niveaux que l’étage annoncé', () => {
     expect(status(q(6, 5), 4)).toBe('contradicted');

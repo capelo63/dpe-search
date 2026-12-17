@@ -46,7 +46,6 @@ type Answers = {
   typeBien: TypeBienAnswer;
   surfaceApprox: string;
   surfaceTolerancePct: string;
-  nbNiveauMax: string;
   nbLotsMin: string;
   nbLotsMax: string;
   anneeConstruction: string;
@@ -68,7 +67,6 @@ const EMPTY_ANSWERS: Answers = {
   typeBien: '',
   surfaceApprox: '',
   surfaceTolerancePct: '15',
-  nbNiveauMax: '',
   nbLotsMin: '',
   nbLotsMax: '',
   anneeConstruction: '',
@@ -115,13 +113,13 @@ function answersFromQuery(query: SearchQuery): Answers {
     typeBien: query.typeBien ?? 'peu-importe',
     surfaceApprox,
     surfaceTolerancePct,
-    nbNiveauMax: query.nbNiveauMax != null ? String(query.nbNiveauMax) : '',
     nbLotsMin: query.nbLotsMin != null ? String(query.nbLotsMin) : '',
     nbLotsMax: query.nbLotsMax != null ? String(query.nbLotsMax) : '',
     anneeConstruction: query.anneeConstruction != null ? String(query.anneeConstruction) : '',
     dateDpe: query.dateDpe ?? '',
     energieFinaleKwh: query.energieFinaleKwh != null ? String(query.energieFinaleKwh) : '',
-    nbNiveaux: query.nbNiveaux != null ? String(query.nbNiveaux) : '',
+    // Un seul champ « étages de l'immeuble » : une ancienne recherche qui n'avait que le plafond « niveaux max » le garde ici.
+    nbNiveaux: query.nbNiveaux != null ? String(query.nbNiveaux) : query.nbNiveauMax != null ? String(query.nbNiveauMax) : '',
     listingUrl: query.listingUrl ?? '',
     listingAgence: query.listingAgence ?? '',
     notes: query.notes ?? '',
@@ -383,7 +381,6 @@ function RechercheWizard() {
       typeBien: answers.typeBien === 'maison' || answers.typeBien === 'appartement' ? answers.typeBien : null,
       surfaceApprox: answers.surfaceApprox,
       surfaceTolerancePct: answers.surfaceTolerancePct,
-      nbNiveauMax: isHouse(answers) ? '' : answers.nbNiveauMax,
       nbLotsMin: isHouse(answers) ? '' : answers.nbLotsMin,
       nbLotsMax: isHouse(answers) ? '' : answers.nbLotsMax,
       anneeConstruction: answers.anneeConstruction,
@@ -1183,19 +1180,6 @@ function DetailsFields({
       </div>
 
       {!isHouse(answers) && (
-      <DetailField label="Nb niveaux max de l'immeuble" error={fieldErrors.nbNiveauMax}>
-        <input
-          className="input"
-          type="text"
-          inputMode="numeric"
-          placeholder="ex. 3"
-          value={answers.nbNiveauMax}
-          onChange={(e) => set('nbNiveauMax', e.target.value)}
-        />
-      </DetailField>
-      )}
-
-      {!isHouse(answers) && (
       <div className="grid grid-cols-2 gap-4">
         <DetailField label="Nb de logements min" error={fieldErrors.nbLotsMin}>
           <input
@@ -1240,12 +1224,12 @@ function DetailsFields({
         />
       </DetailField>
       {!isHouse(answers) && (
-      <DetailField label={COPY.capture.nbNiveauxDetailLabel} error={fieldErrors.nbNiveaux}>
+      <DetailField label={COPY.capture.nbNiveauxDetailLabel} help={COPY.capture.nbNiveauxHelp} error={fieldErrors.nbNiveaux}>
         <input
           className="input"
           type="text"
           inputMode="numeric"
-          placeholder="ex. 6"
+          placeholder="ex. 4"
           data-testid="detail-nb-niveaux"
           value={answers.nbNiveaux}
           onChange={(e) => set('nbNiveaux', e.target.value)}
@@ -1413,11 +1397,12 @@ function EditStep({
   );
 }
 
-function DetailField({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+function DetailField({ label, error, help, children }: { label: string; error?: string; help?: string; children: React.ReactNode }) {
   return (
     <label className="block text-sm">
       <span className="mb-1 block font-medium text-ink-secondary">{label}</span>
       {children}
+      {help && <span className="mt-1 block text-xs text-muted-foreground">{help}</span>}
       {error && <span className="mt-1 block text-xs text-destructive">{error}</span>}
     </label>
   );

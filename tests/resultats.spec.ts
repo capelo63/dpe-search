@@ -688,7 +688,7 @@ test('colonne nb_niveaux absente (migration non jouée) : 201, degraded [nbNivea
   await expect(page.getByTestId('degraded-notice')).toHaveCount(0);
 });
 
-test('nbNiveaux enregistré : refusé hors 1..60, accepté sinon (pastille « N niveaux » et libellé à deux sources dans les résultats)', async ({ page }) => {
+test('nbNiveaux enregistré : refusé hors 1..60, accepté sinon (pastille « Immeuble de N étages » et libellé à deux sources dans les résultats)', async ({ page }) => {
   expect((await createQuery(page, { ...BIENICI_REEL, nbNiveaux: 0 })).status).toBe(400);
   expect((await createQuery(page, { ...BIENICI_REEL, nbNiveaux: 61 })).status).toBe(400);
   const ok = await createQuery(page, { ...BIENICI_REEL, nbNiveaux: 6 });
@@ -696,8 +696,31 @@ test('nbNiveaux enregistré : refusé hors 1..60, accepté sinon (pastille « N 
   expect(ok.body.degraded).toBeUndefined();
   // Pastille dans la rangée de critères, et libellé à deux sources (données du bâtiment non demandées : « non renseigné »).
   await page.goto(`/shortlist/${ok.body.queryId}`);
-  await expect(page.getByText('6 niveaux', { exact: true })).toBeVisible();
-  await expect(page.locator('[data-testid="result-card"]').first()).toContainText("Niveaux : 6 dans l'annonce, non renseigné dans la BDNB");
+  await expect(page.getByText('Immeuble de 6 étages', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-testid="result-card"]').first()).toContainText("Immeuble : 6 étages dans l'annonce, niveaux non renseignés dans la BDNB");
+});
+
+test('ancienne recherche avec plafond « niveaux max » seul : lisible, reprise dans l’unique champ d’étages à l’édition, jamais réécrite', async ({ page }) => {
+  const legacy = await createQuery(page, { ...BIENICI_REEL, nbNiveauMax: 3 });
+  expect(legacy.status).toBe(201);
+  expect((await savedQuery(page, legacy.body.queryId)).nb_niveau_max).toBe(3);
+  // Résultats : le plafond est toujours lu et affiché.
+  await page.goto(`/shortlist/${legacy.body.queryId}`);
+  await expect(page.locator('[data-testid="result-card"]').first()).toContainText('Immeuble de 3 niveaux max');
+  // Édition : un seul champ, prérempli avec le plafond ; relancer n'écrit que le total.
+  await page.goto(`/recherche?queryId=${legacy.body.queryId}&step=edition`);
+  const edit = page.locator('[data-testid="edit-search"]');
+  await expect(edit.getByLabel("Nombre d'étages de l'immeuble (facultatif)")).toHaveValue('3');
+  await expect(edit.getByText(/Nb niveaux max/)).toHaveCount(0);
+  await edit.getByRole('button', { name: 'Relancer la recherche' }).click();
+  await page.waitForURL(/\/shortlist\//);
+  const relance = new URL(page.url()).pathname.split('/').pop()!;
+  const saved = await savedQuery(page, relance);
+  expect([saved.nb_niveaux, saved.nb_niveau_max]).toEqual([3, null]);
+  // Les deux renseignés (ancienne recherche complète) : le total gagne.
+  const both = await createQuery(page, { ...BIENICI_REEL, nbNiveauMax: 3, nbNiveaux: 6 });
+  await page.goto(`/recherche?queryId=${both.body.queryId}&step=edition`);
+  await expect(page.locator('[data-testid="edit-search"]').getByLabel("Nombre d'étages de l'immeuble (facultatif)")).toHaveValue('6');
 });
 
 // --- DPE d'immeuble entier ---
@@ -749,13 +772,13 @@ test('colonne ademe_portee absente (migration non jouée) : 201, degraded [porte
   await expect(page.locator('[data-testid="result-card"]').first()).toBeVisible();
 });
 
-// Pastille « N niveau(x) » : singulier à 1.
-for (const [n, texte] of [[1, '1 niveau'], [2, '2 niveaux']] as const) {
+// Pastille « Immeuble de N étage(s) » : singulier à 1.
+for (const [n, texte] of [[1, 'Immeuble de 1 étage'], [2, 'Immeuble de 2 étages']] as const) {
   test(`pastille de la rangée de critères : « ${texte} »`, async ({ page }) => {
     const { body } = await createQuery(page, { ...BIENICI_REEL, nbNiveaux: n });
     await page.goto(`/shortlist/${body.queryId}`);
     await expect(page.getByText(texte, { exact: true })).toBeVisible();
-    if (n === 1) await expect(page.getByText('1 niveaux', { exact: true })).toHaveCount(0);
+    if (n === 1) await expect(page.getByText('Immeuble de 1 étages', { exact: true })).toHaveCount(0);
   });
 }
 

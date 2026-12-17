@@ -59,8 +59,9 @@ export type SearchQuery = {
   // Énergie finale annuelle (kWh/an, total — pas par m²) lue sur l'annonce, facultative : critère « confirmé » seulement
   // (jamais contredit), comparé à conso_5_usages_ef du DPE (cf. lib/scoring.ts).
   energieFinaleKwh: number | null;
-  // Nombre TOTAL de niveaux de l'immeuble annoncé (« Étage 5/6 » → 6), facultatif : critère de confiance (±1 niveau avec la
-  // BDNB), jamais éliminatoire sauf impossibilité (immeuble plus bas que l'étage). Distinct du plafond historique nbNiveauMax.
+  // Nombre d'étages de l'immeuble annoncé (« 3e étage sur 4 » → 4), facultatif : SEUL champ écrit par l'interface. Critère de
+  // confiance comparé à la BDNB à un niveau près (jamais contredit pour un écart d'un niveau ; contredit au-delà si la BDNB
+  // est plus haute). Le plafond historique nbNiveauMax n'est plus écrit mais reste lu pour les anciennes recherches.
   nbNiveaux: number | null;
   chercherToutMarseille: boolean;
   // Type de bien recherché (colonne facultative `type_bien`, migration 20261212) ; null = peu importe / anciennes recherches.

@@ -83,7 +83,7 @@ export default async function ShortlistPage({
       {surface != null && <Chip>{String(Math.round(surface * 10) / 10).replace('.', ',')} m²</Chip>}
       {query.anneeConstruction != null && <Chip>Construit en {query.anneeConstruction}</Chip>}
       {query.dateDpe && <Chip>DPE du {formatDate(query.dateDpe)}</Chip>}
-      {query.nbNiveaux != null && <Chip>{query.nbNiveaux} niveau{query.nbNiveaux > 1 ? 'x' : ''}</Chip>}
+      {query.nbNiveaux != null && <Chip>Immeuble de {query.nbNiveaux} étage{query.nbNiveaux > 1 ? 's' : ''}</Chip>}
       {query.energieFinaleKwh != null && <Chip>{String(query.energieFinaleKwh).replace('.', ',')} kWh/an d'énergie finale</Chip>}
       {query.typeBien && <Chip>{COPY.typeBien.chip[query.typeBien]}</Chip>}
       {placeLabels(query).map((label) => (

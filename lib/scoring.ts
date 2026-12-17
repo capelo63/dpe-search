@@ -78,7 +78,7 @@ export type ScoringQuery = Pick<
 > & {
   /** Énergie finale annuelle (kWh/an) lue sur l'annonce ; absente des anciennes recherches. */
   energieFinaleKwh?: number | null;
-  /** Nombre TOTAL de niveaux de l'immeuble annoncé ; absent des anciennes recherches. */
+  /** Nombre d'étages de l'immeuble annoncé (« 3e étage sur 4 » → 4) ; absent des anciennes recherches. */
   nbNiveaux?: number | null;
   /** Type de bien recherché ; une maison n'a ni étage, ni niveaux d'immeuble, ni lots. Absent des anciennes recherches. */
   typeBien?: 'maison' | 'appartement' | null;
@@ -488,10 +488,12 @@ function energieCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion 
 }
 
 /**
- * Nombre TOTAL de niveaux de l'immeuble (« Étage 5/6 » → 6), comparé au nombre de niveaux BDNB. Pas un plafond :
- *  - confirmé si le BDNB donne N−1, N ou N+1 (la BDNB compte parfois autrement : combles, sous-sol) ;
- *  - contredit seulement si c'est impossible : le BDNB donne moins de niveaux que l'étage de l'annonce ;
- *  - sinon (écart > 1 mais possible, ou BDNB absent) : non vérifié.
+ * Nombre d'étages de l'immeuble (« 3e étage sur 4 » → 4), comparé au nombre de niveaux BDNB, à un niveau près (la BDNB
+ * compte le rez-de-chaussée : une annonce de 4 étages sans rez-de-chaussée donne 5 niveaux BDNB) :
+ *  - écart d'un niveau au plus (BDNB = N−1, N ou N+1) : confirmé, jamais contredit ;
+ *  - BDNB absente : non vérifié ;
+ *  - écart de 2 ou plus, dans un sens comme dans l'autre : non vérifié (« non comparable »), jamais contredit pour cela ;
+ *  - contredit seulement si c'est impossible : la BDNB donne moins de niveaux que l'étage de l'annonce.
  * Jamais discriminant (ne départage pas les adresses du même DPE).
  */
 function niveauxTotalCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
@@ -499,7 +501,8 @@ function niveauxTotalCriterion(query: ScoringQuery, c: ScorableCandidate): Crite
   if (n == null) return null;
   const b = c.bdnbNbNiveau;
   // Les deux sources sont nommées : d'où vient chaque valeur, et pourquoi la comparaison n'est pas toujours possible.
-  const base = b == null ? `Niveaux : ${n} dans l'annonce, non renseigné dans la BDNB` : `Niveaux : ${n} dans l'annonce, ${b} dans la BDNB`;
+  const etages = `${n} étage${n > 1 ? 's' : ''}`;
+  const base = b == null ? `Immeuble : ${etages} dans l'annonce, niveaux non renseignés dans la BDNB` : `Immeuble : ${etages} dans l'annonce, ${b} niveau${b > 1 ? 'x' : ''} dans la BDNB`;
   const mk = (status: Criterion['status'], label: string): Criterion => ({ key: 'niveauxTotal', label, status, discriminating: false });
   if (b == null) return mk('unverified', base);
   if (b >= n - 1 && b <= n + 1) return mk('confirmed', base);
