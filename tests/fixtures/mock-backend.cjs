@@ -431,6 +431,9 @@ http
       return send(res, 200, { type: 'FeatureCollection', features, query: q });
     }
     if (p === '/bdnb') {
+      // Table de liaison (étape 1 de lib/bdnb.ts) : toujours un bâtiment rattaché, jamais comptée ni scriptée.
+      const adr = u.searchParams.get('cle_interop_adr');
+      if (adr) return send(res, 200, [{ batiment_groupe_id: `bg-${adr.replace('eq.', '')}` }]);
       const cle = (u.searchParams.get('cle_interop_adr_principale_ban') || '').replace('eq.', '');
       bdnb.counts.set(cle, (bdnb.counts.get(cle) || 0) + 1);
       const queue = bdnb.scripts.get(cle);

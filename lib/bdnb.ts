@@ -2,6 +2,7 @@
 // timeout sur clé d'adresse seule, nb_log vs nb_log_rnc) découverts pendant
 // la vérification API.
 const BDNB_BASE = 'https://api.bdnb.io/v1/bdnb/donnees/batiment_groupe_complet';
+const BDNB_REL_ADRESSE = 'https://api.bdnb.io/v1/bdnb/donnees/rel_batiment_groupe_adresse';
 const USER_AGENT = 'dpe-search/0.1 (+contact: contact@whereislebien.fr)';
 
 export type BdnbEnrichment = {
@@ -135,32 +136,58 @@ function parseRetryAfter(value: string | null): number | null {
 
 /**
  * Enrichit un candidat ADEME via la jointure identifiant_ban (ADEME) <->
- * cle_interop_adr_principale_ban (BDNB). codeInsee doit toujours être fourni
- * en plus de la clé d'adresse : filtrer sur cle_interop_adr_principale_ban
- * seul cause un timeout 500 (colonne non indexée seule sur cette vue large).
+ * cle_interop_adr / cle_interop_adr_principale_ban (BDNB), en deux requêtes ciblées (cf. corps). `codeInsee` n'est plus
+ * envoyé (l'ancienne requête sur la vue large l'exigeait pour éviter un timeout) : il reste dans la clé de cache et de plan.
  * Une réponse en erreur lève BdnbHttpError (jamais « aucun bâtiment »).
  */
 export async function enrichBuilding(
   codeInsee: string,
   identifiantBan: string,
-  typeBien?: 'maison' | 'appartement' | null
+  typeBien?: 'maison' | 'appartement' | null,
+  /** Heure (ms) au-delà de laquelle aucune requête ne doit encore tourner : garde l'appel sous le maxDuration de la route. */
+  hardDeadline?: number
 ): Promise<BdnbEnrichment | null> {
-  const url = new URL(BDNB_BASE);
-  url.searchParams.set('code_commune_insee', `eq.${codeInsee}`);
-  url.searchParams.set('cle_interop_adr_principale_ban', `eq.${identifiantBan}`);
-  url.searchParams.set(
-    'select',
-    'batiment_groupe_id,libelle_adr_principale_ban,hauteur_mean,annee_construction,nb_log,nb_log_rnc,nb_niveau,surface_emprise_sol,classe_bilan_dpe,usage_principal_bdnb_open'
-  );
+  // Deux requêtes ciblées plutôt qu'une jointure sur la vue large (mesuré : ~1,2 s au lieu de ~2,5 s, et surtout plus de
+  // « 500 / 57014, statement timeout » observé en production sur 63113_2605_00002) :
+  //  1. les bâtiments rattachés à l'adresse (table de liaison, indexée sur la clé d'adresse) ;
+  //  2. leurs données par identifiant de bâtiment, en gardant le filtre sur l'adresse PRINCIPALE (comme avant : une adresse
+  //     rattachée à un bâtiment dont elle n'est pas l'adresse principale n'en donne pas les données).
+  const rel = new URL(BDNB_REL_ADRESSE);
+  rel.searchParams.set('cle_interop_adr', `eq.${identifiantBan}`);
+  rel.searchParams.set('select', 'batiment_groupe_id');
+  const links = (await getJson(rel, hardDeadline)) as { batiment_groupe_id: string }[];
+  const ids = [...new Set((Array.isArray(links) ? links : []).map((l) => l.batiment_groupe_id).filter(Boolean))];
+  if (ids.length === 0) return null;
 
+  const url = new URL(BDNB_BASE);
+  url.searchParams.set('batiment_groupe_id', `in.(${ids.join(',')})`);
+  url.searchParams.set('cle_interop_adr_principale_ban', `eq.${identifiantBan}`);
+  url.searchParams.set('select', BDNB_SELECT);
+  const body = (await getJson(url, hardDeadline)) as RawBdnbLine[];
+  const picked = pickBuilding(body, typeBien);
+  return picked ? normalizeBdnbLine(picked) : null;
+}
+
+/** Champs réellement utilisés (normalizeBdnbLine, pickBuilding). */
+const BDNB_SELECT =
+  'batiment_groupe_id,libelle_adr_principale_ban,hauteur_mean,annee_construction,nb_log,nb_log_rnc,nb_niveau,surface_emprise_sol,classe_bilan_dpe,usage_principal_bdnb_open';
+
+async function getJson(url: URL, hardDeadline?: number): Promise<unknown> {
   // Délai maximal : la BDNB coupe ses requêtes lentes à ~10 s (« statement timeout ») ; au-delà, on abandonne cette clé.
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(BDNB_REQUEST_TIMEOUT_MS) });
+  const timeout = hardDeadline == null ? BDNB_REQUEST_TIMEOUT_MS : Math.min(BDNB_REQUEST_TIMEOUT_MS, Math.max(500, hardDeadline - Date.now()));
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(timeout) });
   if (!res.ok) {
     throw new BdnbHttpError(res.status, `BDNB ${res.status}: ${await res.text()}`, parseRetryAfter(res.headers.get('retry-after')));
   }
-  const body = (await res.json()) as RawBdnbLine[];
-  const picked = pickBuilding(body, typeBien);
-  return picked ? normalizeBdnbLine(picked) : null;
+  return res.json();
+}
+
+/**
+ * « 500 / 57014 : canceling statement due to statement timeout » : la base de la BDNB a coupé la requête (charge ponctuelle).
+ * Temporaire : un nouvel essai court a de bonnes chances d'aboutir (contrairement à un 4xx).
+ */
+export function isStatementTimeout(err: unknown): boolean {
+  return err instanceof BdnbHttpError && err.status === 500 && /57014/.test(err.message);
 }
 
 const BDNB_REQUEST_TIMEOUT_MS = 15_000;
@@ -230,6 +257,10 @@ export type EnrichOptions = {
 export const BDNB_BUDGET_MS = 40_000;
 
 const RETRY_MAX_WAIT_MS = 5000;
+/** Marge après BDNB_BUDGET_MS pour la dernière requête en cours : 40 s + 10 s < maxDuration (60 s). */
+const HARD_DEADLINE_MARGIN_MS = 10_000;
+/** Nouveaux essais après un 500/57014 de la BDNB (en plus du premier appel), dans le budget BDNB_BUDGET_MS. */
+const STATEMENT_TIMEOUT_RETRIES = 2;
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const envRetryDelay = () => {
   const v = Number(process.env.BDNB_RETRY_DELAY_MS);
@@ -294,7 +325,7 @@ export async function enrichBuildingsDetailed(
       }
       try {
         state.requests += 1;
-        const value = await enrichBuilding(item.codeInsee, item.identifiantBan, typeBien);
+        const value = await enrichBuilding(item.codeInsee, item.identifiantBan, typeBien, deadline + HARD_DEADLINE_MARGIN_MS);
         if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
         cache.set(cacheKey(item.key), { at: Date.now(), value });
         outcomes.set(item.key, value ? { status: 'found', value } : { status: 'absent' });
@@ -315,6 +346,14 @@ export async function enrichBuildingsDetailed(
           console.warn(`[lib/bdnb] clé refusée (HTTP ${err.status}) pour identifiant_ban=${item.identifiantBan} : traitée comme « pas de données »`);
           outcomes.set(item.key, { status: 'rejected', httpStatus: err.status, message: e.message });
           return;
+        }
+        if (isStatementTimeout(err) && attempt < STATEMENT_TIMEOUT_RETRIES) {
+          const wait = Math.min(Math.max(baseDelay, 1000), 2000); // attente courte : 1 à 2 s
+          if (Date.now() + wait < deadline) {
+            console.warn(`[lib/bdnb] statement timeout (57014) pour identifiant_ban=${item.identifiantBan} : nouvel essai ${attempt + 1}/${STATEMENT_TIMEOUT_RETRIES} dans ${wait} ms`);
+            await sleep(wait);
+            continue;
+          }
         }
         console.warn(`[lib/bdnb] enrichissement échoué pour identifiant_ban=${item.identifiantBan} : ${e.message}`);
         outcomes.set(item.key, { status: 'failed', rateLimited: false, message: e.message });
