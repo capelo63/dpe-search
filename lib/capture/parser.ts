@@ -913,17 +913,13 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
     if (none || matches) {
       const agree = conso === pair.a.value && ges === pair.b.value;
       if (agree) {
-        if (pair.a.doubt || pair.b.doubt) {
-          rel.consoKwh = rel.gesKg = 'repli';
-          why.consoKwh += ' ; relecture discordante';
-          why.gesKg += ' ; relecture discordante';
-        }
+        if (pair.a.doubt || pair.b.doubt) rel.consoKwh = rel.gesKg = 'repli';
         why.consoKwh += ' ; confirmé par l’encadré (deux gros nombres côte à côte)';
         why.gesKg += ' ; confirmé par l’encadré (deux gros nombres côte à côte)';
       } else {
         // Un nombre dont la relecture ciblée n'a rien lu (chiffre peut-être avalé par un trait collé : « 61| » pour « 161 »)
         // n'est jamais adopté sur la seule foi de sa place : « non lu » vaut mieux qu'une fausse valeur.
-        const how = `deux gros nombres côte à côte (${pair.a.value} puis ${pair.b.value}) : le premier est la consommation, le second le GES${none ? '' : ' (corrige la lecture par unité)'}${pair.a.doubt || pair.b.doubt ? ' ; relecture discordante' : ''}`;
+        const how = `deux gros nombres côte à côte (${pair.a.value} puis ${pair.b.value}) : le premier est la consommation, le second le GES${none ? '' : ' (corrige la lecture par unité)'}`;
         const unreadNote = (v: number) => `${how} ; refusé : la relecture du chiffre « ${v} » n’a rien lu (un chiffre a pu être avalé par un trait collé)`;
         // (jamais quand une lecture ancrée sur l'unité donne déjà la même valeur)
         const refuseUnread = (n: Num, _other: Num, cur: number | null) => n.unread && cur !== n.value;
@@ -939,23 +935,20 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
 
   // --- 2 ter bis) Cohérence avec la lettre de classe de la flèche, à droite du cadre « 212 | 46* » ---
   // (le recoupement des panneaux fait déjà ce contrôle quand les titres sont lus ; ici, la lettre voisine du nombre suffit.)
-  for (const kind of ['conso', 'ges'] as const) {
-    const value = kind === 'conso' ? conso : ges;
-    const field = kind === 'conso' ? 'consoKwh' : 'gesKg';
-    if (value == null || /classe [A-G]/.test(why[field] ?? '')) continue;
-    const n = nums.filter((m) => m.value === value).sort((x, y) => y.h - x.h)[0];
+  if (conso != null && !/classe [A-G]/.test(why.consoKwh ?? '')) {
+    const n = nums.filter((m) => m.value === conso).sort((x, y) => y.h - x.h)[0];
     const letter = n
       ? words
           .filter((w) => /^[A-G][)\]|]?$/.test(w.text) && w.h >= 1.2 * med && w.x0 >= n.x1 - 0.5 * n.h && w.x0 - n.x1 <= 10 * n.h && Math.abs(w.cy - n.cy) < 0.9 * Math.max(w.h, n.h))
           .sort((x, y) => x.x0 - y.x0)[0]
       : undefined;
-    if (!letter) continue;
-    const expected = classOf(kind, value);
-    if (letter.text[0] === expected) why[field] = `${why[field] ?? ''} ; classe ${expected} cohérente`;
-    // La lettre voisine du cadre est celle de la consommation : pour le GES, une lettre différente ne prouve rien (jamais de rétrogradation).
-    else if (kind === 'conso') {
-      why[field] = `${why[field] ?? ''} ; classe ${letter.text[0]} lue près de la flèche mais ${value} relève de la classe ${expected} : à vérifier`;
-      if (rel[field] === 'ancre') rel[field] = 'repli';
+    if (letter) {
+      const expected = classOf('conso', conso);
+      if (letter.text[0] === expected) why.consoKwh = `${why.consoKwh ?? ''} ; classe ${expected} cohérente`;
+      else {
+        why.consoKwh = `${why.consoKwh ?? ''} ; classe ${letter.text[0]} lue près de la flèche mais ${conso} relève de la classe ${expected} : à vérifier`;
+        if (rel.consoKwh === 'ancre') rel.consoKwh = 'repli';
+      }
     }
   }
 
@@ -985,19 +978,6 @@ export function parseCapture(ocr: OcrResult, today = new Date()): ParseOutcome {
         if (target === 'gesKg') ges = null; else conso = null;
         rel[target] = 'absent';
       }
-    }
-  }
-
-  // --- 2 quater) Valeur « à vérifier » mais cohérente avec la lettre de classe lue sur l'image : « lue » ---
-  // La lettre (A–G) ne valide que la tranche de la valeur, pas ses chiffres : ne sont JAMAIS relevées les lectures douteuses
-  // (relecture discordante, chiffre coupé ou avalé, valeurs incohérentes entre elles, deux gros nombres devinés par la place).
-  const unsure = /discordan|coupé|incohérent|refusé|relecture/;
-  for (const field of ['consoKwh', 'gesKg'] as const) {
-    const value = field === 'consoKwh' ? conso : ges;
-    const note = why[field] ?? '';
-    if (value != null && rel[field] === 'repli' && /classe [A-G] cohérente/.test(note) && !unsure.test(note) && !(conso != null && ges != null && conso <= ges)) {
-      rel[field] = 'ancre';
-      why[field] = `${note} ; relevé à « lu » : cohérent avec la lettre de classe lue sur l'image`;
     }
   }
 
