@@ -142,6 +142,31 @@ qs=code_insee_ban:13201 AND etiquette_dpe:D AND conso_5_usages_par_m2_ep:[160 TO
 
 → 200, résultats cohérents.
 
+### « 500 / 57014 : canceling statement due to statement timeout » (observé en production, décembre 2026)
+
+La base de la BDNB coupe ses requêtes lentes (`500`, corps `{"code":"57014", … "canceling statement due to statement timeout"}`) : **c'est une panne temporaire côté BDNB, pas une erreur de notre requête**. Cas relevé dans les journaux : `63113_2605_00002` (2 boulevard Lavoisier, Clermont-Ferrand), alors que la même requête rejouée à la main répond 200 en 2,6 à 8 s (la charge varie).
+
+Comportement de `lib/bdnb.ts` :
+- **500 avec le code 57014** : jusqu'à **2 nouveaux essais** (3 appels au plus) avec une attente courte (1 à 2 s), seulement tant que le budget `BDNB_BUDGET_MS` (40 s) n'est pas épuisé ; chaque requête est plafonnée pour que l'ensemble reste sous le `maxDuration` de la route (60 s). Après les essais : échec « réessaie », jamais « absent », rien d'enregistré ni mis en cache.
+- Les autres 5xx, un délai dépassé : un seul essai, échec « réessaie ». `429` : nouvel essai espacé (`Retry-After`), puis arrêt. 4xx autre que 408 et 429 : « pas de données de bâtiment » (refus, rien d'enregistré).
+
+**Requête allégée (deux requêtes ciblées au lieu de la vue large).** Avant : `batiment_groupe_complet?code_commune_insee=eq.<insee>&cle_interop_adr_principale_ban=eq.<clé>`. Après :
+1. `rel_batiment_groupe_adresse?cle_interop_adr=eq.<clé>&select=batiment_groupe_id` (table de liaison, indexée sur la clé d'adresse : ~0,4 à 0,7 s) ;
+2. `batiment_groupe_complet?batiment_groupe_id=in.(<ids>)&cle_interop_adr_principale_ban=eq.<clé>&select=<champs utilisés>` (~0,4 à 0,9 s).
+
+Le filtre sur l'adresse **principale** est conservé à l'étape 2 : sans lui, une adresse rattachée à un bâtiment dont elle n'est pas l'adresse principale en renverrait les données (20 rue de Bagnolet, Paris 20e → bâtiment du 64 rue Planchat). Mêmes résultats qu'avant sur les quatre adresses testées. Le code INSEE n'est plus envoyé.
+
+Mesures (lecture seule, UA générique, 2 passages chacun ; « avant » = requête unique, « après » = les deux requêtes) :
+
+| Adresse (clé) | Avant | Après | Résultat |
+|---|---|---|---|
+| 2 boulevard Lavoisier, Clermont-Ferrand (`63113_2605_00002`) | 2,6 s ; 2,8 s (8,3 s au premier appel) | 1,3 s ; 0,6 s | trouvé (1974, 5 niveaux, 13 logements) |
+| 20 rue de Bagnolet, Paris 20e (`75120_0626_00020`) | 2,3 s ; 1,0 s | 0,4 s ; 0,4 s | absent (adresse non principale), identique |
+| 10 cours Lafayette, Lyon 3e (`69383_4095_00010`) | 2,1 s ; 1,0 s | 0,4 s ; 0,4 s | trouvé (1943, 7 niveaux, 11 logements) |
+| 1 place de l'Hôtel de Ville, Ambert (`63003_1090_00001`) | 2,3 s ; 0,8 s | 0,4 s ; 0,4 s | trouvé (1955, 4 niveaux, 4 logements) |
+
+⚠️ **Coût en quota** : deux requêtes HTTP par bâtiment au lieu d'une (quota de l'offre Open : 120 requêtes/min, plafond mensuel observé). « Affiner » (25 bâtiments au plus) peut donc faire jusqu'à 50 requêtes. Piste si le quota gêne : regrouper les clés (`cle_interop_adr=in.(…)` puis `batiment_groupe_id=in.(…)`), deux requêtes pour toute la liste.
+
 ### Champs confirmés à mapper
 
 | Usage | Champ ADEME |

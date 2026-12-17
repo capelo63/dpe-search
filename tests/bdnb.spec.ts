@@ -3,6 +3,20 @@ import { enrichBuildings, enrichBuildingsDetailed, hasHouseNumber, inseeFromIden
 import { planEnrichment } from '../lib/enrich-plan';
 import type { Candidate } from '../types/dpe';
 
+/**
+ * Remplace fetch : l'étape 1 de lib/bdnb.ts (table de liaison adresse → bâtiment) est servie ici, le reste par `inner`,
+ * qui ne voit donc que les requêtes de données du bâtiment (une par clé et par essai).
+ */
+function setFetch(inner: typeof fetch): void {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const u = new URL(String(input));
+    if (u.pathname.endsWith('/rel_batiment_groupe_adresse')) {
+      return new Response(JSON.stringify([{ batiment_groupe_id: `bg-${(u.searchParams.get('cle_interop_adr') ?? '').replace(/^eq\./, '')}` }]), { status: 200 });
+    }
+    return inner(input, init);
+  }) as typeof fetch;
+}
+
 // Quota BDNB : moins d'appels par recherche. fetch est remplacé par un
 // compteur (aucun appel réseau réel).
 
@@ -12,7 +26,7 @@ let calls: string[] = [];
 test.beforeEach(() => {
   clearBdnbCache();
   calls = [];
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  setFetch((async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
     calls.push((url.searchParams.get('cle_interop_adr_principale_ban') ?? '').replace(/^eq\./, ''));
     return new Response(
@@ -31,7 +45,7 @@ test.beforeEach(() => {
       ]),
       { status: 200 }
     );
-  }) as typeof fetch;
+  }) as typeof fetch);
 });
 
 test.afterAll(() => {
@@ -81,7 +95,7 @@ test('plafond de clés distinctes par appel', async () => {
 });
 
 test('BDNB en timeout (500 57014), 504 ou coupure réseau : aucune exception, null par clé, échecs comptés', async () => {
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  setFetch((async (input: RequestInfo | URL) => {
     const key = new URL(String(input)).searchParams.get('cle_interop_adr_principale_ban') ?? '';
     if (key.endsWith('_00001')) {
       return new Response('{"code":"57014","message":"canceling statement due to statement timeout"}', { status: 500 });
@@ -92,7 +106,7 @@ test('BDNB en timeout (500 57014), 504 ou coupure réseau : aucune exception, nu
       JSON.stringify([{ batiment_groupe_id: 'bg', libelle_adr_principale_ban: 'x', hauteur_mean: null, annee_construction: 1900, nb_log: 5, nb_log_rnc: null, nb_niveau: 3, surface_emprise_sol: null, classe_bilan_dpe: null }]),
       { status: 200 }
     );
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   const stats = { failed: 0 };
   const res = await enrichBuildings(
@@ -111,10 +125,10 @@ test('BDNB en timeout (500 57014), 504 ou coupure réseau : aucune exception, nu
 
 test('un échec n’est jamais mis en cache : la recherche suivante réessaie', async () => {
   let attempts = 0;
-  globalThis.fetch = (async () => {
+  setFetch((async () => {
     attempts += 1;
     return attempts === 1 ? new Response('', { status: 504 }) : new Response('[]', { status: 200 });
-  }) as typeof fetch;
+  }) as typeof fetch);
   const target = [{ codeInsee: '13204', identifiantBan: '13204_8_00001' }];
   expect(await enrichBuildings(target)).toEqual([null]);
   expect(await enrichBuildings(target)).toEqual([null]);
@@ -129,7 +143,7 @@ const T = (n: number) => ({ codeInsee: '13204', identifiantBan: `13204_${n}_0000
 test('429 : nouvel essai après le délai demandé (Retry-After), puis succès ; les attentes sont celles de l’API', async () => {
   const waits: number[] = [];
   let n = 0;
-  globalThis.fetch = (async () => (++n === 1 ? new Response('quota', { status: 429, headers: { 'Retry-After': '2' } }) : new Response(JSON.stringify(ROW), { status: 200 }))) as typeof fetch;
+  setFetch((async () => (++n === 1 ? new Response('quota', { status: 429, headers: { 'Retry-After': '2' } }) : new Response(JSON.stringify(ROW), { status: 200 }))) as typeof fetch);
   const r = await enrichBuildingsDetailed([T(1)], { sleep: async (ms) => void waits.push(ms) });
   expect(r.outcomes.get('13204|13204_1_00001')?.status).toBe('found');
   expect(r.requests).toBe(2);
@@ -140,10 +154,10 @@ test('429 : nouvel essai après le délai demandé (Retry-After), puis succès ;
 test('429 sans Retry-After : délai croissant ; 429 persistant : 3 essais, puis arrêt des requêtes restantes (aucune insistance)', async () => {
   const waits: number[] = [];
   const seen: string[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  setFetch((async (input: RequestInfo | URL) => {
     seen.push(cleOf(input));
     return new Response('', { status: 429 });
-  }) as typeof fetch;
+  }) as typeof fetch);
   const r = await enrichBuildingsDetailed([T(1), T(2), T(3), T(4)], { sleep: async (ms) => void waits.push(ms), retryDelayMs: 100, concurrency: 1, maxRetries: 2 });
   expect(waits).toEqual([100, 200]); // espacés
   expect(seen.filter((k) => k === '13204_1_00001')).toHaveLength(3); // 1 essai + 2 nouveaux essais
@@ -155,7 +169,7 @@ test('429 sans Retry-After : délai croissant ; 429 persistant : 3 essais, puis 
 
 test('un échec n’est jamais « absent » et n’est jamais mis en cache : le clic suivant réinterroge', async () => {
   let n = 0;
-  globalThis.fetch = (async () => (++n === 1 ? new Response('', { status: 504 }) : new Response('[]', { status: 200 }))) as typeof fetch;
+  setFetch((async () => (++n === 1 ? new Response('', { status: 504 }) : new Response('[]', { status: 200 }))) as typeof fetch);
   const first = await enrichBuildingsDetailed([T(7)]);
   expect(first.outcomes.get('13204|13204_7_00001')).toMatchObject({ status: 'failed', rateLimited: false });
   const second = await enrichBuildingsDetailed([T(7)]);
@@ -242,7 +256,7 @@ test('reprise : « reprise » = donnée antérieure à la création de la recher
 // --- Classement des réponses : « pas de données » (réponse vide ou refus 4xx) ≠ panne (délai, 5xx, 429) ---
 test('4xx autre que 408 et 429 : « refusé » (pas de données de bâtiment), rien en cache ; 408, 429, 5xx et délai : « échec » (réessaie)', async () => {
   const code = { current: 400 };
-  globalThis.fetch = (async () => new Response('{"message":"x"}', { status: code.current })) as typeof fetch;
+  setFetch((async () => new Response('{"message":"x"}', { status: code.current })) as typeof fetch);
   for (const status of [400, 401, 403, 404, 406, 416, 422]) {
     code.current = status;
     const r = await enrichBuildingsDetailed([T(20 + status % 10)], { sleep: async () => {} });
@@ -256,19 +270,93 @@ test('4xx autre que 408 et 429 : « refusé » (pas de données de bâtiment), r
   code.current = 429;
   const limited = await enrichBuildingsDetailed([T(60)], { sleep: async () => {}, maxRetries: 0 });
   expect(Array.from(limited.outcomes.values())[0]).toMatchObject({ status: 'failed', rateLimited: true });
-  globalThis.fetch = (async () => { throw new DOMException('timeout', 'TimeoutError'); }) as typeof fetch;
+  setFetch((async () => { throw new DOMException('timeout', 'TimeoutError'); }) as typeof fetch);
   const slow = await enrichBuildingsDetailed([T(61)], { sleep: async () => {} });
   expect(Array.from(slow.outcomes.values())[0]).toMatchObject({ status: 'failed', rateLimited: false });
 });
 
-test('clé de Clermont-Ferrand (2 boulevard Lavoisier) : INSEE 63113 tiré du préfixe, numéro de voie reconnu, requête BDNB attendue', async () => {
+test('clé de Clermont-Ferrand (2 boulevard Lavoisier) : INSEE 63113 tiré du préfixe, numéro de voie reconnu, première requête sur la clé d’adresse', async () => {
   const id = '63113_2605_00002';
   expect(inseeFromIdentifiantBan(id)).toBe('63113');
   expect(hasHouseNumber(id)).toBe(true);
   let url = '';
-  globalThis.fetch = (async (input: RequestInfo | URL) => { url = String(input); return new Response('[]', { status: 200 }); }) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => { url ||= String(input); return new Response('[]', { status: 200 }); }) as typeof fetch;
   const r = await enrichBuildingsDetailed([{ codeInsee: inseeFromIdentifiantBan(id)!, identifiantBan: id }]);
   expect(r.outcomes.get(`63113|${id}`)).toEqual({ status: 'absent' });
   const q = new URL(url).searchParams;
-  expect([q.get('code_commune_insee'), q.get('cle_interop_adr_principale_ban')]).toEqual(['eq.63113', `eq.${id}`]);
+  expect(q.get('cle_interop_adr')).toBe(`eq.${id}`);
+});
+
+// --- 500 / 57014 (« canceling statement due to statement timeout », observé en production sur 63113_2605_00002) ---
+const STMT = () => new Response('{"code":"57014","details":null,"hint":null,"message":"canceling statement due to statement timeout"}', { status: 500 });
+const K = { codeInsee: '63113', identifiantBan: '63113_2605_00002' };
+const out = (r: Awaited<ReturnType<typeof enrichBuildingsDetailed>>) => r.outcomes.get('63113|63113_2605_00002');
+
+test('500/57014 puis succès au second essai : trouvé, deux demandes de données, attente courte (1 à 2 s)', async () => {
+  const waits: number[] = [];
+  let n = 0;
+  setFetch((async () => (++n === 1 ? STMT() : new Response(JSON.stringify(ROW), { status: 200 }))) as typeof fetch);
+  const r = await enrichBuildingsDetailed([K], { sleep: async (ms) => void waits.push(ms) });
+  expect(out(r)?.status).toBe('found');
+  expect(n).toBe(2);
+  expect(r.requests).toBe(2);
+  expect(waits).toHaveLength(1);
+  expect(waits[0]).toBeGreaterThanOrEqual(1000);
+  expect(waits[0]).toBeLessThanOrEqual(2000);
+});
+
+test('500/57014 trois fois : 3 essais au plus (1 + 2), puis « échec » (réessaie), jamais « absent », rien en cache', async () => {
+  let n = 0;
+  const waits: number[] = [];
+  setFetch((async () => (++n, STMT())) as typeof fetch);
+  const r = await enrichBuildingsDetailed([K], { sleep: async (ms) => void waits.push(ms) });
+  expect(out(r)).toMatchObject({ status: 'failed', rateLimited: false });
+  expect(n).toBe(3);
+  expect(waits).toHaveLength(2);
+  expect(waits.every((w) => w >= 1000 && w <= 2000)).toBe(true);
+  setFetch((async () => new Response('[]', { status: 200 })) as typeof fetch);
+  expect(out(await enrichBuildingsDetailed([K]))).toEqual({ status: 'absent' }); // l'échec n'a pas été mis en cache
+});
+
+test('500/57014 : pas de nouvel essai quand le budget de temps est épuisé', async () => {
+  let n = 0;
+  setFetch((async () => (++n, STMT())) as typeof fetch);
+  const r = await enrichBuildingsDetailed([K], { sleep: async () => {}, budgetMs: 500 });
+  expect(out(r)?.status).toBe('failed');
+  expect(n).toBe(1);
+});
+
+test('500 sans code 57014 (autre erreur serveur) : aucun nouvel essai ; délai dépassé : échec sans nouvel essai ; 4xx : refus', async () => {
+  let n = 0;
+  setFetch((async () => (++n, new Response('{"message":"boom"}', { status: 500 }))) as typeof fetch);
+  expect(out(await enrichBuildingsDetailed([K], { sleep: async () => {} }))?.status).toBe('failed');
+  expect(n).toBe(1);
+  n = 0;
+  setFetch((async () => { n += 1; throw new DOMException('timeout', 'TimeoutError'); }) as typeof fetch);
+  expect(out(await enrichBuildingsDetailed([K], { sleep: async () => {} }))).toMatchObject({ status: 'failed', rateLimited: false });
+  expect(n).toBe(1);
+  setFetch((async () => new Response('{"message":"x"}', { status: 404 })) as typeof fetch);
+  expect(out(await enrichBuildingsDetailed([K], { sleep: async () => {} }))).toMatchObject({ status: 'rejected', httpStatus: 404 });
+});
+
+test('deux requêtes ciblées : table de liaison par clé d’adresse, puis données par identifiant de bâtiment ET adresse principale', async () => {
+  const urls: URL[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const u = new URL(String(input));
+    urls.push(u);
+    return new Response(u.pathname.endsWith('rel_batiment_groupe_adresse') ? '[{"batiment_groupe_id":"bdnb-bg-A"},{"batiment_groupe_id":"bdnb-bg-B"}]' : JSON.stringify(ROW), { status: 200 });
+  }) as typeof fetch;
+  await enrichBuildingsDetailed([K]);
+  expect(urls.map((u) => u.pathname.split('/').pop())).toEqual(['rel_batiment_groupe_adresse', 'batiment_groupe_complet']);
+  expect(urls[0].searchParams.get('cle_interop_adr')).toBe('eq.63113_2605_00002');
+  expect(urls[1].searchParams.get('batiment_groupe_id')).toBe('in.(bdnb-bg-A,bdnb-bg-B)');
+  expect(urls[1].searchParams.get('cle_interop_adr_principale_ban')).toBe('eq.63113_2605_00002');
+  expect(urls[1].searchParams.has('code_commune_insee')).toBe(false); // plus de filtre sur la commune
+  expect(urls[1].searchParams.get('select')).not.toMatch(/cle_interop/); // seulement les champs utilisés
+  // Aucun bâtiment rattaché : « absent », une seule requête.
+  urls.length = 0;
+  clearBdnbCache();
+  globalThis.fetch = (async (input: RequestInfo | URL) => { urls.push(new URL(String(input))); return new Response('[]', { status: 200 }); }) as typeof fetch;
+  expect(out(await enrichBuildingsDetailed([K]))).toEqual({ status: 'absent' });
+  expect(urls).toHaveLength(1);
 });
