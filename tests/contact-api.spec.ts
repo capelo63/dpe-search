@@ -12,6 +12,8 @@ type World = {
   brevoThrows: boolean;
   counterStatus: number;
   insertStatus: number;
+  counterBody: string;
+  db: { method: string; path: string; headers: Record<string, string> }[];
   brevoCalls: { headers: Record<string, string>; body: Record<string, unknown> }[];
   inserts: string[];
 };
@@ -22,7 +24,7 @@ let world: World;
 let seq = 0;
 
 function install(over: Partial<World> = {}) {
-  world = { count: 0, brevoStatus: 201, brevoThrows: false, counterStatus: 200, insertStatus: 201, brevoCalls: [], inserts: [], ...over };
+  world = { count: 0, brevoStatus: 201, brevoThrows: false, counterStatus: 200, insertStatus: 201, counterBody: '{"message":"down"}', db: [], brevoCalls: [], inserts: [], ...over };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.hostname === 'api.brevo.com') {
@@ -30,12 +32,15 @@ function install(over: Partial<World> = {}) {
       world.brevoCalls.push({ headers: Object.fromEntries(new Headers(init?.headers).entries()), body: JSON.parse(String(init?.body)) });
       return new Response('{"code":"x","message":"secret-echo"}', { status: world.brevoStatus });
     }
+    if (url.pathname.startsWith('/rest/v1/')) {
+      world.db.push({ method: init?.method ?? 'GET', path: url.pathname, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+    }
     if (url.pathname.endsWith('/rest/v1/dpe_contact_envoi')) {
       if (init?.method === 'POST') {
         world.inserts.push(String(init.body));
         return new Response(null, { status: world.insertStatus });
       }
-      if (world.counterStatus !== 200) return new Response('{"message":"down"}', { status: world.counterStatus });
+      if (world.counterStatus !== 200) return new Response(world.counterBody, { status: world.counterStatus });
       return new Response(null, { status: 200, headers: { 'content-range': world.count ? `0-${world.count - 1}/${world.count}` : '*/0' } });
     }
     throw new Error(`appel réseau inattendu : ${url.href}`);
@@ -258,5 +263,93 @@ test('journaux : ni le message ni l’adresse e-mail ne sont jamais écrits (suc
   }
   expect(logged.length).toBeGreaterThan(0); // des codes d'erreur sont bien journalisés…
   const all = logged.join('\n');
-  for (const forbidden of ['MESSAGE-CONFIDENTIEL-9f3a', 'confidentiel-9f3a', 'secret-echo', 'test-key', '198.51.100.7']) expect(all).not.toContain(forbidden); // …mais jamais le contenu
+  for (const forbidden of ['MESSAGE-CONFIDENTIEL-9f3a', 'confidentiel-9f3a', 'secret-echo', 'test-key', 'service-key', '198.51.100.7']) expect(all).not.toContain(forbidden); // …mais jamais le contenu
+});
+
+// --- Diagnostic du compteur (503 « compteur d'envois illisible » en preview) ---
+const PGRST = JSON.stringify({ code: 'PGRST205', details: null, hint: "Perhaps you meant the table 'public.dpe_search_query'", message: "Could not find the table 'public.dpe_contact_envoi' in the schema cache" });
+
+async function capture(fn: () => Promise<unknown>): Promise<string> {
+  const logged: string[] = [];
+  const orig = { warn: console.warn, error: console.error, log: console.log, info: console.info };
+  console.warn = console.error = console.log = console.info = (...a: unknown[]) => void logged.push(a.map(String).join(' '));
+  try {
+    await fn();
+  } finally {
+    Object.assign(console, orig);
+  }
+  return logged.join('\n');
+}
+
+test('compteur illisible : le journal donne le statut HTTP, le code, le message et l’indication de Supabase, et la nature de la clé (préfixe et longueur)', async () => {
+  const key = `sb_secret_${'a1B2c3D4'.repeat(4)}`;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = key;
+  install({ counterStatus: 404, counterBody: PGRST });
+  const out = await capture(() => post(form()));
+  expect(out).toContain('lecture impossible : HTTP 404');
+  expect(out).toContain('code PGRST205');
+  expect(out).toContain("Could not find the table 'public.dpe_contact_envoi' in the schema cache");
+  expect(out).toContain("Perhaps you meant the table 'public.dpe_search_query'");
+  expect(out).toContain(`clé sb_secret_…, ${key.length} caractères`);
+  expect(out).toContain("compteur d'envois illisible : envoi refusé"); // le message de la route est conservé
+  expect(out).not.toContain(key);
+});
+
+test('nature de la clé : sb_secret_, eyJ (JWT), sb_publishable_, inconnu ; la valeur n’est jamais écrite, même si Supabase la renvoie dans son message', async () => {
+  const cases: [string, string][] = [
+    [`sb_secret_${'x'.repeat(30)}`, 'sb_secret_…'],
+    [`eyJhbGciOiJIUzI1NiJ9.${'p'.repeat(40)}.${'s'.repeat(20)}`, 'eyJ…'],
+    [`sb_publishable_${'y'.repeat(20)}`, 'sb_publishable_…'],
+    ['une-autre-forme-de-cle-123456', 'inconnu…'],
+  ];
+  for (const [key, label] of cases) {
+    process.env.SUPABASE_SERVICE_ROLE_KEY = key;
+    install({ counterStatus: 401, counterBody: JSON.stringify({ message: `Invalid API key ${key}`, hint: `essayé avec ${key}`, code: '401' }) });
+    const out = await capture(() => post(form()));
+    expect(out, label).toContain(`clé ${label}, ${key.length} caractères`);
+    expect(out, label).toContain('HTTP 401');
+    expect(out, label).not.toContain(key);
+    expect(out, label).toContain('[clé]'); // la valeur renvoyée par le serveur est masquée
+  }
+});
+
+test('compteur injoignable (réseau) : échec journalisé sans contenu, 503', async () => {
+  install();
+  const realInner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/rest/v1/')) throw new TypeError('fetch failed');
+    return realInner(input, init);
+  }) as typeof fetch;
+  const res = { status: 0 };
+  const out = await capture(async () => void (res.status = (await post(form({ message: 'MSG-RESEAU-77', email: 'reseau-77@example.test' }))).status));
+  expect(res.status).toBe(503);
+  expect(out).toContain('lecture impossible');
+  expect(out).toContain('fetch failed');
+  expect(out).not.toContain('MSG-RESEAU-77');
+  expect(out).not.toContain('reseau-77@example.test');
+});
+
+test('échec d’écriture du compteur : journalisé de la même façon (statut, code, nature de la clé), l’envoi reste réussi', async () => {
+  install({ insertStatus: 403 });
+  const res = { status: 0 };
+  const out = await capture(async () => void (res.status = (await post(form({ message: 'MSG-ECRITURE-88' }))).status));
+  expect(res.status).toBe(200);
+  expect(out).toContain('écriture impossible : HTTP 403');
+  expect(out).toMatch(/clé sb_secret_…|clé inconnu…|clé eyJ…/);
+  expect(out).not.toContain('MSG-ECRITURE-88');
+});
+
+test('requête de comptage : schéma public, table dpe_contact_envoi, HEAD avec total exact, clé dans apikey ; insertion en Content-Profile public', async () => {
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_0123456789abcdef';
+  install({ count: 3 });
+  expect((await post(form())).status).toBe(200);
+  const [read, write] = world.db;
+  expect(read.method).toBe('HEAD');
+  expect(read.path).toBe('/rest/v1/dpe_contact_envoi');
+  expect(read.headers['accept-profile']).toBe('public');
+  expect(read.headers.prefer).toContain('count=exact');
+  expect(read.headers.apikey).toBe('sb_secret_0123456789abcdef');
+  expect(write.method).toBe('POST');
+  expect(write.path).toBe('/rest/v1/dpe_contact_envoi');
+  expect(write.headers['content-profile']).toBe('public');
 });
