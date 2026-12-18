@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
+import { apiError, logServerError } from '@/lib/api-error';
 
 /**
  * Utilisé par app/page.tsx pour pré-remplir le formulaire depuis
@@ -22,19 +23,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     supabase = await getSupabaseServerClient();
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    logServerError('api/queries/[id]', err);
+    return apiError('indisponible', 500);
   }
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return NextResponse.json({ error: 'Authentification requise' }, { status: 401 });
+    return apiError('authentification', 401);
   }
 
   const { data, error } = await supabase.from('dpe_search_query').select('*').eq('id', id).single();
   if (error || !data) {
-    return NextResponse.json({ error: 'Recherche introuvable' }, { status: 404 });
+    return apiError('introuvable', 404, 'Recherche introuvable');
   }
 
   return NextResponse.json(searchQueryFromRow(data as SearchQueryRow));

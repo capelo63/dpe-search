@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { apiError, logServerError } from '@/lib/api-error';
 
 const bodySchema = z
   .object({
@@ -27,21 +28,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const json = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Statut invalide' }, { status: 400 });
+    return apiError('validation', 400, 'Statut invalide');
   }
 
   let supabase;
   try {
     supabase = await getSupabaseServerClient();
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    logServerError('api/candidates/status', err);
+    return apiError('indisponible', 500);
   }
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return NextResponse.json({ error: 'Authentification requise' }, { status: 401 });
+    return apiError('authentification', 401);
   }
 
   const { data, error } = await supabase
@@ -51,10 +53,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .select('id');
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    logServerError('api/candidates/status mise à jour', error);
+    return apiError('indisponible', 500);
   }
   if (!data || data.length === 0) {
-    return NextResponse.json({ error: 'Candidat introuvable' }, { status: 404 });
+    return apiError('introuvable', 404, 'Candidat introuvable');
   }
 
   return NextResponse.json({ ok: true });

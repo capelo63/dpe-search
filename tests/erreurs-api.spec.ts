@@ -1,0 +1,50 @@
+import { test, expect } from '@playwright/test';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiError, logServerError, API_ERROR_MESSAGES } from '../lib/api-error';
+
+// Les routes API ne renvoient au client que des messages génériques avec un code court ; le détail reste dans les journaux.
+
+test('apiError : message générique et code stable', async () => {
+  const res = apiError('indisponible', 500);
+  expect(res.status).toBe(500);
+  expect(await res.json()).toEqual({ error: API_ERROR_MESSAGES.indisponible, code: 'indisponible' });
+  const notFound = apiError('introuvable', 404, 'Recherche introuvable');
+  expect(await notFound.json()).toEqual({ error: 'Recherche introuvable', code: 'introuvable' });
+  expect(Object.keys(API_ERROR_MESSAGES).sort()).toEqual(['authentification', 'indisponible', 'introuvable', 'limite', 'validation']);
+});
+
+test('logServerError : le détail va au journal, jamais dans la réponse', async () => {
+  const lines: string[] = [];
+  const original = console.error;
+  console.error = (...a: unknown[]) => void lines.push(a.join(' '));
+  try {
+    logServerError('api/test', { code: '23505', message: 'duplicate key value violates unique constraint "dpe_candidate_pkey"' });
+  } finally {
+    console.error = original;
+  }
+  expect(lines.join('\n')).toContain('23505');
+  expect(lines.join('\n')).toContain('dpe_candidate_pkey');
+  const body = JSON.stringify(await apiError('indisponible', 500).json());
+  expect(body).not.toContain('dpe_candidate_pkey');
+});
+
+function routeFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? routeFiles(p) : n === 'route.ts' ? [p] : [];
+  });
+}
+
+test('aucune route API ne renvoie un message interne ni le détail de validation', () => {
+  const files = routeFiles(join(process.cwd(), 'app', 'api'));
+  expect(files.length).toBeGreaterThan(4);
+  for (const f of files) {
+    const src = readFileSync(f, 'utf8');
+    // Un `.message` d'erreur ou un `flatten()` / `issues` passé à NextResponse.json / Response.json ou à apiError.
+    const jsonCalls = src.match(/(?:NextResponse|Response)\.json\([\s\S]*?\)\s*[;,)]/g) ?? [];
+    for (const call of jsonCalls) {
+      expect(call, `${f} : détail interne dans une réponse`).not.toMatch(/\.message\b|flatten\(\)|\.issues\b/);
+    }
+  }
+});
