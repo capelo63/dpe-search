@@ -1,26 +1,9 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { cspHeaderName } from '@/lib/csp-mode';
+import { isPublicPath, shouldFailClosed } from '@/lib/public-paths';
 import { SUPABASE_COOKIE_OPTIONS } from '@/lib/cookie-options';
 import { isCrossOrigin, needsOriginCheck } from '@/lib/request-origin';
-
-// Routes accessibles sans session. Le reste de l'app est protégé par
-// défaut (préparation de l'ouverture à des utilisateurs tiers) — en
-// particulier /shortlist/*, /historique et les routes /api/queries*,
-// /api/candidates*, qui exigent toujours une session. /recherche (le parcours
-// de questions) est public, cf. isPublicPath.
-// `/` (landing publique) + pages légales/info : un visiteur déconnecté doit
-// pouvoir les consulter sans être redirigé vers /login (seul l'envoi de la
-// recherche, géré côté client par HomeHero, exige une session).
-const PUBLIC_PATHS = ['/', '/login', '/auth/callback', '/auth/confirm', '/logout', '/mentions-legales', '/confidentialite', '/cgu', '/conditions-utilisation', '/contact', '/comment-ca-marche', '/api/communes', '/api/contact', '/robots.txt', '/sitemap.xml', '/manifest.webmanifest'];
-
-function isPublicPath(pathname: string, search = ''): boolean {
-  // Le parcours /recherche (récap, questions, détails) est public : on peut y arriver depuis une
-  // capture, un texte collé ou à la main sans compte. Seul le lancement (POST /api/queries, protégé)
-  // exige une session. « Modifier la recherche » (?queryId=) charge une recherche enregistrée : session requise.
-  if (pathname === '/recherche') return !new URLSearchParams(search).has('queryId');
-  return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-}
 
 // CSP générée par requête (nonce) plutôt que statiquement dans next.config —
 // nécessaire pour autoriser les scripts inline que Next.js génère lui-même
@@ -116,10 +99,14 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anonKey) {
-    // Pas de credentials (ex. session Claude Code online sans Supabase, voir
-    // .env.example) : impossible de vérifier une session, on laisse passer
-    // plutôt que de bloquer tout accès à l'app dans cet environnement — les
-    // routes API elles-mêmes échouent proprement (500) faute de config.
+    // Configuration Supabase absente : impossible de vérifier une session. En production (et en preview), les
+    // chemins non publics sont refusés (503) plutôt qu'ouverts ; les pages publiques restent servies.
+    // Seul `next dev` (session de développement sans Supabase, voir .env.example) laisse tout passer.
+    if (shouldFailClosed(process.env.NODE_ENV, request.nextUrl.pathname, request.nextUrl.search)) {
+      return withCsp(
+        new NextResponse('Service momentanément indisponible.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '60' } })
+      );
+    }
     return response;
   }
 
