@@ -188,6 +188,21 @@ export const CONFIDENTIALITE = {
       ),
     },
     {
+      id: 'formulaire-contact',
+      title: 'Formulaire de contact',
+      body: (
+        <UL>
+          <Dt><B>Données :</B> ton adresse e-mail et le contenu de ton message (le sujet choisi dans la liste). Aucun nom n'est demandé. Aucun message n'est enregistré dans la base de l'application : il part par e-mail.</Dt>
+          <Dt><B>Finalité :</B> te répondre.</Dt>
+          <Dt><B>Base légale :</B> notre intérêt légitime à répondre aux demandes qui nous sont adressées.</Dt>
+          <Dt><B>Destinataires :</B> la boîte <Contact /> et notre prestataire d'envoi d'e-mails, Brevo.</Dt>
+          <Dt><B>Conservation :</B> jusqu'à {LEGAL.contactRetentionMonths} mois après la dernière réponse.</Dt>
+          <Dt><B>Protection contre les abus :</B> ton adresse IP sert uniquement à limiter le nombre d'envois par heure ; elle est gardée en mémoire du serveur pendant cette heure, jamais enregistrée. Un compteur anonyme (la seule date de chaque envoi) limite le nombre total d'envois par jour.</Dt>
+          <Dt><B>Droits :</B> voir « Tes droits » ci-dessous.</Dt>
+        </UL>
+      ),
+    },
+    {
       id: 'ce-que-nous-ne-faisons-pas',
       title: 'Ce que nous ne faisons pas',
       body: (
@@ -205,7 +220,7 @@ export const CONFIDENTIALITE = {
           <UL>
             <Dt>Vercel Inc. (États-Unis) : hébergement de l'application.</Dt>
             <Dt>Supabase (base de données et authentification) : données hébergées dans la région de {LEGAL.supabaseRegion}.</Dt>
-            <Dt>Brevo (France) : envoi des e-mails de connexion. Le service de messagerie peut compter les clics sur le lien de connexion.</Dt>
+            <Dt>Brevo (France) : envoi des e-mails de connexion et des messages du formulaire de contact. Le service de messagerie peut compter les clics sur le lien de connexion.</Dt>
             <Dt>IGN (Géoplateforme, data.geopf.fr) : fond de carte. Il reçoit l'adresse IP de ton navigateur quand la carte se charge.</Dt>
             {LEGAL.offrePayante && <Dt>Stripe : paiement des abonnements.</Dt>}
           </UL>
@@ -224,6 +239,7 @@ export const CONFIDENTIALITE = {
           <Dt>Compte, recherches et choix : tant que le compte existe, puis effacement dans un délai d'un mois après la demande de suppression.</Dt>
           {LEGAL.suppressionInactivite && <Dt>Compte inactif : suppression après 24 mois sans connexion, après préavis par e-mail.</Dt>}
           <Dt>Journaux techniques : selon la durée proposée par l'hébergeur, au plus 12 mois.</Dt>
+          <Dt>Messages du formulaire de contact : jusqu'à {LEGAL.contactRetentionMonths} mois après la dernière réponse.</Dt>
           {LEGAL.offrePayante && <Dt>Factures : 10 ans (obligation comptable).</Dt>}
         </UL>
       ),

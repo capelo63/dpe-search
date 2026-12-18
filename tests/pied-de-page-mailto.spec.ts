@@ -8,7 +8,8 @@ test('contact : mailto configuré par variable d’environnement, pages légales
   await expect(contact).toHaveAttribute('href', 'mailto:contact@example.test');
 
   await page.goto('/contact');
-  await expect(page.getByRole('link', { name: 'contact@example.test' })).toHaveAttribute('href', 'mailto:contact@example.test');
+  // La page /contact (formulaire) affiche toujours l'adresse de repli de l'éditeur (lib/legal.ts), quelle que soit la variable.
+  await expect(page.getByTestId('contact-fallback').getByRole('link', { name: 'contact@whereislebien.fr' })).toHaveAttribute('href', 'mailto:contact@whereislebien.fr');
 
   // Indexation ouverte : les pages légales sont indexables et dans le sitemap ; /contact reste hors sitemap.
   for (const path of ['/mentions-legales', '/confidentialite', '/cgu']) {

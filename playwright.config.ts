@@ -76,6 +76,9 @@ export default defineConfig({
         NEXT_DIST_DIR: '.next-resultats',
         // Nouvel essai espacé après un 429 BDNB : délai court en test.
         BDNB_RETRY_DELAY_MS: '40',
+        // Formulaire de contact : faux Brevo (redirigé vers le faux backend) et compteur d'envois (faux Supabase).
+        BREVO_API_KEY: 'test-brevo-key',
+        SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
       },
     },
   ],
@@ -95,7 +98,7 @@ export default defineConfig({
     },
     {
       name: 'resultats-mock',
-      testMatch: ['titre-resultats.spec.ts', 'resultats.spec.ts', 'reprise.spec.ts', 'carte-sans-coordonnees.spec.ts', 'surface-seule.spec.ts', 'finitions.spec.ts'],
+      testMatch: ['titre-resultats.spec.ts', 'resultats.spec.ts', 'reprise.spec.ts', 'carte-sans-coordonnees.spec.ts', 'surface-seule.spec.ts', 'finitions.spec.ts', 'contact.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3921' },
     },
     // Audit mobile (360 / 390 px) sur le faux backend : tests/audit-mobile.spec.ts.
@@ -111,7 +114,7 @@ export default defineConfig({
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts', 'france-fondations.spec.ts', 'france-parcours.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts', 'france-fondations.spec.ts', 'france-parcours.spec.ts', 'contact-api.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

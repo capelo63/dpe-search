@@ -12,6 +12,7 @@ const PAGES = [
   ['mentions légales', '/mentions-legales'],
   ['politique de confidentialité', '/confidentialite'],
   ['CGU', '/cgu'],
+  ['contact', '/contact'],
   ['confirmation de connexion', '/auth/confirm?token_hash=valide-abcdefghijklmnop&type=email&next=%2F'],
 ] as const;
 

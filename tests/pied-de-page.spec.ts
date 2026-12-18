@@ -27,8 +27,7 @@ for (const [path, title] of LEGAL) {
     const res = await page.goto(path);
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-    if (path === '/contact') await expect(page.getByTestId('legal-placeholder')).toHaveText('Page en cours de rédaction.');
-    else await expect(page.getByTestId('legal-page')).toBeVisible();
+    await expect(page.getByTestId(path === '/contact' ? 'contact-page' : 'legal-page')).toBeVisible();
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
     await expect(page).toHaveTitle(`${title} — Where is le bien ?`);
     await page.getByRole('link', { name: /Retour à l'accueil/ }).click();

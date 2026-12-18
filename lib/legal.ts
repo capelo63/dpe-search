@@ -19,6 +19,8 @@ export const LEGAL = {
   tva: 'TVA non applicable, art. 293 B du CGI',
   bdnbMillesime: '2026-02.b',
   supabaseRegion: 'Paris (France)',
+  /** Conservation des messages du formulaire de contact, en mois après la dernière réponse. ⚠️ Valeur à confirmer par l'éditeur. */
+  contactRetentionMonths: 12,
 
   // --- Inconnus : tant qu'ils sont `null`, les passages concernés ne sont pas affichés ---
   /** Date de « Dernière mise à jour » (ex. « 15 décembre 2026 »). */

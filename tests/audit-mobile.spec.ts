@@ -37,6 +37,7 @@ const SCREENS: Screen[] = [
   { name: 'type-de-bien', open: async (p) => { await p.goto('/recherche'); await p.getByTestId('type-maison').waitFor(); } },
   { name: 'questions', open: async (p) => { await p.goto('/recherche?step=conso'); await p.getByRole('heading', { level: 1 }).waitFor(); } },
   { name: 'lieu-suggestions', open: async (p) => { await p.goto('/recherche?step=lieu'); await p.locator('input[role="combobox"]').fill('saint'); await p.locator('[role="option"]').first().waitFor(); } },
+  { name: 'contact', open: async (p) => { await p.goto('/contact'); await p.getByTestId('contact-form').waitFor(); } },
   { name: 'detail-recherche', open: async (p) => { await p.goto('/recherche?step=details'); await p.getByRole('heading', { level: 1 }).waitFor(); await p.locator('summary').first().click().catch(() => {}); } },
   { name: 'edition', auth: true, open: async (p) => { await p.goto('/recherche?queryId=q-boisson&step=edition'); await p.getByTestId('edit-search').waitFor(); } },
   { name: 'reprise', auth: true, open: async (p) => { await p.route('**/api/queries', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); await new Promise((x) => setTimeout(x, 20_000)); await r.fallback(); }); await seed(p, RESUME_DRAFT); await p.goto('/recherche?connecte=1'); await p.getByTestId('reprise-screen').waitFor(); } },
@@ -67,7 +68,7 @@ function audit() {
 
   // Éléments hors de l'écran (hors canevas de la carte).
   for (const el of Array.from(document.body.querySelectorAll('*'))) {
-    if (el.closest('.maplibregl-canvas-container, svg, script, style, noscript, nextjs-portal, [hidden]')) continue;
+    if (el.closest('.maplibregl-canvas-container, svg, script, style, noscript, nextjs-portal, [hidden], [data-honeypot]')) continue; // [data-honeypot] : champ piège du formulaire de contact, hors écran exprès
     if (!visible(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.right > vw + 1 || r.left < -1) issues.push(`hors écran (${Math.round(r.left)}→${Math.round(r.right)} / ${vw}) : ${desc(el)}`);
@@ -86,7 +87,7 @@ function audit() {
   // Cibles tactiles ≥ 44 px (liens en ligne dans un texte exemptés ; champ fichier masqué ignoré).
   const sel = 'a[href], button, input:not([type=hidden]):not([type=file]), select, textarea, summary, [role=button], [role=tab]';
   for (const el of Array.from(document.querySelectorAll(sel))) {
-    if (el.closest('nextjs-portal, [hidden]')) continue;
+    if (el.closest('nextjs-portal, [hidden], [data-honeypot]')) continue;
     if (!visible(el)) continue;
     const cs = getComputedStyle(el);
     if (el.tagName === 'A' && cs.display === 'inline') continue;
