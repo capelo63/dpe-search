@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { cspHeaderName } from '@/lib/csp-mode';
 
 // Routes accessibles sans session. Le reste de l'app est protégé par
 // défaut (préparation de l'ouverture à des utilisateurs tiers) — en
@@ -78,9 +79,9 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   // s'exécute en dev, y compris les tests Playwright qui tournent sur
   // `next dev`, cf. docs/testing-conventions.md). Aucune perte de sécurité
   // réelle : le dev local n'est jamais exposé publiquement.
-  const isProduction = process.env.NODE_ENV === 'production';
+  const cspName = cspHeaderName(process.env.NODE_ENV, process.env.VERCEL_ENV);
   const nonce = crypto.randomUUID().replace(/-/g, '');
-  const csp = isProduction ? buildCsp(nonce) : null;
+  const csp = cspName ? buildCsp(nonce) : null;
 
   // x-pathname : relayé dans les headers de la requête (pas juste la
   // réponse) pour que les Server Components en aval (ex. AppHeader, qui n'a
@@ -91,11 +92,12 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   requestHeaders.set('x-pathname', request.nextUrl.pathname);
   if (csp) {
     requestHeaders.set('x-nonce', nonce);
-    requestHeaders.set('Content-Security-Policy', csp);
+    // Next.js lit le nonce dans cet en-tête de requête (Content-Security-Policy ou sa variante Report-Only).
+    requestHeaders.set(cspName!, csp);
   }
 
   function withCsp(res: NextResponse): NextResponse {
-    if (csp) res.headers.set('Content-Security-Policy', csp);
+    if (csp) res.headers.set(cspName!, csp);
     return res;
   }
 
