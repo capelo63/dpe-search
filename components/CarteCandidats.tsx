@@ -4,11 +4,10 @@ import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { ScoredCandidate } from '@/lib/scoring';
-import { toTitleCase, streetOnly, hasStreetNumber } from '@/lib/format-address';
-import { COPY } from '@/lib/copy';
-import { initialMapCenter } from '@/lib/map-center';
+import { popupHtml } from '@/lib/carte-popup';
+import { hasStreetNumber } from '@/lib/format-address';
 import { hasMapPosition } from '@/lib/geo-france';
-import { anneeAffichee } from '@/lib/annee-affichee';
+import { initialMapCenter } from '@/lib/map-center';
 
 // Tuiles IGN Plan v2, Géoplateforme, licence ouverte — aucune clé requise.
 // ⚠️ Piège vérifié empiriquement (curl direct, tuiles réelles récupérées) :
@@ -17,37 +16,7 @@ import { anneeAffichee } from '@/lib/annee-affichee';
 // pointe vers des Y qui n'existent pas dès qu'on dépasse le zoom ~8-9 (404
 // systématique) — testé et confirmé : la carte reste vide avec 'tms'.
 const IGN_TILES_URL = 'https://data.geopf.fr/tms/1.0.0/GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2/{z}/{x}/{y}.png';
-const IGN_ATTRIBUTION = '© <a href="https://www.ign.fr/" target="_blank" rel="noreferrer">IGN</a>';
-
-function popupHtml(c: ScoredCandidate, rank: number): string {
-  const streetView =
-    hasMapPosition(c)
-      ? `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c.latitude},${c.longitude}`
-      : null;
-  // URL de recherche Pappers Immobilier construite à partir de l'adresse —
-  // pattern non vérifié par curl (contrairement à BAN/ADEME/BDNB), à confirmer.
-  const approx = !hasStreetNumber(c.adresse);
-  const adresse = toTitleCase(streetOnly(c.adresse)) + (approx ? ` ${COPY.results.noNumberSuffix}` : '');
-  const pappers = `https://immobilier.pappers.fr/recherche?q=${encodeURIComponent(adresse)}`;
-
-  return `
-    <div style="font-family:inherit;font-size:13px;line-height:1.5;min-width:190px;color:#14213D">
-      <div style="font-weight:800;margin-bottom:4px">${rank}. ${escapeHtml(adresse)}</div>
-      ${approx ? `<div style="font-style:italic">${escapeHtml(COPY.results.approxPosition)}</div>` : ''}
-      <div>DPE ${escapeHtml(c.consoEp?.toString() ?? '–')} kWh/m²/an · ${escapeHtml(c.emissionGes?.toString() ?? '–')} kgCO2/m²/an</div>
-      <div>Nb niveaux : ${c.bdnbNbNiveau ?? '–'} · Nb lots : ${c.bdnbNbLots ?? '–'} · ${anneeAffichee(c)?.kind === 'periode' ? 'Période' : 'Année'} : ${escapeHtml(anneeAffichee(c)?.value ?? '–')}</div>
-      <div style="margin-top:6px;display:flex;gap:10px">
-        ${streetView ? `<a href="${streetView}" target="_blank" rel="noreferrer">Street View</a>` : ''}
-        <a href="${pappers}" target="_blank" rel="noreferrer">Pappers</a>
-      </div>
-    </div>
-  `;
-}
-
-function escapeHtml(s: string): string {
-  const map: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  return s.replace(/[&<>"']/g, (c) => map[c]);
-}
+const IGN_ATTRIBUTION = '© <a href="https://www.ign.fr/" target="_blank" rel="noopener noreferrer">IGN</a>';
 
 /**
  * Pin numéroté (ordre de la liste de résultats) : le n°1 (meilleur classé)
