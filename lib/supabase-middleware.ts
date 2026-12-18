@@ -1,6 +1,8 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { cspHeaderName } from '@/lib/csp-mode';
+import { SUPABASE_COOKIE_OPTIONS } from '@/lib/cookie-options';
+import { isCrossOrigin, needsOriginCheck } from '@/lib/request-origin';
 
 // Routes accessibles sans session. Le reste de l'app est protégé par
 // défaut (préparation de l'ouverture à des utilisateurs tiers) — en
@@ -73,6 +75,14 @@ function buildCsp(nonce: string): string {
  * Supabase dashboard associée.
  */
 export async function updateSession(request: NextRequest): Promise<NextResponse> {
+  // Contrôle d'origine des POST sensibles (anti-CSRF) : Origin présent et d'un autre hôte → 403 ; absent → on laisse passer.
+  if (needsOriginCheck(request.method, request.nextUrl.pathname)) {
+    const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+    if (isCrossOrigin(request.headers.get('origin'), host)) {
+      return NextResponse.json({ error: 'Origine de la requête refusée', code: 'origine' }, { status: 403 });
+    }
+  }
+
   // CSP seulement en production : `next dev` (Fast Refresh/HMR) injecte ses
   // propres scripts inline et un client WebSocket que cette CSP stricte
   // bloque entièrement (testé : avec elle active, aucun JS client ne
@@ -114,6 +124,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   }
 
   const supabase = createServerClient(url, anonKey, {
+    cookieOptions: SUPABASE_COOKIE_OPTIONS,
     cookies: {
       getAll() {
         return request.cookies.getAll();
