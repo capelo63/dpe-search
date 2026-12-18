@@ -1,10 +1,27 @@
+# Dépendances
 node_modules/
+
+# Sorties de build de Next.js (y compris les dossiers distDir des tests et du débogage : .next-prod, .next-authcode, .next-dbg…)
 .next/
-.next-resultats/
-.env.local
-.vercel
+.next-*/
+out/
 *.tsbuildinfo
+
+# Variables d'environnement : jamais commitées, seul l'exemple l'est
+.env*
+!.env.example
+
+# Hébergeur et sorties de tests
+.vercel
 test-results/
 playwright-report/
-.next-prod/
-.next-authcode/
+blob-report/
+coverage/
+
+# Journaux et fichiers de l'éditeur / du système
+*.log
+npm-debug.log*
+.DS_Store
+
+# Fichiers régénérés à chaque next dev / build : ne jamais commiter (voir CLAUDE.md et scripts/restore-generated.sh).
+# tsconfig.json et next-env.d.ts restent suivis à leur état commité ; ils ne sont pas ignorés.
