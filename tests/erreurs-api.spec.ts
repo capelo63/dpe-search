@@ -48,3 +48,18 @@ test('aucune route API ne renvoie un message interne ni le détail de validation
     }
   }
 });
+
+import { logId, sha256Hex, logSnippet } from '../lib/log-id';
+import { createHash } from 'node:crypto';
+
+test('journaux : identifiant tronqué (8 premiers caractères du SHA-256), jamais en clair', () => {
+  for (const s of ['', 'abc', '75056_1234_00012', 'é'.repeat(100), 'x'.repeat(1000)]) {
+    expect(sha256Hex(s)).toBe(createHash('sha256').update(s).digest('hex'));
+  }
+  const id = '63113_0123_00004';
+  expect(logId(id)).toHaveLength(8);
+  expect(logId(id)).toBe(createHash('sha256').update(id).digest('hex').slice(0, 8));
+  expect(logId(id)).not.toContain('63113');
+  expect(logId(null)).toBe('-');
+  expect(logSnippet('x'.repeat(500)).length).toBeLessThan(205);
+});

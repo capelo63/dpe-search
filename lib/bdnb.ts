@@ -1,3 +1,4 @@
+import { logId, logSnippet } from './log-id';
 // Voir docs/api-notes.md pour le détail des pièges (colonnes non filtrables,
 // timeout sur clé d'adresse seule, nb_log vs nb_log_rnc) découverts pendant
 // la vérification API.
@@ -58,7 +59,7 @@ export function normalizeBdnbLine(line: RawBdnbLine): BdnbEnrichment {
 
   if (nbNiveau != null && nbNiveau > MAX_PLAUSIBLE_NB_NIVEAU) {
     console.warn(
-      `[lib/bdnb] nb_niveau=${nbNiveau} rejeté pour ${line.batiment_groupe_id} ` +
+      `[lib/bdnb] nb_niveau=${nbNiveau} rejeté pour ${logId(line.batiment_groupe_id)} ` +
         `(> ${MAX_PLAUSIBLE_NB_NIVEAU}, probable extraction géométrique BDNB corrompue) — remplacé par null.`
     );
     nbNiveau = null;
@@ -379,7 +380,7 @@ export async function enrichBuildingsDetailed(
   // échec n'empêche pas les autres : ses clés seules sont « échec » (« réessaie »), jamais « absent ».
   const lookupBatch = async (items: Item[]): Promise<void> => {
     const bans = items.map((i) => i.identifiantBan);
-    const label = `${items.length} clé(s) dont ${bans[0]}`;
+    const label = `${items.length} clé(s) dont ${logId(bans[0])}`;
     if (state.rateLimited) {
       failAll(items, { status: 'failed', rateLimited: true, message: 'BDNB 429 : limite atteinte, requête non envoyée' });
       return;
@@ -419,7 +420,7 @@ export async function enrichBuildingsDetailed(
             for (const it of items) await lookupBatch([it]);
             return;
           }
-          console.warn(`[lib/bdnb] clé refusée (HTTP ${err.status}) pour identifiant_ban=${bans[0]} : traitée comme « pas de données »`);
+          console.warn(`[lib/bdnb] clé refusée (HTTP ${err.status}) pour la clé ${logId(bans[0])} : traitée comme « pas de données »`);
           failAll(items, { status: 'rejected', httpStatus: err.status, message: e.message });
           return;
         }
@@ -431,7 +432,7 @@ export async function enrichBuildingsDetailed(
             continue;
           }
         }
-        console.warn(`[lib/bdnb] enrichissement échoué pour ${label} : ${e.message}`);
+        console.warn(`[lib/bdnb] enrichissement échoué pour ${label} : ${logSnippet(e.message)}`);
         failAll(items, { status: 'failed', rateLimited: false, message: e.message });
         return;
       }

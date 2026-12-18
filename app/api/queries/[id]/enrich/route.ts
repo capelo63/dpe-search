@@ -7,6 +7,7 @@ import { planEnrichment } from '@/lib/enrich-plan';
 
 import type { ScoringQuery } from '@/lib/scoring';
 import { apiError, logServerError } from '@/lib/api-error';
+import { logId, logSnippet } from '@/lib/log-id';
 
 // Durée maximale (secondes) : 60 s = plafond du plan Hobby de Vercel (sans Fluid Compute). Les requêtes BDNB sont limitées
 // à 15 s chacune et l'appel entier à un budget de 40 s (BDNB_BUDGET_MS) : il rend la main avant la coupure.
@@ -123,7 +124,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .eq('identifiant_ban', t.identifiantBan as string)
       .select('*');
     if (error) {
-      console.error(`[api/queries/enrich] enregistrement impossible pour ${t.identifiantBan} : ${error.message}`);
+      console.error(`[api/queries/enrich] enregistrement impossible pour ${logId(t.identifiantBan)} : ${logSnippet(error.message)}`);
       failed += 1;
       continue;
     }

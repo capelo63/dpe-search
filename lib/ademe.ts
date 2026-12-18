@@ -4,6 +4,7 @@ import { inseeCodesForPostalCode } from './communes';
 import { MARSEILLE_CODES_POSTAUX } from './arrondissements';
 import type { TypeBien } from '@/types/dpe';
 import { readingRangeClause } from './reading-window';
+import { logId } from './log-id';
 
 // Voir docs/api-notes.md pour le détail des pièges (WAF, champ de filtre
 // retenu, taille de page) découverts pendant la vérification API.
@@ -129,7 +130,7 @@ function sanitizeSurfaceHabitable(value: number | null, numeroDpe: string, porte
   if (portee === 'immeuble') return value != null && value > 0 && value <= MAX_SURFACE_IMMEUBLE ? value : null;
   if (value != null && Math.round(value) > MAX_PLAUSIBLE_SURFACE_HABITABLE) {
     console.warn(
-      `[lib/ademe] surface_habitable=${value} rejetée pour ${numeroDpe} ` +
+      `[lib/ademe] surface_habitable=${value} rejetée pour ${logId(numeroDpe)} ` +
         `(> ${MAX_PLAUSIBLE_SURFACE_HABITABLE} m², probable aberration) — remplacée par null.`
     );
     return null;
