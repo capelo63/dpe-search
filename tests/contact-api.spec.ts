@@ -13,7 +13,8 @@ type World = {
   counterStatus: number;
   insertStatus: number;
   counterBody: string;
-  db: { method: string; path: string; headers: Record<string, string> }[];
+  db: { method: string; path: string; query: string; headers: Record<string, string> }[];
+  noContentRange: boolean;
   brevoCalls: { headers: Record<string, string>; body: Record<string, unknown> }[];
   inserts: string[];
 };
@@ -24,7 +25,7 @@ let world: World;
 let seq = 0;
 
 function install(over: Partial<World> = {}) {
-  world = { count: 0, brevoStatus: 201, brevoThrows: false, counterStatus: 200, insertStatus: 201, counterBody: '{"message":"down"}', db: [], brevoCalls: [], inserts: [], ...over };
+  world = { count: 0, brevoStatus: 201, brevoThrows: false, counterStatus: 200, insertStatus: 201, counterBody: '{"message":"down"}', db: [], noContentRange: false, brevoCalls: [], inserts: [], ...over };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.hostname === 'api.brevo.com') {
@@ -33,7 +34,7 @@ function install(over: Partial<World> = {}) {
       return new Response('{"code":"x","message":"secret-echo"}', { status: world.brevoStatus });
     }
     if (url.pathname.startsWith('/rest/v1/')) {
-      world.db.push({ method: init?.method ?? 'GET', path: url.pathname, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+      world.db.push({ method: init?.method ?? 'GET', path: url.pathname, query: url.search, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
     }
     if (url.pathname.endsWith('/rest/v1/dpe_contact_envoi')) {
       if (init?.method === 'POST') {
@@ -41,7 +42,8 @@ function install(over: Partial<World> = {}) {
         return new Response(null, { status: world.insertStatus });
       }
       if (world.counterStatus !== 200) return new Response(world.counterBody, { status: world.counterStatus });
-      return new Response(null, { status: 200, headers: { 'content-range': world.count ? `0-${world.count - 1}/${world.count}` : '*/0' } });
+      if (world.noContentRange) return new Response('[]', { status: 200 });
+      return new Response('[]', { status: world.count ? 206 : 200, headers: { 'content-range': world.count ? `0-0/${world.count}` : '*/0' } });
     }
     throw new Error(`appel réseau inattendu : ${url.href}`);
   }) as typeof fetch;
@@ -339,17 +341,50 @@ test('échec d’écriture du compteur : journalisé de la même façon (statut,
   expect(out).not.toContain('MSG-ECRITURE-88');
 });
 
-test('requête de comptage : schéma public, table dpe_contact_envoi, HEAD avec total exact, clé dans apikey ; insertion en Content-Profile public', async () => {
+test('requête de comptage : appel REST direct, apikey seule (jamais Authorization), schéma public, table dpe_contact_envoi, une ligne demandée, total exact', async () => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_0123456789abcdef';
   install({ count: 3 });
   expect((await post(form())).status).toBe(200);
   const [read, write] = world.db;
-  expect(read.method).toBe('HEAD');
+  expect(read.method).toBe('GET');
   expect(read.path).toBe('/rest/v1/dpe_contact_envoi');
+  expect(read.query).toMatch(/^\?select=envoye_le&envoye_le=gte\.\d{4}-\d{2}-\d{2}T/);
   expect(read.headers['accept-profile']).toBe('public');
-  expect(read.headers.prefer).toContain('count=exact');
+  expect(read.headers.prefer).toBe('count=exact');
+  expect(read.headers['range-unit']).toBe('items');
+  expect(read.headers.range).toBe('0-0');
   expect(read.headers.apikey).toBe('sb_secret_0123456789abcdef');
+  expect(read.headers.authorization).toBeUndefined();
   expect(write.method).toBe('POST');
   expect(write.path).toBe('/rest/v1/dpe_contact_envoi');
   expect(write.headers['content-profile']).toBe('public');
+  expect(write.headers.prefer).toBe('return=minimal');
+  expect(write.headers.apikey).toBe('sb_secret_0123456789abcdef');
+  expect(write.headers.authorization).toBeUndefined();
+  expect(world.inserts).toEqual(['{}']);
+  // Aucun client supabase-js : l'URL est celle de NEXT_PUBLIC_SUPABASE_URL, sans en-tête x-client-info.
+  expect(read.headers['x-client-info']).toBeUndefined();
+});
+
+test('total lu dans Content-Range : « */0 » (table vide), « 0-0/12 » ; en-tête absent → refus (échec fermé) avec journal', async () => {
+  install({ count: 12 });
+  expect((await post(form())).status).toBe(200);
+  install({ count: 0 });
+  expect((await post(form())).status).toBe(200);
+  install({ count: 5, noContentRange: true });
+  const res = { status: 0 };
+  const out = await capture(async () => void (res.status = (await post(form())).status));
+  expect(res.status).toBe(503);
+  expect(out).toContain('Content-Range absent');
+});
+
+test('403 de la passerelle (réponse vide) : journalisé « HTTP 403, code -, message - » avec la nature de la clé, 503, rien d’envoyé', async () => {
+  process.env.SUPABASE_SERVICE_ROLE_KEY = `sb_secret_${'k'.repeat(31)}`;
+  install({ counterStatus: 403, counterBody: '' });
+  const res = { status: 0 };
+  const out = await capture(async () => void (res.status = (await post(form({ message: 'MSG-403-55' }))).status));
+  expect(res.status).toBe(503);
+  expect(out).toContain('lecture impossible : HTTP 403, code -, message « - », indication « - » ; clé sb_secret_…, 41 caractères');
+  expect(out).not.toContain('MSG-403-55');
+  expect(world.brevoCalls).toHaveLength(0);
 });

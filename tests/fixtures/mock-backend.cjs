@@ -501,6 +501,8 @@ http
       return send(res, 201, { messageId: '<test@brevo>' });
     }
     if (p === '/rest/v1/dpe_contact_envoi') {
+      // Comme la passerelle Supabase réelle observée : une clé secrète envoyée aussi en Authorization est refusée (403 vide).
+      if (req.headers.authorization || !req.headers.apikey) { res.statusCode = 403; return res.end(); }
       if (contact.counterDown) return send(res, 500, { message: 'compteur indisponible' });
       if (req.method === 'POST') { contact.sent.push(new Date().toISOString()); return send(res, 201, null); }
       const since = (u.searchParams.get('envoye_le') || '').match(/gte\.(.+)/)?.[1] || '';
