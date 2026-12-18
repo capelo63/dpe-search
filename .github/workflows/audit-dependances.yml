@@ -10,9 +10,6 @@ permissions:
 jobs:
   npm-audit:
     runs-on: ubuntu-latest
-    # Non bloquant au début : des alertes connues restent ouvertes (dépendances qui demandent une mise à jour majeure).
-    # Retirer `continue-on-error` pour rendre le contrôle obligatoire.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,4 +17,26 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm audit --omit=dev
+      # Non bloquant pour l'instant : des alertes connues restent ouvertes (dépendances qui demandent une mise à jour
+      # majeure). Le job reste vert, mais les alertes sont rendues visibles (avertissement + résumé du job).
+      # On repassera en mode bloquant (npm audit --omit=dev --audit-level=high, sans « || true ») quand maplibre-gl,
+      # zod et le postcss embarqué par Next auront été traités.
+      - name: npm audit (production)
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev > audit-report.txt 2>&1
+          status=$?
+          cat audit-report.txt
+          if [ "$status" -ne 0 ]; then
+            count=$(npm audit --omit=dev --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).metadata.vulnerabilities.total)}catch{console.log("?")}})')
+            echo "::warning::npm audit --omit=dev : ${count} alerte(s) sur les dépendances de production (code de sortie ${status}). Voir le résumé du job."
+            {
+              echo "## npm audit --omit=dev : ${count} alerte(s)"
+              echo
+              echo '```'
+              cat audit-report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
