@@ -1,10 +1,12 @@
 import { LEGAL } from '@/lib/legal';
 import type { ContactInput } from '@/lib/contact';
+import { buildContactMail } from '@/lib/contact-mail';
 
 // Envoi du message par l'API transactionnelle Brevo (https://developers.brevo.com/reference/sendtransacemail).
 // Clé : BREVO_API_KEY (variable d'environnement serveur, jamais NEXT_PUBLIC_). Expéditeur : BREVO_SENDER_EMAIL
 // (adresse validée dans Brevo ; contact@whereislebien.fr par défaut). Destinataire : la boîte de contact.
-// Le message part en TEXTE BRUT (textContent, jamais htmlContent) : aucune interprétation HTML.
+// Courrier en deux versions (lib/contact-mail.ts) : htmlContent sobre et textContent ; tout ce que le visiteur a saisi y est
+// échappé, jamais interprété comme du HTML.
 // Rien du message n'est journalisé : une erreur ne remonte que son statut HTTP.
 
 const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
@@ -18,13 +20,11 @@ export class ContactSendError extends Error {
   }
 }
 
-/** Retire les sauts de ligne et caractères de contrôle d'une valeur placée dans un en-tête (sujet). */
-const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-
 export async function sendContactMail(input: ContactInput): Promise<void> {
   const apiKey = process.env.BREVO_API_KEY?.trim();
   if (!apiKey) throw new ContactSendError(null);
   const sender = process.env.BREVO_SENDER_EMAIL?.trim() || LEGAL.contact;
+  const mail = buildContactMail(input);
   let res: Response;
   try {
     res = await fetch(BREVO_URL, {
@@ -34,8 +34,9 @@ export async function sendContactMail(input: ContactInput): Promise<void> {
         sender: { name: LEGAL.siteName, email: sender },
         to: [{ email: LEGAL.contact }],
         replyTo: { email: input.email },
-        subject: oneLine(`[Contact] ${input.subject}`),
-        textContent: `Sujet : ${input.subject}\nDe : ${input.email}\n\n${input.message}`,
+        subject: mail.subject,
+        htmlContent: mail.html,
+        textContent: mail.text,
       }),
       signal: AbortSignal.timeout(10_000),
     });

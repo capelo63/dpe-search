@@ -89,8 +89,9 @@ test('envoi : confirmation, courrier vers la boîte de contact avec l’e-mail e
   expect(mails[0].to).toEqual([{ email: 'contact@whereislebien.fr' }]);
   expect(mails[0].replyTo).toEqual({ email: 'lecteur@example.test' });
   expect(mails[0].subject).toBe('[Contact] Problème technique');
-  expect(mails[0].textContent).toContain('<b>gras</b>'); // texte brut, jamais interprété
-  expect(mails[0].htmlContent).toBeUndefined();
+  expect(mails[0].textContent).toContain('<b>gras</b>'); // version texte : telle quelle
+  expect(mails[0].htmlContent).toContain('&lt;b&gt;gras&lt;/b&gt;'); // version HTML : échappée, jamais interprétée
+  expect(mails[0].htmlContent).not.toContain('<b>gras</b>');
   const st = await state(page);
   expect(st.count).toBe(1);
   expect(st.apiKeys).toEqual(['test-brevo-key']);

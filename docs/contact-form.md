@@ -12,6 +12,8 @@ Le message part **par e-mail** vers `contact@whereislebien.fr` (API transactionn
 
 Jamais de préfixe `NEXT_PUBLIC_` : ces valeurs ne doivent pas atteindre le navigateur. Et jouer une fois `supabase/migrations/20261217_dpe_contact_envoi.sql` dans le SQL Editor Supabase.
 
+**Le `grant select, insert … to service_role` de la migration est nécessaire.** La clé secrète (rôle `service_role`) contourne la RLS, mais **pas les droits SQL** de la table : sans ce `grant`, PostgREST répond **HTTP 403, code `42501`** (« permission denied for table dpe_contact_envoi »), le compteur est illisible et le formulaire refuse d'envoyer. Le `revoke all … from anon, authenticated` reste : ces deux rôles n'ont aucun accès. Table déjà créée sans le `grant` : jouer seulement `grant select, insert on table public.dpe_contact_envoi to service_role;`.
+
 Brevo n'était jusqu'ici branché que côté Supabase (SMTP des e-mails de connexion) : le code n'avait aucune clé d'API. La clé d'API est donc nouvelle ; elle partage le **quota d'envoi du compte Brevo** avec les e-mails de connexion, d'où le plafond ci-dessous.
 
 ## Chaîne de contrôles (dans l'ordre)
@@ -24,7 +26,11 @@ Brevo n'était jusqu'ici branché que côté Supabase (SMTP des e-mails de conne
 6. **Plafond global : 30 envois par 24 h glissantes** (ci-dessous).
 7. Envoi Brevo, puis une ligne dans le compteur.
 
-Aucune interprétation HTML : le message part en `textContent` (jamais `htmlContent`) ; l'interface affiche la confirmation, jamais le message.
+### Courrier reçu (`lib/contact-mail.ts`)
+
+Deux versions envoyées à Brevo : `htmlContent` (sobre, styles en ligne, une seule colonne de 600 px au plus, lisible sur mobile) et `textContent`. Objet : `[Contact] <sujet>`. Contenu : en-tête « Nouveau message depuis le formulaire de contact de Where is le bien ? », blocs libellés **Sujet**, **E-mail du visiteur** (lien `mailto`), **Date et heure (Paris)** (fuseau `Europe/Paris`), puis le **Message** dans un encadré avec ses retours à la ligne (`<br>` en HTML, sauts de ligne en texte), et la ligne « Réponds directement à cet e-mail : ta réponse partira vers le visiteur » (le `Reply-To` est l'e-mail du visiteur).
+
+**Échappement** : tout ce que le visiteur a saisi (e-mail, sujet, message) est échappé (`& < > " '`) avant d'entrer dans le HTML, y compris dans l'attribut `href` du `mailto` ; le message est échappé avant l'insertion des `<br>`. La version texte garde le texte tel quel (un lecteur de courrier ne l'interprète pas). Le sujet est figé par la liste et l'e-mail refuse espaces, sauts de ligne, guillemets et chevrons : aucun en-tête ni attribut ne peut être ajouté. Le courrier ne contient rien de plus que le sujet, l'e-mail, le message et la date d'envoi : pas d'adresse IP. L'interface affiche la confirmation, jamais le message.
 
 Réponses : `{ ok: true }`, ou `{ error, message }` avec `error` ∈ `invalid` (400, `fields`), `too_fast` (400), `rate_limited` (429), `daily_cap` (429), `unavailable` (503), `send_failed` (502). Chaque message d'erreur invite à écrire à `contact@whereislebien.fr`, affiché en lien `mailto` sous le formulaire.
 
@@ -56,7 +62,7 @@ Champs avec `<label>`, erreurs reliées aux champs (`aria-invalid`, `aria-descri
 
 ## Tests
 
-`tests/contact-api.spec.ts` (route appelée directement, faux Brevo et faux compteur : envoi, honeypot, délai, validation, limite IP, plafond, compteur en panne, service non configuré, Brevo en erreur, aucune fuite dans les journaux) et `tests/contact.spec.ts` (page, pré-remplissage, compteur, clavier, bout en bout contre le faux backend). Aucun envoi réel.
+`tests/contact-api.spec.ts` (route appelée directement, faux Brevo et faux compteur : envoi, courrier HTML et texte (échappement, retours à la ligne, date de Paris), honeypot, délai, validation, limite IP, plafond, compteur en panne, service non configuré, Brevo en erreur, aucune fuite dans les journaux) et `tests/contact.spec.ts` (page, pré-remplissage, compteur, clavier, bout en bout contre le faux backend). Aucun envoi réel.
 
 ## Données personnelles
 

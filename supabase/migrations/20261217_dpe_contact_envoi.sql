@@ -17,3 +17,7 @@ alter table public.dpe_contact_envoi enable row level security;
 -- Aucune policy : avec la RLS activée, anon et authenticated ne voient ni n'écrivent rien. On retire aussi les droits
 -- (ceinture et bretelles : une policy ajoutée par erreur plus tard n'ouvrirait pas la table sans un nouveau grant).
 revoke all on table public.dpe_contact_envoi from anon, authenticated;
+
+-- La clé « service role » contourne la RLS mais PAS les droits SQL de la table : sans ce grant, PostgREST répond
+-- HTTP 403, code 42501 (« permission denied for table dpe_contact_envoi »). Droits minimaux : lire (compter) et insérer.
+grant select, insert on table public.dpe_contact_envoi to service_role;

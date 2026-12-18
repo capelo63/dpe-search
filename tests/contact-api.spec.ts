@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { POST } from '../app/api/contact/route';
 import { resetIpLimit } from '../lib/contact-guard';
+import { parisDateTime } from '../lib/contact-mail';
 import { CONTACT_DAILY_CAP, CONTACT_IP_LIMIT, CONTACT_MESSAGE_MAX, CONTACT_MIN_FILL_MS, CONTACT_SUBJECTS } from '../lib/contact';
 
 // Route POST /api/contact appelée directement, avec un fetch simulé : faux Brevo et faux compteur Supabase
@@ -74,7 +75,7 @@ const post = (body: unknown, ip = `10.0.0.${++seq}`) =>
   POST(new Request('http://localhost/api/contact', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify(body) }));
 const json = async (r: Response) => (await r.json()) as Record<string, unknown>;
 
-test('envoi : un seul courrier Brevo, vers la boîte de contact, e-mail de l’utilisateur en Reply-To, clé dans l’en-tête, texte brut', async () => {
+test('envoi : un seul courrier Brevo, vers la boîte de contact, e-mail de l’utilisateur en Reply-To, clé dans l’en-tête, texte et HTML', async () => {
   const res = await post(form({ subject: 'Mes données personnelles' }));
   expect(res.status).toBe(200);
   expect(await json(res)).toEqual({ ok: true });
@@ -86,7 +87,7 @@ test('envoi : un seul courrier Brevo, vers la boîte de contact, e-mail de l’u
   expect((body.sender as { email: string }).email).toBe('contact@whereislebien.fr');
   expect(body.subject).toBe('[Contact] Mes données personnelles');
   expect(String(body.textContent)).toContain('Bonjour, une question sur les résultats.');
-  expect('htmlContent' in body).toBe(false);
+  expect(typeof body.htmlContent).toBe('string');
 });
 
 test('BREVO_SENDER_EMAIL : expéditeur configurable', async () => {
@@ -95,12 +96,72 @@ test('BREVO_SENDER_EMAIL : expéditeur configurable', async () => {
   expect((world.brevoCalls[0].body.sender as { email: string }).email).toBe('noreply@whereislebien.fr');
 });
 
-test('aucune interprétation HTML : le message part tel quel en texte brut, jamais en htmlContent', async () => {
-  const html = '<script>alert(1)</script> <b>gras</b> &amp; <img src=x onerror=y>';
-  expect((await post(form({ message: html }))).status).toBe(200);
+test('aucune interprétation HTML : <script> et guillemets du message, du sujet envoyé et de l’e-mail sont échappés dans la version HTML ; la version texte garde le texte tel quel', async () => {
+  const msg = `<script>alert("x")</script> <b>gras</b> & 'simple' "double" <img src=x onerror=y>`;
+  expect((await post(form({ message: msg }))).status).toBe(200);
   const { body } = world.brevoCalls[0];
-  expect(String(body.textContent)).toContain(html);
-  expect(Object.keys(body)).not.toContain('htmlContent');
+  const html = String(body.htmlContent);
+  expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &lt;b&gt;gras&lt;/b&gt; &amp; &#39;simple&#39; &quot;double&quot; &lt;img src=x onerror=y&gt;');
+  expect(html).not.toContain('<script');
+  expect(html).not.toContain('<b>gras');
+  expect(html).not.toContain('<img');
+  expect(String(body.textContent)).toContain(msg); // texte brut : jamais interprété par un lecteur de courrier
+});
+
+test('e-mail du visiteur échappé dans le HTML (lien mailto et texte) ; il ne peut ajouter ni en-tête ni attribut', async () => {
+  // Adresses valides mais aux caractères sensibles : « & » et « = » sont permis, « " < > » ne le sont pas (refusées par la validation).
+  expect((await post(form({ email: 'a&b=c@example.test' }))).status).toBe(200);
+  const html = String(world.brevoCalls[0].body.htmlContent);
+  expect(html).toContain('<a href="mailto:a&amp;b=c@example.test"');
+  expect(html).toContain('>a&amp;b=c@example.test</a>');
+  expect(html).not.toContain('a&b=c');
+  for (const email of ['x@y.test"onmouseover="z', 'x@y.test\r\nBcc: v@w.test', '<b>@y.test', 'x@y.test>']) {
+    expect((await post(form({ email }))).status, email).toBe(400);
+  }
+  expect(world.brevoCalls).toHaveLength(1);
+  expect(world.brevoCalls[0].body.replyTo).toEqual({ email: 'a&b=c@example.test' });
+});
+
+test('courrier : deux versions (HTML et texte), objet « [Contact] <sujet> », blocs libellés, aide à la réponse, Reply-To inchangé', async () => {
+  expect((await post(form({ email: 'lecteur@example.test', subject: 'Problème technique', message: 'Bonjour,\nla carte ne s’affiche pas.' }))).status).toBe(200);
+  const { body } = world.brevoCalls[0];
+  expect(body.subject).toBe('[Contact] Problème technique');
+  expect(body.replyTo).toEqual({ email: 'lecteur@example.test' });
+  expect(body.to).toEqual([{ email: 'contact@whereislebien.fr' }]);
+  const html = String(body.htmlContent);
+  const text = String(body.textContent);
+  expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+  for (const v of [html, text]) {
+    expect(v).toContain('Nouveau message depuis le formulaire de contact de Where is le bien ?');
+    expect(v).toContain('Réponds directement à cet e-mail : ta réponse partira vers le visiteur.');
+    expect(v).toContain('Problème technique');
+    expect(v).toContain('lecteur@example.test');
+  }
+  for (const label of ['Sujet', 'E-mail du visiteur', 'Date et heure (Paris)', 'Message']) expect(html).toContain(`>${label}</p>`);
+  expect(html).toContain('<a href="mailto:lecteur@example.test"');
+  expect(html).toContain('max-width:600px'); // une seule colonne, lisible sur mobile
+  expect(text).toMatch(/Date et heure \(Paris\) : .+ \d{4} à \d{2}:\d{2}/);
+  // Rien de plus que ce qui était déjà envoyé : ni adresse IP, ni autre donnée.
+  expect(html).not.toContain('10.0.0.');
+  expect(text).not.toContain('10.0.0.');
+});
+
+test('retours à la ligne du message conservés : <br> dans le HTML, sauts de ligne dans le texte (\\r\\n normalisés)', async () => {
+  expect((await post(form({ message: 'ligne 1\r\nligne 2\n\nligne 4 <i>x</i>' }))).status).toBe(200);
+  const { body } = world.brevoCalls[0];
+  expect(String(body.htmlContent)).toContain('ligne 1<br>ligne 2<br><br>ligne 4 &lt;i&gt;x&lt;/i&gt;');
+  expect(String(body.textContent)).toContain('Message :\nligne 1\nligne 2\n\nligne 4 <i>x</i>\n');
+});
+
+test('date et heure à Paris : heure d’hiver (UTC+1) et d’été (UTC+2)', () => {
+  expect(parisDateTime(new Date('2026-12-18T13:30:00Z'))).toBe('vendredi 18 décembre 2026 à 14:30');
+  expect(parisDateTime(new Date('2026-07-01T10:00:00Z'))).toBe('mercredi 1 juillet 2026 à 12:00');
+});
+
+test('le courrier ne contient que ce qui était déjà envoyé (sujet, e-mail, message, date) : pas d’IP, pas d’en-têtes de la requête', async () => {
+  await post(form({ message: 'bonjour' }), '203.0.113.77');
+  const all = JSON.stringify(world.brevoCalls[0].body);
+  expect(all).not.toContain('203.0.113.77');
 });
 
 test('en-têtes : un saut de ligne dans les champs ne peut pas injecter d’en-tête (sujet figé par la liste, e-mail validé)', async () => {
