@@ -3,11 +3,14 @@ import { z } from 'zod';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { candidateFromRow, searchQueryFromRow, type CandidateRow, type SearchQueryRow } from '@/lib/db';
 import { enrichBuildingsDetailed, targetKey } from '@/lib/bdnb';
+import { premierDuMoisSuivant } from '@/lib/quota-format';
 import { planEnrichment } from '@/lib/enrich-plan';
 
 import type { ScoringQuery } from '@/lib/scoring';
 import { apiError, logServerError } from '@/lib/api-error';
 import { logId, logSnippet } from '@/lib/log-id';
+import { liberer, lireAffinagesRestants, reserverAffinageHeure, reserverAffinageRecherche, reserverVoirBatimentHeure, type Reservation } from '@/lib/quota';
+import { AFFINAGES_PAR_RECHERCHE } from '@/lib/limites';
 
 // Durée maximale (secondes) : 60 s = plafond du plan Hobby de Vercel (sans Fluid Compute). Les requêtes BDNB sont limitées
 // à 15 s chacune et l'appel entier à un budget de 40 s (BDNB_BUDGET_MS) : il rend la main avant la coupure.
@@ -79,7 +82,49 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const empty = { updated: [] as CandidateRow[], requests: 0, found: 0, absent: 0, failed: 0, rateLimited: false, noNumber: plan.noNumber };
   if (plan.targets.length === 0) return NextResponse.json(empty);
 
-  const { outcomes, requests, rateLimited } = await enrichBuildingsDetailed(plan.targets, { typeBien: q.typeBien });
+  // Limites d'affinage (compteurs partagés, lib/quota.ts) : on RÉSERVE avant d'appeler la BDNB, on rembourse si rien n'a été
+  // demandé à la BDNB (résultats servis par le cache, échec avant tout appel, plafond global). « Voir le bâtiment » (une seule
+  // adresse) ne consomme que sa propre limite horaire, plus large.
+  const reserved: { portee: string; cle: string; reservation: Reservation }[] = [];
+  const refundAll = async () => {
+    for (const r of reserved.splice(0)) await liberer(r.portee, r.cle, r.reservation.periode);
+  };
+  if (parsed.data.candidateId) {
+    const heure = await reserverVoirBatimentHeure(user.id);
+    if (!heure) return apiError('indisponible', 503);
+    if (!heure.ok) return apiError('trop_rapide', 429, undefined, { reessayerDans: heure.reessayerDans ?? 3600 });
+  } else {
+    const parRecherche = await reserverAffinageRecherche(id);
+    if (!parRecherche) return apiError('indisponible', 503);
+    if (!parRecherche.ok) {
+      return apiError('quota_epuise', 429, `Tu as utilisé les ${AFFINAGES_PAR_RECHERCHE} affinages de cette recherche.`, { affinagesRestants: 0 });
+    }
+    reserved.push({ portee: 'affinage_recherche', cle: id, reservation: parRecherche });
+    const parHeure = await reserverAffinageHeure(user.id);
+    if (!parHeure) {
+      await refundAll();
+      return apiError('indisponible', 503);
+    }
+    if (!parHeure.ok) {
+      await refundAll();
+      return apiError('trop_rapide', 429, 'Beaucoup d\'affinages en peu de temps. Réessaie dans un instant.', { reessayerDans: parHeure.reessayerDans ?? 3600 });
+    }
+    reserved.push({ portee: 'affinage_heure', cle: user.id, reservation: parHeure });
+  }
+
+  let result;
+  try {
+    result = await enrichBuildingsDetailed(plan.targets, { typeBien: q.typeBien });
+  } catch (err) {
+    await refundAll();
+    throw err;
+  }
+  const { outcomes, requests, rateLimited, plafondGlobal } = result;
+  // Rien demandé à la BDNB (cache, ou plafond global atteint avant toute requête) : l'affinage n'est pas décompté.
+  if (requests === 0) await refundAll();
+  if (plafondGlobal && requests === 0) {
+    return apiError('plafond_global', 503, undefined, { renouvellement: plafondGlobal.renouvellement ?? premierDuMoisSuivant() });
+  }
 
   const now = new Date().toISOString();
   const updated: CandidateRow[] = [];
@@ -133,5 +178,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     updated.push(...((data ?? []) as CandidateRow[]));
   }
 
-  return NextResponse.json({ updated, requests, found, absent, failed, rateLimited, noNumber: false });
+  const affinagesRestants = parsed.data.candidateId ? undefined : await lireAffinagesRestants(id);
+  return NextResponse.json({
+    updated, requests, found, absent, failed, rateLimited, noNumber: false,
+    ...(plafondGlobal ? { plafondGlobal: true, renouvellement: plafondGlobal.renouvellement ?? premierDuMoisSuivant() } : {}),
+    ...(affinagesRestants != null ? { affinagesRestants } : {}),
+  });
 }

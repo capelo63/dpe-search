@@ -3,7 +3,7 @@ import { communesForPostalCode, inseeCodesForPostalCode, isKnownPostalCode, post
 import { communeLabel, normalizeSearch } from '../lib/communes-text';
 import { allMarseille, MARSEILLE_CODES_POSTAUX } from '../lib/arrondissements';
 import { AdemeHttpError, MAX_ADEME_ROWS, searchDpeBySignature, searchDpeDetailed, typeClause, type RawAdemeLine } from '../lib/ademe';
-import { enrichBuilding, enrichBuildingsDetailed, inseeFromIdentifiantBan, pickBuilding, clearBdnbCache, type RawBdnbLine } from '../lib/bdnb';
+import { setBdnbReserver, enrichBuilding, enrichBuildingsDetailed, inseeFromIdentifiantBan, pickBuilding, clearBdnbCache, type RawBdnbLine } from '../lib/bdnb';
 import { planEnrichment } from '../lib/enrich-plan';
 import { newSearchQuerySchema, MAX_CODES_POSTAUX } from '../types/dpe';
 import { initialMapCenter } from '../lib/map-center';
@@ -13,6 +13,8 @@ import type { Candidate } from '../types/dpe';
 // type de bien), BDNB (INSEE du préfixe de la clé, bâtiment résidentiel), centre de carte. Aucun appel réseau : fetch est simulé.
 
 // --- Table codes postaux / communes -----------------------------------------------------------------------------------
+
+test.beforeEach(() => setBdnbReserver(async () => ({ ok: true }))); // plafond global testé dans quotas.spec.ts
 
 test('table : Paris, Lyon et Marseille gardent les INSEE d’arrondissement et un libellé « Ville Ne »', () => {
   expect(communesForPostalCode('75015')).toEqual([expect.objectContaining({ insee: '75115', label: 'Paris 15e' })]);

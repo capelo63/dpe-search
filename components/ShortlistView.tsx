@@ -31,8 +31,11 @@ function boundsOf(candidates: Candidate[]): FilterBounds {
   };
 }
 
-type EnrichState = 'idle' | 'loading' | 'error' | 'ratelimited' | 'done';
-type EnrichResponse = { updated: CandidateRow[]; requests: number; found: number; absent: number; failed: number; rateLimited: boolean; noNumber: boolean };
+type EnrichState = 'idle' | 'loading' | 'error' | 'ratelimited' | 'trop_rapide' | 'plafond' | 'epuise' | 'done';
+
+/** Refus de /enrich pour une limite : code, secondes à attendre, date de renouvellement (champs fournis par le serveur). */
+type EnrichRefus = { refus: { code: string; reessayerDans: number | null; renouvellement: string | null; affinagesRestants: number | null } };
+type EnrichResponse = { updated: CandidateRow[]; requests: number; found: number; absent: number; failed: number; rateLimited: boolean; noNumber: boolean; plafondGlobal?: boolean; renouvellement?: string; affinagesRestants?: number };
 
 /** Ancre de la première carte « Possible » (lien « Voir les « Possible » » des cartes confirmées sur la surface seule). */
 const POSSIBLES_ID = 'liste-possibles';
@@ -48,6 +51,9 @@ export function ShortlistView({
   truncatedTotal = null,
   communes = {},
   communeCenter = null,
+  recherchesRestantes = null,
+  affinagesRestantsInit = null,
+  affinagesLimite = 3,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -67,6 +73,12 @@ export function ShortlistView({
   communes?: Record<string, string>;
   /** Centre de la commune [lng, lat], calculé côté serveur : seulement quand aucun candidat n'est localisable. */
   communeCenter?: [number, number] | null;
+  /** Recherches gratuites restantes ce mois-ci (`null` : compteur illisible, rien n'est affiché). */
+  recherchesRestantes?: number | null;
+  /** Affinages restants sur cette recherche (`null` : inconnu, le serveur applique la limite de toute façon). */
+  affinagesRestantsInit?: number | null;
+  /** Affinages permis par recherche (valeur serveur, transmise par la page) : sert aux textes. */
+  affinagesLimite?: number;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -217,6 +229,8 @@ export function ShortlistView({
 
   // --- Données du bâtiment (BDNB) : à la demande seulement, jamais au chargement de la page. ---
   const [enrich, setEnrich] = useState<EnrichState>('idle');
+  const [affinagesRestants, setAffinagesRestants] = useState<number | null>(affinagesRestantsInit);
+  const [refus, setRefus] = useState<EnrichRefus['refus'] | null>(null);
   const [cardState, setCardState] = useState<Record<string, 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'absent'>>({});
   const inFlight = useRef(false);
   const pendingTargets = useMemo(() => planEnrichment(query, candidates).targets.length, [query, candidates]);
@@ -252,14 +266,27 @@ export function ShortlistView({
     setCandidates(next);
   }, []);
 
-  async function callEnrich(candidateId?: string): Promise<EnrichResponse | null> {
+  async function callEnrich(candidateId?: string): Promise<EnrichResponse | EnrichRefus | null> {
     try {
       const res = await fetch(`/api/queries/${query.id}/enrich`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(candidateId ? { candidateId } : {}),
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        const b = await res.json().catch(() => null);
+        if (b && ['quota_epuise', 'trop_rapide', 'plafond_global'].includes(b.code)) {
+          return {
+            refus: {
+              code: b.code,
+              reessayerDans: typeof b.reessayerDans === 'number' ? b.reessayerDans : null,
+              renouvellement: typeof b.renouvellement === 'string' ? b.renouvellement : null,
+              affinagesRestants: typeof b.affinagesRestants === 'number' ? b.affinagesRestants : null,
+            },
+          };
+        }
+        return null;
+      }
       return (await res.json()) as EnrichResponse;
     } catch {
       return null;
@@ -289,8 +316,15 @@ export function ShortlistView({
     const data = await callEnrich();
     inFlight.current = false;
     if (!data) return setEnrich('error');
+    if ('refus' in data) {
+      setRefus(data.refus);
+      if (data.refus.affinagesRestants != null) setAffinagesRestants(data.refus.affinagesRestants);
+      return setEnrich(data.refus.code === 'plafond_global' ? 'plafond' : data.refus.code === 'trop_rapide' ? 'trop_rapide' : 'epuise');
+    }
     mergeEnriched(data.updated);
-    setEnrich(data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : 'done');
+    if (typeof data.affinagesRestants === 'number') setAffinagesRestants(data.affinagesRestants);
+    if (data.plafondGlobal) setRefus({ code: 'plafond_global', reessayerDans: null, renouvellement: data.renouvellement ?? null, affinagesRestants: null });
+    setEnrich(data.plafondGlobal && data.requests === 0 ? 'plafond' : data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : 'done');
   }
 
   async function handleViewBuilding(group: CandidateGroup) {
@@ -304,6 +338,7 @@ export function ShortlistView({
         return v ? { ...rest, [id]: v } : rest;
       });
     if (!data) return settle('error');
+    if ('refus' in data) return settle(data.refus.code === 'trop_rapide' ? 'ratelimited' : 'error');
     mergeEnriched(data.updated);
     // Échec (panne, délai, limite) = « réessaie » ; réponse vide authentique de la BDNB = « pas de données », définitif.
     settle(data.rateLimited ? 'ratelimited' : data.failed > 0 ? 'error' : data.noNumber ? 'nonumber' : data.absent > 0 && data.found === 0 ? 'absent' : null);
@@ -358,6 +393,7 @@ export function ShortlistView({
             Nouvelle annonce
           </Button>
         </EmptyState>
+        <p data-testid="quota-sans-resultat" className="mt-4 text-center text-sm text-muted-foreground">{COPY.quota.sansResultat}</p>
       </div>
       </>
     );
@@ -410,6 +446,9 @@ export function ShortlistView({
         </p>
       )}
       {chips}
+      {recherchesRestantes != null && (
+        <p data-testid="quota-restantes" className="mt-3 text-sm text-muted-foreground">{COPY.quota.restantes(recherchesRestantes)}</p>
+      )}
     <div className="mt-6 space-y-6">
       <FiltresDynamiques
         bounds={bounds}
@@ -476,12 +515,29 @@ export function ShortlistView({
             <p data-testid="refine-criteria" className="font-bold">{COPY.results.refineCriteria(bdnbCriteria.map((c) => c.text), bdnbCriteria.every((c) => c.feminine) && bdnbCriteria.length === 1)}</p>
           )}
           {pendingTargets > 0 && !nothingToGain && (
-            <Button type="button" variant="secondary" data-testid="refine-button" onClick={handleRefine} disabled={enrich === 'loading'}>
-              {enrich === 'loading' ? COPY.results.refineLoading : COPY.results.refineButton}
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="refine-button"
+              onClick={handleRefine}
+              disabled={enrich === 'loading' || affinagesRestants === 0 || enrich === 'plafond'}
+            >
+              {enrich === 'loading'
+                ? COPY.results.refineLoading
+                : affinagesRestants === 0
+                  ? COPY.quota.affinagesEpuises(affinagesLimite)
+                  : affinagesRestants != null
+                    ? COPY.quota.affinerRestants(affinagesRestants)
+                    : COPY.results.refineButton}
             </Button>
           )}
           {enrich === 'loading' && <span data-testid="refine-loading" className="text-muted-foreground">{COPY.results.refineLoading}</span>}
           {enrich === 'error' && <p data-testid="bdnb-error" className="font-bold text-destructive">{COPY.results.buildingError}</p>}
+          {enrich === 'trop_rapide' && refus && <p data-testid="affinage-trop-rapide" className="font-bold text-destructive">{COPY.quota.tropRapide(refus.reessayerDans ?? 60)}</p>}
+          {enrich === 'epuise' && <p data-testid="affinage-epuise" className="font-bold text-destructive">{COPY.quota.affinagesEpuises(affinagesLimite)}</p>}
+          {(enrich === 'plafond' || (refus?.code === 'plafond_global' && enrich !== 'idle')) && (
+            <p data-testid="affinage-plafond" className="font-bold text-destructive">{COPY.quota.plafondGlobal(refus?.renouvellement ?? null)}</p>
+          )}
           {enrich === 'ratelimited' && <p data-testid="bdnb-ratelimited" className="font-bold text-destructive">{COPY.results.buildingRateLimited}</p>}
           {enrich === 'done' && pendingTargets === 0 && rankingChanged !== null && (
             <p data-testid="refine-done" data-ranking-changed={rankingChanged ? 'true' : 'false'}>

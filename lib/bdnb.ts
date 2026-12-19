@@ -1,4 +1,5 @@
 import { logId, logSnippet } from './log-id';
+import { reserverRequeteBdnb, type ReservationBdnb } from './quota';
 // Voir docs/api-notes.md pour le détail des pièges (colonnes non filtrables,
 // timeout sur clé d'adresse seule, nb_log vs nb_log_rnc) découverts pendant
 // la vérification API.
@@ -159,11 +160,35 @@ const BDNB_MAX_PAGES = 10;
 /** Clés d'adresse par lot (voir docs/api-notes.md « Regroupement des clés »). */
 export const BDNB_BATCH_SIZE = 5;
 
+/**
+ * Plafond mensuel global de requêtes BDNB atteint (ou compteur illisible : on ferme). Aucune requête n'est envoyée ;
+ * ce n'est PAS une erreur HTTP de la BDNB.
+ */
+export class BdnbQuotaError extends Error {
+  constructor(
+    public readonly raison: 'plafond' | 'illisible',
+    public readonly renouvellement: string | null
+  ) {
+    super(`BDNB : requête non envoyée (${raison === 'plafond' ? 'plafond mensuel atteint' : 'compteur illisible'})`);
+    this.name = 'BdnbQuotaError';
+  }
+}
+
+type BdnbReserver = () => Promise<ReservationBdnb>;
+let reserveBdnbRequest: BdnbReserver = reserverRequeteBdnb;
+/** Pour les tests unitaires seulement : remplace la réservation (null : rétablit celle de lib/quota.ts). */
+export function setBdnbReserver(fn: BdnbReserver | null): void {
+  reserveBdnbRequest = fn ?? reserverRequeteBdnb;
+}
+
 /** Lit toutes les pages (10 lignes) d'une requête triée : on s'arrête à la première page incomplète. */
 async function getAllPages<T>(url: URL, hardDeadline?: number, onRequest?: () => void): Promise<T[]> {
   const rows: T[] = [];
   for (let page = 0; page < BDNB_MAX_PAGES; page++) {
     if (page > 0) url.searchParams.set('offset', String(page * BDNB_PAGE_SIZE));
+    // Chaque requête HTTP (page, relance 57014 comprises) est réservée sur le plafond mensuel GLOBAL avant d'être envoyée.
+    const reservation = await reserveBdnbRequest();
+    if (!reservation.ok) throw new BdnbQuotaError(reservation.raison, reservation.renouvellement);
     onRequest?.();
     const body = (await getJson(url, hardDeadline)) as T[];
     const list = Array.isArray(body) ? body : [];
@@ -337,14 +362,14 @@ export const targetKey = (t: { codeInsee: string; identifiantBan: string | null 
 export async function enrichBuildingsDetailed(
   targets: EnrichmentTarget[],
   opts: EnrichOptions = {}
-): Promise<{ outcomes: Map<string, BdnbOutcome>; requests: number; rateLimited: boolean }> {
+): Promise<{ outcomes: Map<string, BdnbOutcome>; requests: number; rateLimited: boolean; plafondGlobal: { renouvellement: string | null } | null }> {
   const sleep = opts.sleep ?? defaultSleep;
   const baseDelay = opts.retryDelayMs ?? envRetryDelay();
   const maxRetries = opts.maxRetries ?? 2;
   const concurrency = Math.max(1, opts.concurrency ?? 5);
   const limit = opts.limit ?? BDNB_ENRICHMENT_LIMIT;
   const outcomes = new Map<string, BdnbOutcome>();
-  const state = { requests: 0, rateLimited: false };
+  const state = { requests: 0, rateLimited: false, plafondGlobal: null as { renouvellement: string | null } | null };
   const now = Date.now();
   const deadline = now + (opts.budgetMs ?? BDNB_BUDGET_MS);
   const typeBien = opts.typeBien ?? null;
@@ -381,6 +406,10 @@ export async function enrichBuildingsDetailed(
   const lookupBatch = async (items: Item[]): Promise<void> => {
     const bans = items.map((i) => i.identifiantBan);
     const label = `${items.length} clé(s) dont ${logId(bans[0])}`;
+    if (state.plafondGlobal) {
+      failAll(items, { status: 'failed', rateLimited: false, message: 'BDNB : plafond mensuel atteint, requête non envoyée' });
+      return;
+    }
     if (state.rateLimited) {
       failAll(items, { status: 'failed', rateLimited: true, message: 'BDNB 429 : limite atteinte, requête non envoyée' });
       return;
@@ -403,6 +432,12 @@ export async function enrichBuildingsDetailed(
         return;
       } catch (err) {
         const e = err as Error;
+        if (err instanceof BdnbQuotaError) {
+          // Plafond global (ou compteur illisible) : on n'insiste pas, les clés restantes ne sont pas demandées.
+          state.plafondGlobal = { renouvellement: err.renouvellement };
+          failAll(items, { status: 'failed', rateLimited: false, message: e.message });
+          return;
+        }
         if (err instanceof BdnbHttpError && err.status === 429) {
           if (attempt < maxRetries && !state.rateLimited) {
             await sleep(Math.min(err.retryAfterMs ?? baseDelay * (attempt + 1), RETRY_MAX_WAIT_MS));
@@ -447,7 +482,7 @@ export async function enrichBuildingsDetailed(
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, worker));
-  return { outcomes, requests: state.requests, rateLimited: state.rateLimited };
+  return { outcomes, requests: state.requests, rateLimited: state.rateLimited, plafondGlobal: state.plafondGlobal };
 }
 
 /**

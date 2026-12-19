@@ -336,6 +336,69 @@ function readBody(req) {
   });
 }
 
+
+// --- Faux compteurs (quotas) : mêmes fonctions RPC que supabase/migrations/20261219_quotas.sql (réservation atomique, remboursement,
+// lecture), avec une horloge SIMULÉE (`clock`) : la période (mois civil à Paris, heure, minute) est calculée ici, comme la base le fait.
+const quota = { counters: new Map(), clock: null, down: false, absent: false, downPortee: null, calls: [] };
+const quotaNow = () => (quota.clock ? new Date(quota.clock) : new Date());
+function paris(d) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(d).map((x) => [x.type, x.value])
+  );
+  return p;
+}
+function periodeDe(gran, d) {
+  const p = paris(d);
+  return { mois: `${p.year}-${p.month}`, jour: `${p.year}-${p.month}-${p.day}`, heure: `${p.year}-${p.month}-${p.day}T${p.hour}`, minute: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`, tout: 'all' }[gran];
+}
+function minuitParis(y, m, dd) {
+  for (const h of [2, 1]) {
+    const c = new Date(Date.UTC(y, m - 1, dd) - h * 3600e3);
+    const p = paris(c);
+    if (Number(p.day) === dd && p.hour === '00') return c;
+  }
+  return new Date(Date.UTC(y, m - 1, dd));
+}
+function finDe(gran, d) {
+  if (gran === 'tout') return null;
+  if (gran === 'minute') return new Date(Math.floor(d.getTime() / 60000) * 60000 + 60000);
+  if (gran === 'heure') return new Date(Math.floor(d.getTime() / 3600000) * 3600000 + 3600000);
+  const p = paris(d);
+  if (gran === 'jour') { const n = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day) + 1)); return minuitParis(n.getUTCFullYear(), n.getUTCMonth() + 1, n.getUTCDate()); }
+  const mo = Number(p.month) === 12 ? [Number(p.year) + 1, 1] : [Number(p.year), Number(p.month) + 1];
+  return minuitParis(mo[0], mo[1], 1);
+}
+function quotaMeta(gran) {
+  const d = quotaNow();
+  const fin = finDe(gran, d);
+  return { periode: periodeDe(gran, d), renouvellement: fin ? fin.toISOString() : null, reessayer_dans: fin ? Math.max(1, Math.ceil((fin - d) / 1000)) : null };
+}
+const quotaKey = (portee, cle, periode) => `${portee}|${cle}|${periode}`;
+function quotaRpc(fn, a) {
+  if (fn === 'reserver_compteur') {
+    const m = quotaMeta(a.p_granularite);
+    const k = quotaKey(a.p_portee, a.p_cle, m.periode);
+    const cur = quota.counters.get(k) || 0;
+    const ok = a.p_delta <= a.p_limite && cur + a.p_delta <= a.p_limite;
+    if (ok) quota.counters.set(k, cur + a.p_delta);
+    quota.calls.push({ fn, portee: a.p_portee, cle: a.p_cle, ok });
+    return [{ ok, valeur: ok ? cur + a.p_delta : cur, ...m }];
+  }
+  if (fn === 'liberer_compteur') {
+    const k = quotaKey(a.p_portee, a.p_cle, a.p_periode);
+    const v = Math.max((quota.counters.get(k) || 0) - a.p_delta, 0);
+    if (quota.counters.has(k)) quota.counters.set(k, v);
+    quota.calls.push({ fn, portee: a.p_portee, cle: a.p_cle });
+    return v;
+  }
+  if (fn === 'lire_compteur') {
+    const m = quotaMeta(a.p_granularite);
+    return [{ valeur: quota.counters.get(quotaKey(a.p_portee, a.p_cle, m.periode)) || 0, ...m }];
+  }
+  return null;
+}
+
 const stats = { tokenHashVerifications: 0, byHash: {} };
 const usedHashes = new Set();
 
@@ -382,6 +445,8 @@ http
     }
     if (p === '/ademe') {
       const qs = u.searchParams.get('qs') || '';
+      // Panne simulée de l'ADEME : signature à 7777 kWh/m²/an (tests de remboursement du quota).
+      if (/conso_5_usages_par_m2_ep:\[77(76|77)/.test(qs)) return send(res, 500, { message: 'panne simulée' });
       // Pagination (data-fair : `size`, curseur `after`, lien `next`) : une signature à 3000 kWh/m²/an renvoie 20 000 lignes
       // sur autant d'adresses distinctes, pour tester le plafond de lecture et l'alerte de liste tronquée.
       if (/conso_5_usages_par_m2_ep:\[2999/.test(qs)) {
@@ -482,6 +547,32 @@ http
     // --- Formulaire de contact : faux Brevo (POST /brevo, courriers gardés en mémoire) et faux compteur d'envois
     // (table dpe_contact_envoi : une date par envoi réussi). Pilotage : POST /__contact { count, brevoStatus, reset },
     // lecture : GET /__contact -> { count, mails }. Les tests filtrent les courriers par un marqueur unique.
+    // Commande de test des compteurs : horloge simulée, panne, migration absente, valeurs imposées, relevé.
+    if (p === '/__quota') {
+      if (req.method === 'POST') {
+        const b = (await readBody(req)) || {};
+        if (b.reset) { quota.counters.clear(); quota.clock = null; quota.down = false; quota.absent = false; quota.downPortee = null; quota.calls.length = 0; }
+        if ('clock' in b) quota.clock = b.clock;
+        if (typeof b.down === 'boolean') quota.down = b.down;
+        if (typeof b.absent === 'boolean') quota.absent = b.absent;
+        if ('downPortee' in b) quota.downPortee = b.downPortee; // panne d'un seul compteur (ex. « bdnb_global »)
+        if (b.set) { const gran = b.set.granularite || 'mois'; quota.counters.set(quotaKey(b.set.portee, b.set.cle, b.set.periode || quotaMeta(gran).periode), b.set.valeur); }
+        return send(res, 200, { ok: true });
+      }
+      const portee = u.searchParams.get('portee'), cle = u.searchParams.get('cle'), gran = u.searchParams.get('granularite') || 'mois';
+      if (portee) return send(res, 200, { valeur: quota.counters.get(quotaKey(portee, cle, quotaMeta(gran).periode)) || 0 });
+      return send(res, 200, { calls: quota.calls, counters: Object.fromEntries(quota.counters) });
+    }
+    if (p.startsWith('/rest/v1/rpc/')) {
+      // Comme la passerelle réelle : la clé secrète seule, en `apikey`, jamais en Authorization.
+      if (req.headers.authorization || !req.headers.apikey) { res.statusCode = 403; return res.end(); }
+      if (quota.absent) return send(res, 404, { code: 'PGRST202', message: 'Could not find the function public.' + p.split('/').pop() + ' in the schema cache', hint: null });
+      if (quota.down) return send(res, 500, { message: 'compteurs indisponibles' });
+      const args = (await readBody(req)) || {};
+      if (quota.downPortee && args.p_portee === quota.downPortee) return send(res, 500, { message: 'compteur indisponible' });
+      const out = quotaRpc(p.split('/').pop(), args);
+      return send(res, out === null ? 404 : 200, out);
+    }
     if (p === '/__contact') {
       if (req.method === 'POST') {
         const b = (await readBody(req)) || {};
@@ -570,4 +661,4 @@ http
     }
     send(res, 404, {});
   })
-  .listen(4010, '127.0.0.1');
+  .listen(Number(process.env.MOCK_PORT || 4010), '127.0.0.1');

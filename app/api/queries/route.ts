@@ -8,7 +8,9 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { isKnownPostalCode } from '@/lib/communes';
-import { checkRateLimit } from '@/lib/rate-limit';
+import { liberer, reserverRechercheMinute, reserverRechercheMois } from '@/lib/quota';
+import { limiteRecherchesMensuelle } from '@/lib/limites';
+import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { loadReusableBuildings, type ReusedBuilding } from '@/lib/building-reuse';
 import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, missingColumn, stripColumns } from '@/lib/optional-columns';
 import { apiError, logServerError } from '@/lib/api-error';
@@ -28,7 +30,7 @@ export const maxDuration = 60;
  * Session requise (401 sinon), user_id assigné automatiquement sur la query
  * créée depuis la session — jamais depuis le corps de la requête (cf.
  * newSearchQuerySchema, qui ne porte d'ailleurs aucun champ userId). Limite
- * de débit par utilisateur avant d'appeler ADEME/BDNB (cf. lib/rate-limit.ts).
+ * de débit par utilisateur avant d'appeler ADEME/BDNB (cf. lib/quota.ts).
  */
 export async function POST(request: Request) {
   let supabase;
@@ -46,12 +48,13 @@ export async function POST(request: Request) {
     return apiError('authentification', 401);
   }
 
-  const rateLimit = checkRateLimit(user.id);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { error: 'Trop de recherches, réessaie dans un instant.', code: 'limite' },
-      { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
-    );
+  // Limite de débit partagée entre instances : RECHERCHES_PAR_MINUTE par minute et par compte (lib/quota.ts).
+  const minute = await reserverRechercheMinute(user.id);
+  if (!minute) return apiError('indisponible', 503);
+  if (!minute.ok) {
+    return apiError('trop_rapide', 429, 'Trop de recherches en peu de temps. Réessaie dans un instant.', {
+      reessayerDans: minute.reessayerDans ?? 60,
+    });
   }
 
   const json = await request.json().catch(() => null);
@@ -81,6 +84,36 @@ export async function POST(request: Request) {
     );
   }
 
+  // Quota mensuel (par compte, mois civil à Paris) : on RÉSERVE d'abord (atomique, côté base : aucun envoi parallèle ne
+  // dépasse la limite), puis on rembourse si la recherche ne trouve aucun candidat ou échoue. Compteur illisible : on refuse.
+  const limite = limiteRecherchesMensuelle();
+  const reservation = await reserverRechercheMois(user.id);
+  if (!reservation) return apiError('indisponible', 503);
+  if (!reservation.ok) {
+    return apiError('quota_epuise', 429, 'Tu as utilisé tes recherches gratuites de ce mois-ci.', {
+      renouvellement: reservation.renouvellement,
+      limite,
+      utilisees: reservation.valeur,
+    });
+  }
+
+  const outcome: SearchOutcome = { counted: false, restantes: Math.max(0, limite - reservation.valeur) };
+  let response: Response;
+  try {
+    response = await executeSearch(supabase, user, input, outcome);
+  } catch (err) {
+    await liberer('recherche_mois', user.id, reservation.periode);
+    throw err;
+  }
+  if (!outcome.counted) await liberer('recherche_mois', user.id, reservation.periode);
+  return response;
+}
+
+type SearchOutcome = { counted: boolean; restantes: number };
+type SearchInput = ReturnType<typeof newSearchQuerySchema.parse>;
+
+/** Recherche proprement dite (ADEME, enregistrement). `outcome.counted` : vrai seulement si au moins un candidat est enregistré. */
+async function executeSearch(supabase: SupabaseClient, user: User, input: SearchInput, outcome: SearchOutcome): Promise<Response> {
   const surfaceMin =
     input.surfaceApprox != null ? input.surfaceApprox * (1 - input.surfaceTolerancePct / 100) : null;
   const surfaceMax =
@@ -225,13 +258,20 @@ export async function POST(request: Request) {
     }
   }
 
-  // TODO(quota) : brief refonte UI — "5 recherches gratuites par mois" sur /.
-  // Aucun quota n'est encore appliqué ici (pas d'objet de ce checkpoint UI).
-  // Quand il existera, une recherche qui ne retourne aucun candidat
-  // (ademeMatches.length === 0) ne doit pas être décomptée du quota.
+  // Décompté seulement si au moins un candidat est enregistré (0 résultat : remboursé par l'appelant).
+  outcome.counted = keptCandidates.length > 0;
+  const restantes = outcome.counted ? outcome.restantes : outcome.restantes + 1;
   // `totalAddresses` : adresses trouvées avant la limite des 100 meilleures.
   return NextResponse.json(
-    { queryId, candidateCount: keptCandidates.length, totalAddresses, ...(degraded.length ? { degraded } : {}), ...(ademeTruncated ? { truncated: ademeTruncated } : {}) },
+    {
+      queryId,
+      candidateCount: keptCandidates.length,
+      totalAddresses,
+      decompte: outcome.counted,
+      recherchesRestantes: restantes,
+      ...(degraded.length ? { degraded } : {}),
+      ...(ademeTruncated ? { truncated: ademeTruncated } : {}),
+    },
     { status: 201 }
   );
 }

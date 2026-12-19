@@ -6,8 +6,31 @@
 // propose des adresses probables.
 
 import { BIG_CITIES, bigCityOf } from './arrondissements';
+import { formatRenouvellement } from './quota-format';
 
 export const COPY = {
+  // Quotas : recherches gratuites du mois civil (Europe/Paris) et affinages (lib/limites.ts, docs/quotas.md).
+  quota: {
+    restantes: (n: number) => `Il te reste ${n} recherche${n > 1 ? 's' : ''} gratuite${n > 1 ? 's' : ''} ce mois-ci.`,
+    epuisees: (limite: number, renouvellement: string | null) =>
+      `Tu as utilisé tes ${limite} recherches gratuites.${renouvellement ? ` Elles reviennent le ${formatRenouvellement(renouvellement)}.` : ''}`,
+    recapUtilise: (n: number) =>
+      `Cette recherche utilisera 1 de tes ${n} recherches gratuites restantes. Elle n'est décomptée que si on trouve au moins une adresse.`,
+    recapDerniere: "C'est ta dernière recherche gratuite ce mois-ci.",
+    sansResultat: "Aucun résultat, cette recherche n'est pas décomptée.",
+    affinerRestants: (n: number) => `Affiner avec les données du bâtiment (${n} restant${n > 1 ? 's' : ''} sur cette recherche)`,
+    affinagesEpuises: (limite: number) => `Tu as utilisé les ${limite} affinages de cette recherche.`,
+    tropRapide: (secondes: number) => {
+      const minutes = Math.max(1, Math.ceil(secondes / 60));
+      return `Beaucoup d'affinages en peu de temps. Réessaie dans ${minutes} minute${minutes > 1 ? 's' : ''}.`;
+    },
+    plafondGlobal: (renouvellement: string | null) =>
+      `L'affinage est indisponible jusqu'au ${formatRenouvellement(renouvellement)} (forte demande). Les résultats restent disponibles avec les données ADEME.`,
+    rechercheTropRapide: (secondes: number) => {
+      const s = Math.max(1, Math.ceil(secondes));
+      return `Trop de recherches en peu de temps. Réessaie dans ${s} seconde${s > 1 ? 's' : ''}.`;
+    },
+  },
   home: {
     eyebrow: 'Pour les acheteurs et les curieux',
     // Le H1 et la réponse sont en anglais dans une page française : le
