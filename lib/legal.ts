@@ -31,6 +31,8 @@ export const LEGAL = {
   mediateur: null as { nom: string; coordonnees: string } | null,
   /** Quota mensuel de recherches mis en place (mention « compter ton quota mensuel » dans la politique de confidentialité). */
   quotaMensuel: true,
+  /** Vérification anti-robots (Cloudflare Turnstile) en place à la connexion : vraie seulement si la clé de site est configurée (docs/captcha.md). */
+  antiRobots: (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? '') !== '',
   /** Suppression automatique des comptes inactifs (24 mois, après préavis par e-mail) réellement en place. */
   suppressionInactivite: false,
   /** Offre payante lancée : active la partie « Offres », les données de paiement, Stripe, les factures. */
