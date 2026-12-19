@@ -26,3 +26,25 @@ test.describe('mode de la CSP selon l’environnement', () => {
     expect(cspHeaderName('development', 'preview')).toBeNull();
   });
 });
+
+import { buildCsp } from '../lib/csp';
+
+test.describe('contenu de la CSP', () => {
+  const directive = (csp: string, name: string) => csp.split('; ').find((d) => d.startsWith(`${name} `)) ?? '';
+  const csp = buildCsp('abc123');
+
+  test('worker-src et child-src autorisent blob: (worker de MapLibre) et gardent l’origine, pour l’OCR', () => {
+    expect(directive(csp, 'worker-src')).toBe("worker-src 'self' blob:");
+    expect(directive(csp, 'child-src')).toBe("child-src 'self' blob:");
+  });
+  test('carte : tuiles IGN dans img-src et connect-src, styles en ligne, rien d’ouvert à tous', () => {
+    expect(directive(csp, 'img-src')).toContain('https://data.geopf.fr');
+    expect(directive(csp, 'img-src')).toContain('blob:');
+    expect(directive(csp, 'connect-src')).toContain('https://data.geopf.fr');
+    expect(directive(csp, 'style-src')).toContain("'unsafe-inline'");
+    expect(csp).not.toMatch(/ \*[ ;]|https:(?=[ ;]|$)/);
+    expect(directive(csp, 'script-src')).toContain("'nonce-abc123'");
+    expect(directive(csp, 'script-src')).not.toContain('blob:');
+    expect(csp).toContain("frame-ancestors 'none'");
+  });
+});
