@@ -109,6 +109,21 @@ export default defineConfig({
         SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
       },
     },
+    // Serveur avec la vérification anti-robots ACTIVÉE (clé de site factice ; le script Cloudflare est remplacé par un script
+    // simulé dans les tests, aucun accès réseau) et la connexion par code, pour tests/captcha.spec.ts.
+    {
+      command: 'npx next dev -p 3924',
+      url: 'http://localhost:3924',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:4010',
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
+        NEXT_PUBLIC_AUTH_CODE_ENABLED: 'true',
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'test-site-key-not-real',
+        NEXT_DIST_DIR: '.next-captcha',
+      },
+    },
   ],
   projects: [
     {
@@ -141,13 +156,18 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3923' },
     },
     {
+      name: 'captcha',
+      testMatch: ['captcha.spec.ts'],
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3924' },
+    },
+    {
       name: 'auth-code-on',
       testMatch: ['login-code.spec.ts', 'lien-confirm.spec.ts', 'indexation-ouverte.spec.ts', 'pied-de-page-mailto.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3922' },
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts', 'france-fondations.spec.ts', 'france-parcours.spec.ts', 'contact-api.spec.ts', 'carte-popup.spec.ts', 'en-tetes.spec.ts', 'erreurs-api.spec.ts', 'csrf-origine.spec.ts', 'middleware-ferme.spec.ts', 'quotas-schema.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts', 'france-fondations.spec.ts', 'france-parcours.spec.ts', 'contact-api.spec.ts', 'carte-popup.spec.ts', 'en-tetes.spec.ts', 'erreurs-api.spec.ts', 'csrf-origine.spec.ts', 'middleware-ferme.spec.ts', 'quotas-schema.spec.ts', 'captcha-off.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

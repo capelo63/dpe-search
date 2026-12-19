@@ -19,6 +19,7 @@ const LOGIN_MESSAGES = {
   'lien-autre-navigateur': COPY.login.otherBrowser,
   'lien-autre-navigateur-sans-code': COPY.login.otherBrowserNoCode,
   'code-invalide': COPY.login.codeInvalid,
+  'captcha': COPY.login.captchaFailed,
 } as const satisfies Record<string, string>;
 
 export type LoginMessageKey = keyof typeof LOGIN_MESSAGES;
@@ -39,7 +40,9 @@ export function resolveLoginMessage(key: string | null): string | null {
  * générique — jamais le texte technique de l'erreur.
  */
 export function sendErrorMessageKey(err: unknown): LoginMessageKey {
-  const e = err as { status?: number; code?: string } | null;
+  const e = err as { status?: number; code?: string; message?: string } | null;
+  // Vérification anti-robots refusée par Supabase (code `captcha_failed`) : message dédié, le widget est relancé.
+  if (e?.code === 'captcha_failed' || (typeof e?.message === 'string' && /captcha/i.test(e.message))) return 'captcha';
   if (
     e?.status === 429 ||
     e?.code === 'over_email_send_rate_limit' ||

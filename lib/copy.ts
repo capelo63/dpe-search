@@ -330,6 +330,10 @@ export const COPY = {
 
 
   login: {
+    // Vérification anti-robots (Cloudflare Turnstile) : docs/captcha.md.
+    captchaVerifying: 'Vérification en cours…',
+    captchaFailed: "La vérification n'a pas pu se faire. Désactive ton bloqueur de contenu ou réessaie.",
+    captchaRetry: 'Réessayer',
     rateLimited: 'Patiente une minute avant de redemander un lien.',
     sendFailed: 'Impossible d’envoyer le lien pour le moment. Réessaie dans un instant.',
     // Lien ouvert dans un autre navigateur que celui de la demande (cookie PKCE absent).

@@ -47,4 +47,15 @@ test.describe('contenu de la CSP', () => {
     expect(directive(csp, 'script-src')).not.toContain('blob:');
     expect(csp).toContain("frame-ancestors 'none'");
   });
+  test('connexion : challenges.cloudflare.com autorisé en script-src, frame-src et connect-src, nonce conservé, rien d’ouvert à tous', () => {
+    const cf = 'https://challenges.cloudflare.com';
+    for (const d of ['script-src', 'frame-src', 'connect-src']) expect(directive(csp, d), d).toContain(cf);
+    expect(directive(csp, 'script-src')).toContain("'nonce-abc123'");
+    expect(directive(csp, 'script-src')).toContain("'strict-dynamic'");
+    // Aucune autre directive ne reçoit l'origine, aucune directive n'est ouverte à tous.
+    for (const d of csp.split('; ')) if (!/^(script-src|frame-src|connect-src) /.test(d)) expect(d, d).not.toContain(cf);
+    expect(csp).not.toMatch(/ \*[ ;]|https:(?=[ ;]|$)|\*\.|http:(?=[ ;]|$)/);
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(directive(csp, 'script-src')).not.toContain("'unsafe-inline'");
+  });
 });

@@ -10,6 +10,7 @@ import { COPY } from '@/lib/copy';
 import { AUTH_CODE_ENABLED } from '@/lib/auth-flags';
 import { Button } from '@/components/ui/Button';
 import { ACCEPT_NOTICE } from '@/lib/legal';
+import { useTurnstile } from '@/lib/use-turnstile';
 
 // Magic link email uniquement (pas de mot de passe, pas d'OAuth en V1, cf.
 // docs/auth-setup.md) : moins de friction, moins de surface de risque, moins
@@ -42,6 +43,10 @@ function LoginForm() {
   // Le code se saisit dans l'onglet de la demande, après l'envoi (jamais après un lien en échec : le lien
   // fonctionne désormais dans tout navigateur, cf. /auth/confirm).
   const showCode = AUTH_CODE_ENABLED && status === 'sent';
+  // Vérification anti-robots : démarrée à l'ouverture de la page, jeton prêt quand l'e-mail est saisi (désactivée sans clé de site).
+  const captcha = useTurnstile();
+  const captchaEnCours = captcha.enabled && captcha.status === 'verifying';
+  const captchaEchec = captcha.enabled && captcha.status === 'error';
 
   async function handleVerify(e: FormEvent) {
     e.preventDefault();
@@ -63,6 +68,9 @@ function LoginForm() {
     e.preventDefault();
     setStatus('sending');
     setErrorMessage(null);
+    // Jeton à usage unique : pris maintenant, widget relancé tout de suite (succès, échec ou refus). Sans jeton (script bloqué), on
+    // envoie quand même : tant que Supabase n'impose rien la connexion marche, et sinon il refuse (message ci-dessous).
+    const captchaToken = captcha.prendreJeton();
     try {
       const supabase = getSupabaseBrowserClient();
       // Le callback (/app/auth/callback) échange le code PKCE contre une
@@ -71,6 +79,7 @@ function LoginForm() {
       const { error } = await supabase.auth.signInWithOtp({
         email,
         options: {
+          ...(captchaToken ? { captchaToken } : {}),
           // Le lien de l'e-mail pointe vers /auth/confirm (modèle Supabase : token_hash, cf. docs/auth-setup.md) :
           // il marche dans n'importe quel navigateur ; `next` porte les critères de la recherche en attente.
           emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
@@ -82,8 +91,10 @@ function LoginForm() {
     } catch (err) {
       // Jamais le message technique brut (« email rate limit exceeded »,
       // « NetworkError… ») : toujours un texte de la liste blanche.
-      setErrorMessage(resolveLoginMessage(sendErrorMessageKey(err)));
+      const key = sendErrorMessageKey(err);
+      setErrorMessage(resolveLoginMessage(key));
       setStatus('error');
+      if (key === 'captcha') captcha.retry(); // jeton refusé : nouveau widget, nouvel essai possible
     }
   }
 
@@ -150,6 +161,18 @@ function LoginForm() {
           </form>
         )}
 
+        {/* Widget Turnstile (interaction-only : invisible tant que Cloudflare n'a pas besoin d'une interaction) ; toujours monté,
+            pour que le jeton soit prêt aussi pour « Renvoyer le code ». */}
+        {captcha.enabled && <div ref={captcha.containerRef} data-testid="captcha-widget" className="mt-4 flex justify-center" />}
+        {captchaEchec && (
+          <div data-testid="captcha-failed" role="alert" className="mt-4 rounded-field bg-highlight p-3 text-sm font-bold text-ink">
+            <p>{COPY.login.captchaFailed}</p>
+            <button type="button" data-testid="captcha-retry" onClick={captcha.retry} className="mt-2 inline-flex min-h-[44px] items-center font-bold text-primary underline">
+              {COPY.login.captchaRetry}
+            </button>
+          </div>
+        )}
+
         {!AUTH_CODE_ENABLED && status === 'sent' ? null : showCode && !requesting ? (
           <button type="button" className="mt-2 inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline" onClick={() => setRequesting(true)}>
             {COPY.login.resend}
@@ -172,8 +195,8 @@ function LoginForm() {
               />
             </div>
             {status === 'error' && <p className="text-sm text-destructive">{errorMessage}</p>}
-            <Button type="submit" disabled={status === 'sending'} className="w-full">
-              {status === 'sending' ? 'Envoi…' : 'Recevoir mon lien'}
+            <Button type="submit" disabled={status === 'sending' || captchaEnCours} className="w-full">
+              {status === 'sending' ? 'Envoi…' : captchaEnCours ? COPY.login.captchaVerifying : 'Recevoir mon lien'}
             </Button>
             <p data-testid="accept-notice" className="text-center text-xs text-muted-foreground">
               {ACCEPT_NOTICE.before}

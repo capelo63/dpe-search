@@ -202,6 +202,22 @@ export const CONFIDENTIALITE = {
         </UL>
       ),
     },
+    ...(LEGAL.antiRobots
+      ? [
+          {
+            id: 'verification-anti-robots',
+            title: 'Vérification anti-robots à la connexion',
+            body: (
+              <UL>
+                <Dt><B>Service :</B> Cloudflare Turnstile, prestataire tiers, utilisé sur la page de connexion quand tu demandes un lien ou un code.</Dt>
+                <Dt><B>Finalité :</B> uniquement la protection contre les abus (comptes créés et e-mails envoyés en série par des programmes automatiques).</Dt>
+                <Dt><B>Données traitées :</B> ton adresse IP et des signaux techniques de ton navigateur.</Dt>
+                <Dt><B>Base légale :</B> notre intérêt légitime à protéger le service contre les abus.</Dt>
+              </UL>
+            ),
+          },
+        ]
+      : []),
     {
       id: 'ce-que-nous-ne-faisons-pas',
       title: 'Ce que nous ne faisons pas',
@@ -222,6 +238,7 @@ export const CONFIDENTIALITE = {
             <Dt>Supabase (base de données et authentification) : données hébergées dans la région de {LEGAL.supabaseRegion}.</Dt>
             <Dt>Brevo (France) : envoi des e-mails de connexion et des messages du formulaire de contact. Le service de messagerie peut compter les clics sur le lien de connexion.</Dt>
             <Dt>IGN (Géoplateforme, data.geopf.fr) : fond de carte. Il reçoit l'adresse IP de ton navigateur quand la carte se charge.</Dt>
+            {LEGAL.antiRobots && <Dt>Cloudflare (Turnstile) : vérification anti-robots de la page de connexion.</Dt>}
             {LEGAL.offrePayante && <Dt>Stripe : paiement des abonnements.</Dt>}
           </UL>
           <P>
