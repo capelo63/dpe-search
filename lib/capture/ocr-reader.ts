@@ -3,7 +3,7 @@
 // choisie — jamais sur la page d'accueil nue. Worker, cœur WebAssembly et
 // données de langue sont auto-hébergés dans /ocr/v1/ (aucun CDN tiers).
 import { CaptureError } from './file-check';
-import { applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, findRereadTargets, isSatisfying, mergeParse, normalizeWords, parseCapture } from './parser';
+import { applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, findRereadTargets, isSatisfying, mergeParse, noteMarkerRead, normalizeWords, parseCapture } from './parser';
 import { binarizeAt, prepareBinarized, prepareMain } from './preprocess';
 import { scaleRegionPadded } from './resample';
 import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
@@ -136,10 +136,13 @@ export class OcrReader implements CaptureReader {
             const suspicious = orig.conf < 80 || origDigits.length <= 1;
             const differs = readable && digits !== origDigits && conf >= orig.conf;
             const disagree = votes.length > 1 && !unanimous;
-            if (readable && suspicious) patches[t.id] = { text: digits, conf, ...(disagree ? { doubt: true } : {}) };
+            // Renvoi collé lu comme un chiffre (« 8* » → « 87 ») : on garde l'OCR d'origine, jamais la valeur à deux chiffres ; « à vérifier ».
+            const noteRead = readable && noteMarkerRead(t.text, digits);
+            if (noteRead) patches[t.id] = { doubt: true };
+            else if (readable && suspicious) patches[t.id] = { text: digits, conf, ...(disagree ? { doubt: true } : {}) };
             else if (differs || (disagree && readable)) patches[t.id] = { doubt: true };
             else if (!readable && digits === '') patches[t.id] = { unread: true };
-            rereadInfos.push({ text: t.text, reread: digits, conf, origConf: Math.round(orig.conf), x: t.x0, y: t.y0, kept: !(readable && suspicious), votes, unanimous });
+            rereadInfos.push({ text: t.text, reread: digits, conf, origConf: Math.round(orig.conf), x: t.x0, y: t.y0, kept: noteRead || !(readable && suspicious), votes, unanimous });
           }
           await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' as never });
         }
