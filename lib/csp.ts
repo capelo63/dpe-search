@@ -17,6 +17,10 @@
 // cf. createMarkerElement() dans CarteCandidats.tsx) sont positionnés par des
 // styles posés en JS (element.style.*), qui tombent sous CSP comme de
 // l'inline — pas de nonce praticable ici (généré par la lib, pas par nous).
+// Vérification anti-robots à la connexion (Cloudflare Turnstile, lib/turnstile.ts) : script, cadre du widget et appels du widget,
+// pour cette seule origine. Rien d'autre n'est élargi.
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+
 export function buildCsp(nonce: string): string {
   const supabaseOrigin = (() => {
     try {
@@ -31,7 +35,8 @@ export function buildCsp(nonce: string): string {
     "base-uri 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${TURNSTILE_ORIGIN}`,
+    `frame-src 'self' ${TURNSTILE_ORIGIN}`,
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     // blob: = aperçu LOCAL de la capture d'écran (URL d'objet, jamais envoyée).
@@ -42,6 +47,6 @@ export function buildCsp(nonce: string): string {
     // reprend la même règle pour les anciens Safari, qui ne connaissent pas encore worker-src.
     "worker-src 'self' blob:",
     "child-src 'self' blob:",
-    `connect-src 'self' https://data.geopf.fr${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
+    `connect-src 'self' https://data.geopf.fr ${TURNSTILE_ORIGIN}${supabaseOrigin ? ` ${supabaseOrigin}` : ''}`,
   ].join('; ');
 }
