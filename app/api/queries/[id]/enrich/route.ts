@@ -6,6 +6,8 @@ import { enrichBuildingsDetailed, targetKey } from '@/lib/bdnb';
 import { planEnrichment } from '@/lib/enrich-plan';
 
 import type { ScoringQuery } from '@/lib/scoring';
+import { apiError, logServerError } from '@/lib/api-error';
+import { logId, logSnippet } from '@/lib/log-id';
 
 // Durée maximale (secondes) : 60 s = plafond du plan Hobby de Vercel (sans Fluid Compute). Les requêtes BDNB sont limitées
 // à 15 s chacune et l'appel entier à un budget de 40 s (BDNB_BUDGET_MS) : il rend la main avant la coupure.
@@ -27,32 +29,36 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const json = await request.json().catch(() => ({}));
   const parsed = bodySchema.safeParse(json ?? {});
-  if (!parsed.success) return NextResponse.json({ error: 'Requête invalide' }, { status: 400 });
+  if (!parsed.success) return apiError('validation', 400);
 
   let supabase;
   try {
     supabase = await getSupabaseServerClient();
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    logServerError('api/queries/enrich', err);
+    return apiError('indisponible', 500);
   }
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Authentification requise' }, { status: 401 });
+  if (!user) return apiError('authentification', 401);
 
   const { data: queryRow, error: queryError } = await supabase.from('dpe_search_query').select('*').eq('id', id).single();
-  if (queryError || !queryRow) return NextResponse.json({ error: 'Recherche introuvable' }, { status: 404 });
+  if (queryError || !queryRow) return apiError('introuvable', 404, 'Recherche introuvable');
   const { data: candidateRows, error: candidatesError } = await supabase
     .from('dpe_candidate')
     .select('*')
     .eq('query_id', id)
     .order('created_at', { ascending: true });
-  if (candidatesError) return NextResponse.json({ error: `Chargement des candidats impossible : ${candidatesError.message}` }, { status: 500 });
+  if (candidatesError) {
+    logServerError('api/queries/enrich chargement des candidats', candidatesError);
+    return apiError('indisponible', 500);
+  }
 
   const q = searchQueryFromRow(queryRow as SearchQueryRow);
   const candidates = (candidateRows ?? []).map((r) => candidateFromRow(r as CandidateRow));
   if (parsed.data.candidateId && !candidates.some((c) => c.id === parsed.data.candidateId)) {
-    return NextResponse.json({ error: 'Candidat introuvable' }, { status: 404 });
+    return apiError('introuvable', 404, 'Candidat introuvable');
   }
 
   const scoringQuery: ScoringQuery = {
@@ -118,7 +124,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .eq('identifiant_ban', t.identifiantBan as string)
       .select('*');
     if (error) {
-      console.error(`[api/queries/enrich] enregistrement impossible pour ${t.identifiantBan} : ${error.message}`);
+      console.error(`[api/queries/enrich] enregistrement impossible pour ${logId(t.identifiantBan)} : ${logSnippet(error.message)}`);
       failed += 1;
       continue;
     }

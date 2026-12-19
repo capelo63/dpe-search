@@ -41,6 +41,11 @@ const nextConfig = {
           // le middleware) pour les navigateurs qui ignorent encore
           // frame-ancestors : même intention, deux mécanismes.
           { key: 'X-Frame-Options', value: 'DENY' },
+          // HTTPS obligatoire pendant un an, sous-domaines compris (sans « preload »). Ignoré en HTTP local.
+          { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+          // L'app n'utilise ni caméra, ni micro, ni géolocalisation, ni paiement, ni USB (la capture d'annonce passe par
+          // un simple <input type="file"> et un traitement local, les cartes n'affichent que des tuiles) : tout est désactivé.
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
         ],
       },
     ];

@@ -1,5 +1,6 @@
 import { createBrowserClient } from '@supabase/ssr';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { SUPABASE_COOKIE_OPTIONS } from './cookie-options';
 
 let client: SupabaseClient | null = null;
 
@@ -21,6 +22,6 @@ export function getSupabaseBrowserClient(): SupabaseClient {
     );
   }
 
-  client = createBrowserClient(url, anonKey);
+  client = createBrowserClient(url, anonKey, { cookieOptions: SUPABASE_COOKIE_OPTIONS });
   return client;
 }

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { logSnippet } from './log-id';
 
 /**
  * Réutilisation des données de bâtiment (BDNB) déjà obtenues par le MÊME utilisateur dans ses recherches précédentes
@@ -88,7 +89,7 @@ export async function loadReusableBuildings(
       .order('bdnb_enriched_at', { ascending: false })
       .limit(ROW_LIMIT);
     if (error) {
-      console.error(`[building-reuse] lecture impossible, aucune donnée reprise : ${error.message}`);
+      console.error(`[building-reuse] lecture impossible, aucune donnée reprise : ${logSnippet(error.message)}`);
       continue;
     }
     rows.push(...((data ?? []) as ReusableRow[]));

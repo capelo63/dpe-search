@@ -4,6 +4,7 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
 import { placeLabels } from '@/lib/places';
 import type { CandidateStatus, SearchQuery } from '@/types/dpe';
+import { apiError, logServerError } from '@/lib/api-error';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -43,20 +44,21 @@ export async function GET(request: Request) {
   try {
     supabase = await getSupabaseServerClient();
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    logServerError('api/queries/history', err);
+    return apiError('indisponible', 500);
   }
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return NextResponse.json({ error: 'Authentification requise' }, { status: 401 });
+    return apiError('authentification', 401);
   }
 
   const { searchParams } = new URL(request.url);
   const parsed = querySchema.safeParse(Object.fromEntries(searchParams));
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Paramètres de pagination invalides' }, { status: 400 });
+    return apiError('validation', 400, 'Paramètres de pagination invalides');
   }
   const { offset, limit } = parsed.data;
 
@@ -78,7 +80,8 @@ export async function GET(request: Request) {
     .range(offset, offset + limit - 1);
 
   if (queryError) {
-    return NextResponse.json({ error: queryError.message }, { status: 500 });
+    logServerError('api/queries/history lecture', queryError);
+    return apiError('indisponible', 500);
   }
 
   const ids = (queryRows ?? []).map((r) => r.id as string);
@@ -90,7 +93,8 @@ export async function GET(request: Request) {
       .in('query_id', ids);
 
     if (candidatesError) {
-      return NextResponse.json({ error: candidatesError.message }, { status: 500 });
+      logServerError('api/queries/history candidats', candidatesError);
+      return apiError('indisponible', 500);
     }
 
     for (const row of candidateRows ?? []) {

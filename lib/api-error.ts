@@ -1,0 +1,26 @@
+/**
+ * Erreurs renvoyées par l'API au client : un code court et stable + un message générique en français.
+ * Le détail (message Supabase, ADEME, zod…) reste dans les journaux du serveur (logServerError) et n'est jamais
+ * renvoyé : ni nom de colonne, ni contrainte, ni liste de champs invalides.
+ */
+export type ApiErrorCode = 'validation' | 'indisponible' | 'introuvable' | 'authentification' | 'limite';
+
+export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
+  validation: 'Requête invalide',
+  indisponible: 'Service momentanément indisponible. Réessaie dans un instant.',
+  introuvable: 'Ressource introuvable',
+  authentification: 'Authentification requise',
+  limite: 'Trop de demandes, réessaie dans un instant.',
+};
+
+export function apiError(code: ApiErrorCode, status: number, message?: string): Response {
+  return Response.json({ error: message ?? API_ERROR_MESSAGES[code], code }, { status });
+}
+
+/** Détail technique dans les journaux du serveur seulement. N'y mettre aucune donnée personnelle (e-mail, annonce, message). */
+export function logServerError(where: string, err: unknown): void {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  const code = e && typeof e.code === 'string' ? ` (${e.code})` : '';
+  const msg = e && typeof e.message === 'string' ? e.message : String(err);
+  console.error(`[${where}]${code} ${msg}`);
+}

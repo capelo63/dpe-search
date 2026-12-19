@@ -11,6 +11,7 @@ import { isKnownPostalCode } from '@/lib/communes';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { loadReusableBuildings, type ReusedBuilding } from '@/lib/building-reuse';
 import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, missingColumn, stripColumns } from '@/lib/optional-columns';
+import { apiError, logServerError } from '@/lib/api-error';
 
 // Durée maximale de la fonction (secondes). 60 s est le plafond du plan Hobby de Vercel (sans Fluid Compute) et
 // reste valable sur Pro : une recherche (ADEME paginée : 3 pages au plus, ~1 s chacune ; Supabase) tient très largement
@@ -34,33 +35,34 @@ export async function POST(request: Request) {
   try {
     supabase = await getSupabaseServerClient();
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    logServerError('api/queries', err);
+    return apiError('indisponible', 500);
   }
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return NextResponse.json({ error: 'Authentification requise' }, { status: 401 });
+    return apiError('authentification', 401);
   }
 
   const rateLimit = checkRateLimit(user.id);
   if (!rateLimit.allowed) {
     return NextResponse.json(
-      { error: 'Trop de recherches, réessaie dans un instant.' },
+      { error: 'Trop de recherches, réessaie dans un instant.', code: 'limite' },
       { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
     );
   }
 
   const json = await request.json().catch(() => null);
   if (json === null) {
-    return NextResponse.json({ error: 'Corps de requête JSON invalide' }, { status: 400 });
+    return apiError('validation', 400, 'Corps de requête JSON invalide');
   }
 
   const parsed = newSearchQuerySchema.safeParse(json);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: 'Requête invalide', issues: parsed.error.flatten() },
+      { error: 'Requête invalide', code: 'validation' },
       { status: 400 }
     );
   }
@@ -74,7 +76,7 @@ export async function POST(request: Request) {
   const unknown = input.codesPostaux.filter((cp) => !isKnownPostalCode(cp));
   if (unknown.length > 0) {
     return NextResponse.json(
-      { error: `Code postal inconnu : ${unknown.join(', ')}`, issues: { fieldErrors: { codesPostaux: [`Code postal inconnu : ${unknown.join(', ')}`] } } },
+      { error: `Code postal inconnu : ${unknown.join(', ')}`, code: 'validation' },
       { status: 400 }
     );
   }
@@ -100,10 +102,8 @@ export async function POST(request: Request) {
     // Liste incomplète (plafond de lignes atteint) : la réponse le dit, l'interface l'affiche.
     if (result.truncated) ademeTruncated = { total: result.total, read: result.matches.length };
   } catch (err) {
-    return NextResponse.json(
-      { error: `Recherche ADEME impossible : ${(err as Error).message}` },
-      { status: 502 }
-    );
+    logServerError('api/queries ADEME', err);
+    return apiError('indisponible', 502, 'La recherche DPE est momentanément indisponible. Réessaie dans un instant.');
   }
 
   // Aucun appel BDNB ici : le classement part de l'ADEME seule et s'affiche tout de suite. Les données du
@@ -185,10 +185,8 @@ export async function POST(request: Request) {
   if (!queryError) for (const col of dropped) if (!degraded.includes(DEGRADED_NAME[col])) degraded.push(DEGRADED_NAME[col]);
 
   if (queryError || !queryRow) {
-    return NextResponse.json(
-      { error: `Enregistrement de la recherche impossible : ${queryError?.message ?? 'inconnu'}` },
-      { status: 500 }
-    );
+    logServerError('api/queries enregistrement de la recherche', queryError);
+    return apiError('indisponible', 500, "L'enregistrement de la recherche a échoué. Réessaie dans un instant.");
   }
 
   const queryId = queryRow.id as string;
@@ -222,10 +220,8 @@ export async function POST(request: Request) {
     }
     if (!candidatesError) for (const col of droppedCandidateCols) if (!degraded.includes(DEGRADED_NAME[col])) degraded.push(DEGRADED_NAME[col]);
     if (candidatesError) {
-      return NextResponse.json(
-        { error: `Enregistrement des candidats impossible : ${candidatesError.message}` },
-        { status: 500 }
-      );
+      logServerError('api/queries enregistrement des candidats', candidatesError);
+      return apiError('indisponible', 500, "L'enregistrement des résultats a échoué. Réessaie dans un instant.");
     }
   }
 
