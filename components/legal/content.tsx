@@ -306,6 +306,18 @@ export const CGU = {
       ),
     },
     {
+      id: 'recherches-gratuites',
+      title: 'Recherches gratuites',
+      body: (
+        <P>
+          Chaque compte dispose de 5 recherches gratuites par mois civil (du 1er au dernier jour du mois, heure de Paris). Une recherche
+          n'est décomptée que si elle trouve au moins une adresse : une recherche sans résultat ou qui échoue pour une raison technique ne
+          l'est pas. Le quota se renouvelle le 1er de chaque mois ; une fois épuisé, tu peux toujours consulter ton historique, tes cartes
+          et tes statuts. L'affinage avec les données du bâtiment est limité à 3 par recherche et à 10 par heure.
+        </P>
+      ),
+    },
+    {
       id: 'outil-daide',
       title: 'Un outil d\'aide, pas une certitude',
       body: (

@@ -27,6 +27,10 @@ export default function CommentCaMarchePage() {
           </li>
         ))}
       </ol>
+      <p data-testid="comment-quota" className="mt-8 text-center text-sm text-muted-foreground">
+        5 recherches gratuites par mois civil, renouvelées le 1er de chaque mois. Une recherche n&apos;est décomptée que si on trouve au
+        moins une adresse.
+      </p>
       <div className="mt-10 flex justify-center">
         <Button variant="highlight" href="/recherche">
           {COPY.home.cta}
