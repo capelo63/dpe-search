@@ -44,7 +44,9 @@ function imageFromClipboard(e: { clipboardData: DataTransfer | null }): File | n
  * Interaction « champ de collage » : zone → aperçu (miniature locale) → pause → analyse
  * automatique → récap. « Changer d'image » annule proprement la lecture à tout moment.
  */
-export function HomeHero(_props: { isAuthenticated?: boolean }) {
+export function HomeHero({ quotaEpuise = null }: { isAuthenticated?: boolean; quotaEpuise?: { limite: number; renouvellement: string | null } | null }) {
+  // Quota épuisé (compte connecté, calculé par le serveur) : la zone de dépôt est grisée et inactive, le message prend sa place.
+  const inactif = quotaEpuise !== null;
   const router = useRouter();
   const [showHelp, setShowHelp] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -183,7 +185,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
   // Collage hors de la zone (Ctrl/Cmd+V n'importe où sur la page) : on n'intercepte que les images.
   useEffect(() => {
     function onPaste(e: ClipboardEvent) {
-      if (e.defaultPrevented) return; // déjà traité par la zone
+      if (inactif || e.defaultPrevented) return; // déjà traité par la zone
       const file = imageFromClipboard(e);
       if (!file) return;
       e.preventDefault();
@@ -191,7 +193,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
     }
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [receive]);
+  }, [receive, inactif]);
 
   function onZonePaste(e: ReactClipboardEvent) {
     const file = imageFromClipboard(e.nativeEvent);
@@ -256,6 +258,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
         )}
         <h2 className="text-lg font-extrabold text-ink">{COPY.capture.dropTitle}</h2>
 
+        {!inactif && (
         <input
           ref={fileInput}
           type="file"
@@ -270,8 +273,29 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
             if (f) receive(f);
           }}
         />
+        )}
 
-        {!hasImage ? (
+        {inactif && quotaEpuise ? (
+          <>
+            <div
+              data-testid="capture-dropzone"
+              role="group"
+              aria-disabled="true"
+              aria-label={COPY.capture.zoneLabel}
+              className="mt-4 flex h-40 cursor-not-allowed select-none flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed border-border bg-secondary/40 px-4 text-center opacity-50"
+            >
+              <p className="text-base font-bold text-ink">{COPY.capture.zoneText}</p>
+            </div>
+            <p data-testid="home-quota-epuise" role="status" className="mt-4 rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
+              {COPY.quota.epuisees(quotaEpuise.limite, quotaEpuise.renouvellement)}
+            </p>
+            <div className="mt-3">
+              <Button href="/historique" className="w-full">
+                {COPY.quota.voirMesRecherches}
+              </Button>
+            </div>
+          </>
+        ) : !hasImage ? (
           <>
             <div
               ref={zoneRef}
@@ -364,7 +388,7 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
           {announce}
         </div>
 
-        <p className="mt-3 text-xs text-muted-foreground">{COPY.capture.privacy}</p>
+        {!inactif && <p className="mt-3 text-xs text-muted-foreground">{COPY.capture.privacy}</p>}
 
         <button
           type="button"
@@ -376,12 +400,14 @@ export function HomeHero(_props: { isAuthenticated?: boolean }) {
         </button>
         {showHelp && <CaptureHelp />}
 
+        {!inactif && (
         <Link
           href="/recherche"
           className="mt-1 flex min-h-[44px] items-center justify-center text-center text-sm font-bold text-muted-foreground hover:underline"
         >
           {COPY.capture.manualLink}
         </Link>
+        )}
         {debug && debugFile && <CaptureDebug file={debugFile} />}
       </div>
     </section>

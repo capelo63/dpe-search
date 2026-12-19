@@ -126,6 +126,7 @@ test('CGU : numérotation continue sans « Offres », responsabilité sans offre
   expect(text).toContain("Tu peux demander la suppression de ton compte et de tes données en écrivant à contact@whereislebien.fr ; nous y donnons suite dans un délai d'un mois.");
   expect(text).toContain('En créant un compte ou en utilisant le service, tu acceptes ces conditions.');
   expect(text).toContain('5 recherches gratuites par mois civil'); // CGU alignées sur le quota appliqué par le serveur
+  expect(text).toContain('ne compte pas comme une nouvelle recherche, dans la limite de 10 par recherche et par mois');
 });
 
 test('/conditions-utilisation (ancienne adresse) renvoie vers /cgu', async ({ page }) => {

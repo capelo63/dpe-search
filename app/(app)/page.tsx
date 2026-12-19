@@ -17,10 +17,10 @@ export default async function Home() {
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-12 sm:py-16">
-      <HomeHero isAuthenticated={!!user} />
-      {quota && (
+      <HomeHero isAuthenticated={!!user} quotaEpuise={quota && quota.restantes === 0 ? { limite: quota.limite, renouvellement: quota.renouvellement } : null} />
+      {quota && quota.restantes > 0 && (
         <p data-testid="home-quota" className="mt-6 text-center text-sm font-bold text-ink">
-          {quota.restantes === 0 ? COPY.quota.epuisees(quota.limite, quota.renouvellement) : COPY.quota.restantes(quota.restantes)}
+          {COPY.quota.restantes(quota.restantes)}
         </p>
       )}
 

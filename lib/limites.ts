@@ -11,6 +11,9 @@ export const RECHERCHES_PAR_MINUTE = 5;
 export const AFFINAGES_PAR_RECHERCHE = 3;
 export const AFFINAGES_PAR_HEURE = 10;
 
+/** Relances gratuites d'une même recherche (même signature) par mois et par compte : seuls les critères facultatifs changent. */
+export const MODIFICATIONS_GRATUITES_PAR_MOIS = 10;
+
 /** « Voir le bâtiment » (une seule adresse) : plus généreux, il ne coûte qu'une requête. Par heure et par compte. */
 export const VOIR_BATIMENT_PAR_HEURE = 60;
 

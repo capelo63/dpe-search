@@ -8,6 +8,7 @@ import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { BRAND_DOMAIN } from '@/lib/brand';
 import { COPY } from '@/lib/copy';
+import { useQuota } from '@/lib/use-quota';
 
 type HistoryEntry = {
   query: SearchQuery;
@@ -99,6 +100,22 @@ export default function HistoriquePage() {
     fetchPage(entries.length, false);
   }
 
+  const quota = useQuota();
+  const epuise = !!quota && quota.restantes === 0;
+  /** « Nouvelle recherche » : grisé, avec l'explication à côté, quand le quota du mois est épuisé (l'historique reste utilisable). */
+  const nouvelleRecherche = epuise && quota ? (
+    <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center">
+      <p data-testid="historique-quota-epuise" role="status" className="max-w-xs text-right text-sm text-muted-foreground">
+        {COPY.quota.epuisees(quota.limite, quota.renouvellement)}
+      </p>
+      <Button type="button" disabled aria-disabled="true">
+        Nouvelle recherche
+      </Button>
+    </div>
+  ) : (
+    <Button href="/recherche">Nouvelle recherche</Button>
+  );
+
   function handleExport() {
     const blob = new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -120,7 +137,7 @@ export default function HistoriquePage() {
             </p>
           )}
         </div>
-        {state !== 'empty' && <Button href="/recherche">Nouvelle recherche</Button>}
+        {state !== 'empty' && nouvelleRecherche}
       </div>
 
       <div className="mt-8">
@@ -137,7 +154,7 @@ export default function HistoriquePage() {
             title="Aucune recherche pour l'instant"
             description="Lance ta première recherche pour la retrouver ici."
           >
-            <Button href="/recherche">Nouvelle recherche</Button>
+            {nouvelleRecherche}
           </EmptyState>
         )}
 

@@ -1,5 +1,5 @@
 import { logId, logSnippet } from './log-id';
-import { reserverRequeteBdnb, type ReservationBdnb } from './quota';
+import type { ReservationBdnb } from './quota';
 // Voir docs/api-notes.md pour le détail des pièges (colonnes non filtrables,
 // timeout sur clé d'adresse seule, nb_log vs nb_log_rnc) découverts pendant
 // la vérification API.
@@ -175,10 +175,12 @@ export class BdnbQuotaError extends Error {
 }
 
 type BdnbReserver = () => Promise<ReservationBdnb>;
-let reserveBdnbRequest: BdnbReserver = reserverRequeteBdnb;
+// Chargé à la demande : ce module est aussi importé côté navigateur (helpers purs), le compteur reste côté serveur.
+const reserverParDefaut: BdnbReserver = async () => (await import('./quota')).reserverRequeteBdnb();
+let reserveBdnbRequest: BdnbReserver = reserverParDefaut;
 /** Pour les tests unitaires seulement : remplace la réservation (null : rétablit celle de lib/quota.ts). */
 export function setBdnbReserver(fn: BdnbReserver | null): void {
-  reserveBdnbRequest = fn ?? reserverRequeteBdnb;
+  reserveBdnbRequest = fn ?? reserverParDefaut;
 }
 
 /** Lit toutes les pages (10 lignes) d'une requête triée : on s'arrête à la première page incomplète. */

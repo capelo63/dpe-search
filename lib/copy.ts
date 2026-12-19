@@ -16,6 +16,9 @@ export const COPY = {
       `Tu as utilisé tes ${limite} recherches gratuites.${renouvellement ? ` Elles reviennent le ${formatRenouvellement(renouvellement)}.` : ''}`,
     recapUtilise: (n: number) =>
       `Cette recherche utilisera 1 de tes ${n} recherches gratuites restantes. Elle n'est décomptée que si on trouve au moins une adresse.`,
+    modificationGratuite: (n: number) =>
+      `Cette modification ne compte pas comme une nouvelle recherche (${n} modification${n > 1 ? 's' : ''} gratuite${n > 1 ? 's' : ''} restante${n > 1 ? 's' : ''} sur cette recherche).`,
+    voirMesRecherches: 'Voir mes recherches',
     recapDerniere: "C'est ta dernière recherche gratuite ce mois-ci.",
     sansResultat: "Aucun résultat, cette recherche n'est pas décomptée.",
     affinerRestants: (n: number) => `Affiner avec les données du bâtiment (${n} restant${n > 1 ? 's' : ''} sur cette recherche)`,

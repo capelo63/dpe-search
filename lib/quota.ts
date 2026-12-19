@@ -3,6 +3,7 @@ import {
   AFFINAGES_PAR_RECHERCHE,
   BDNB_ALERTE_MENSUELLE,
   BDNB_PLAFOND_MENSUEL,
+  MODIFICATIONS_GRATUITES_PAR_MOIS,
   RECHERCHES_PAR_MINUTE,
   VOIR_BATIMENT_PAR_HEURE,
   limiteRecherchesMensuelle,
@@ -138,6 +139,36 @@ export const reserverRechercheMois = (userId: string) => reserver('recherche_moi
 export const reserverAffinageRecherche = (queryId: string) => reserver('affinage_recherche', queryId, 'tout', AFFINAGES_PAR_RECHERCHE);
 export const reserverAffinageHeure = (userId: string) => reserver('affinage_heure', userId, 'heure', AFFINAGES_PAR_HEURE);
 export const reserverVoirBatimentHeure = (userId: string) => reserver('voir_heure', userId, 'heure', VOIR_BATIMENT_PAR_HEURE);
+
+// Modifications gratuites : une recherche décomptée pose un marqueur (compte + signature, mois civil) ; tant qu'il existe, relancer
+// la même signature avec d'autres critères facultatifs ne coûte pas une recherche (dans la limite MODIFICATIONS_GRATUITES_PAR_MOIS).
+/** Clé de compteur d'une signature pour un compte : `<user_id>:<signature>` (aucune valeur lisible). Voir lib/signature-recherche.ts. */
+const cleSignature = (userId: string, signature: string): string => `${userId}:${signature}`;
+
+export type EtatModifications = { marqueur: boolean; utilisees: number; restantes: number };
+
+/** Lecture seule : marqueur et modifications gratuites déjà utilisées. `null` : compteur illisible (l'appelant refuse). */
+export async function lireModifications(userId: string, signature: string): Promise<EtatModifications | null> {
+  const cle = cleSignature(userId, signature);
+  const m = await lire('recherche_signature', cle, 'mois');
+  if (!m) return null;
+  if (m.valeur < 1) return { marqueur: false, utilisees: 0, restantes: MODIFICATIONS_GRATUITES_PAR_MOIS };
+  const a = await lire('affinement_signature', cle, 'mois');
+  if (!a) return null;
+  return { marqueur: true, utilisees: a.valeur, restantes: Math.max(0, MODIFICATIONS_GRATUITES_PAR_MOIS - a.valeur) };
+}
+
+/** Réserve une modification gratuite (atomique). `null` : illisible. */
+export const reserverModification = (userId: string, signature: string) =>
+  reserver('affinement_signature', cleSignature(userId, signature), 'mois', MODIFICATIONS_GRATUITES_PAR_MOIS);
+
+/** Pose le marqueur « recherche décomptée » (limite 1). Un refus signifie « déjà présent » : ignoré. Un échec est journalisé seulement (le prochain essai sera décompté : sens sûr). */
+export async function poserMarqueur(userId: string, signature: string): Promise<void> {
+  await reserver('recherche_signature', cleSignature(userId, signature), 'mois', 1, 1);
+}
+
+export const libererModification = (userId: string, signature: string, periode: string) =>
+  liberer('affinement_signature', cleSignature(userId, signature), periode);
 
 export type QuotaRecherches = { utilisees: number; limite: number; restantes: number; renouvellement: string | null };
 

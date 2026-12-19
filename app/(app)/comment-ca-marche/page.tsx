@@ -29,7 +29,9 @@ export default function CommentCaMarchePage() {
       </ol>
       <p data-testid="comment-quota" className="mt-8 text-center text-sm text-muted-foreground">
         5 recherches gratuites par mois civil, renouvelées le 1er de chaque mois. Une recherche n&apos;est décomptée que si on trouve au
-        moins une adresse.
+        moins une adresse. Modifier les critères facultatifs d&apos;une recherche (surface, étage, année de construction, etc.) ne compte pas comme une
+        nouvelle recherche, dans la limite de 10 par recherche et par mois ; changer la zone, la consommation, les émissions ou le type de bien
+        en lance une nouvelle.
       </p>
       <div className="mt-10 flex justify-center">
         <Button variant="highlight" href="/recherche">

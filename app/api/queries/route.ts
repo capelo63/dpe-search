@@ -8,7 +8,9 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { isKnownPostalCode } from '@/lib/communes';
-import { liberer, reserverRechercheMinute, reserverRechercheMois } from '@/lib/quota';
+import { liberer, libererModification, lireModifications, lireQuotaRecherches, poserMarqueur, reserverModification, reserverRechercheMinute, reserverRechercheMois } from '@/lib/quota';
+import { signatureRecherche } from '@/lib/signature-recherche';
+import { MODIFICATIONS_GRATUITES_PAR_MOIS } from '@/lib/limites';
 import { limiteRecherchesMensuelle } from '@/lib/limites';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { loadReusableBuildings, type ReusedBuilding } from '@/lib/building-reuse';
@@ -84,6 +86,37 @@ export async function POST(request: Request) {
     );
   }
 
+  // Signature de la recherche (type, consommation, GES, zone) : les critères facultatifs n'en font pas partie. Calculée ici, jamais
+  // fournie par le navigateur. Marqueur illisible : on refuse (jamais de passage gratuit par défaut).
+  const signature = signatureRecherche(input);
+  const etat = await lireModifications(user.id, signature);
+  if (!etat) return apiError('indisponible', 503);
+
+  // Relance d'une recherche déjà décomptée ce mois-ci : gratuite (dans la limite des modifications gratuites), et traitée AVANT le
+  // quota mensuel, donc possible même à 0. Limite atteinte : repli sur le chemin normal (décompte comme une nouvelle recherche).
+  if (etat.marqueur) {
+    const modif = await reserverModification(user.id, signature);
+    if (!modif) return apiError('indisponible', 503);
+    if (modif.ok) {
+      const quota = await lireQuotaRecherches(user.id);
+      const outcome: SearchOutcome = {
+        counted: false,
+        gratuite: true,
+        restantes: quota ? quota.restantes : null,
+        modificationsRestantes: Math.max(0, MODIFICATIONS_GRATUITES_PAR_MOIS - modif.valeur),
+      };
+      let gratuit: Response;
+      try {
+        gratuit = await executeSearch(supabase, user, input, outcome);
+      } catch (err) {
+        await libererModification(user.id, signature, modif.periode);
+        throw err;
+      }
+      if (!outcome.counted) await libererModification(user.id, signature, modif.periode);
+      return gratuit;
+    }
+  }
+
   // Quota mensuel (par compte, mois civil à Paris) : on RÉSERVE d'abord (atomique, côté base : aucun envoi parallèle ne
   // dépasse la limite), puis on rembourse si la recherche ne trouve aucun candidat ou échoue. Compteur illisible : on refuse.
   const limite = limiteRecherchesMensuelle();
@@ -106,10 +139,11 @@ export async function POST(request: Request) {
     throw err;
   }
   if (!outcome.counted) await liberer('recherche_mois', user.id, reservation.periode);
+  else await poserMarqueur(user.id, signature);
   return response;
 }
 
-type SearchOutcome = { counted: boolean; restantes: number };
+type SearchOutcome = { counted: boolean; restantes: number | null; gratuite?: boolean; modificationsRestantes?: number };
 type SearchInput = ReturnType<typeof newSearchQuerySchema.parse>;
 
 /** Recherche proprement dite (ADEME, enregistrement). `outcome.counted` : vrai seulement si au moins un candidat est enregistré. */
@@ -260,15 +294,16 @@ async function executeSearch(supabase: SupabaseClient, user: User, input: Search
 
   // Décompté seulement si au moins un candidat est enregistré (0 résultat : remboursé par l'appelant).
   outcome.counted = keptCandidates.length > 0;
-  const restantes = outcome.counted ? outcome.restantes : outcome.restantes + 1;
+  const restantes = outcome.restantes == null ? null : outcome.counted || outcome.gratuite ? outcome.restantes : outcome.restantes + 1;
   // `totalAddresses` : adresses trouvées avant la limite des 100 meilleures.
   return NextResponse.json(
     {
       queryId,
       candidateCount: keptCandidates.length,
       totalAddresses,
-      decompte: outcome.counted,
-      recherchesRestantes: restantes,
+      decompte: outcome.counted && !outcome.gratuite,
+      ...(outcome.gratuite ? { gratuite: true, modificationsGratuitesRestantes: outcome.modificationsRestantes } : {}),
+      ...(restantes != null ? { recherchesRestantes: restantes } : {}),
       ...(degraded.length ? { degraded } : {}),
       ...(ademeTruncated ? { truncated: ademeTruncated } : {}),
     },
