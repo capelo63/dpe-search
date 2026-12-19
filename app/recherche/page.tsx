@@ -18,6 +18,7 @@ import { Highlight } from '@/components/ui/Highlight';
 import { Logo } from '@/components/ui/Logo';
 import { COPY, districtLabel, dpeDateWarning } from '@/lib/copy';
 import { WELCOME_FLAG } from '@/lib/welcome';
+import { critereCout, useCoutRecherche, useQuota } from '@/lib/use-quota';
 import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-criteria';
 
 // Ordre des questions du parcours (brief refonte UI) — "typebien" (maison ou
@@ -458,7 +459,12 @@ function RechercheWizard() {
         return;
       }
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);
+      if (!res.ok) {
+        // Quota mensuel épuisé / trop de recherches d'affilée : messages dédiés (le serveur renvoie la date de renouvellement).
+        if (body.code === 'quota_epuise') throw new Error(COPY.quota.epuisees(Number(body.limite) || 5, body.renouvellement ?? null));
+        if (body.code === 'trop_rapide') throw new Error(COPY.quota.rechercheTropRapide(Number(body.reessayerDans) || 60));
+        throw new Error(body.error ?? `Erreur ${res.status}`);
+      }
       // totalAddresses : adresses avant la limite des 100 meilleures (affiché seulement si dépassée).
       const total = Number(body.totalAddresses);
       if (autoResumeRef.current) {
@@ -898,6 +904,9 @@ function CaptureRecapView({
   onRedo: () => void;
   onContinue: () => void;
 }) {
+  const quota = useQuota();
+  const cout = useCoutRecherche(critereCout(answers));
+  const gratuit = cout?.cout === 0;
   const [edited, setEdited] = useState<Set<string>>(new Set());
   const touch = (k: string) => setEdited((prev) => new Set(prev).add(k));
   const C = COPY.capture;
@@ -1063,13 +1072,31 @@ function CaptureRecapView({
       )}
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-        <Button type="button" className="w-full sm:w-auto" onClick={onContinue}>
-          {C.ok}
-        </Button>
+        {quota && quota.restantes === 0 && !gratuit ? (
+          <p data-testid="quota-epuise" role="status" className="rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
+            {COPY.quota.epuisees(quota.limite, quota.renouvellement)}
+          </p>
+        ) : (
+          <Button type="button" className="w-full sm:w-auto" onClick={onContinue}>
+            {C.ok}
+          </Button>
+        )}
         <Button type="button" variant="secondary" className="w-full sm:w-auto" onClick={onRedo}>
           {C.redo}
         </Button>
       </div>
+      {gratuit && cout ? (
+        <p data-testid="quota-gratuit" className="mt-3 text-sm text-muted-foreground">
+          {COPY.quota.modificationGratuite(cout.modificationsGratuitesRestantes)}
+        </p>
+      ) : (
+        quota &&
+        quota.restantes > 0 && (
+          <p data-testid="quota-recap" className="mt-3 text-sm text-muted-foreground">
+            {quota.restantes === 1 ? COPY.quota.recapDerniere : COPY.quota.recapUtilise(quota.restantes)}
+          </p>
+        )
+      )}
     </div>
   );
 }
@@ -1337,6 +1364,10 @@ function EditStep({
   loading: boolean;
   onSubmit: (e: FormEvent) => void;
 }) {
+  const quota = useQuota();
+  const cout = useCoutRecherche(critereCout(answers));
+  const gratuit = cout?.cout === 0;
+  const epuise = !!quota && quota.restantes === 0 && !gratuit;
   return (
     <form onSubmit={onSubmit} data-testid="edit-search">
       <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
@@ -1420,9 +1451,27 @@ function EditStep({
       {submitError && <p className="mt-6 text-sm text-destructive">{submitError}</p>}
 
       <div className="mt-8">
-        <Button type="submit" className="w-full" disabled={loading}>
-          {loading ? 'Recherche en cours…' : 'Relancer la recherche'}
-        </Button>
+        {epuise && quota ? (
+          <p data-testid="quota-epuise" role="status" className="rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
+            {COPY.quota.epuisees(quota.limite, quota.renouvellement)}
+          </p>
+        ) : (
+          <Button type="submit" className="w-full" disabled={loading}>
+            {loading ? 'Recherche en cours…' : 'Relancer la recherche'}
+          </Button>
+        )}
+        {gratuit && cout ? (
+          <p data-testid="quota-gratuit" className="mt-3 text-sm text-muted-foreground">
+            {COPY.quota.modificationGratuite(cout.modificationsGratuitesRestantes)}
+          </p>
+        ) : (
+          quota &&
+          quota.restantes > 0 && (
+            <p data-testid="quota-recap" className="mt-3 text-sm text-muted-foreground">
+              {quota.restantes === 1 ? COPY.quota.recapDerniere : COPY.quota.recapUtilise(quota.restantes)}
+            </p>
+          )
+        )}
       </div>
     </form>
   );

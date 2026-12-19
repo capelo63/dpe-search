@@ -13,6 +13,8 @@ import { hasMapPosition } from '@/lib/geo-france';
 import { municipalityCenter } from '@/lib/ban';
 import { communesOfCandidates, placeLabels } from '@/lib/places';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
+import { lireAffinagesRestants, lireQuotaRecherches } from '@/lib/quota';
+import { AFFINAGES_PAR_RECHERCHE } from '@/lib/limites';
 
 // Titre générique, volontairement sans critère ni adresse : jamais indexé.
 export const metadata: Metadata = {
@@ -65,6 +67,11 @@ export default async function ShortlistPage({
   }
 
   const query = searchQueryFromRow(queryRow as SearchQueryRow);
+  // Quota restant (lecture seule) : recherches gratuites du mois et affinages de cette recherche. Illisible : rien d'affiché.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const [quota, affinagesRestants] = await Promise.all([user ? lireQuotaRecherches(user.id) : null, lireAffinagesRestants(queryId)]);
   const candidates = (candidateRows ?? []).map((r) => candidateFromRow(r as CandidateRow));
 
   // Un logement par carte : les DPE de même clé et mêmes coordonnées comptent pour un (cf. lib/group.ts).
@@ -116,6 +123,9 @@ export default async function ShortlistPage({
         degradedPortee={(degraded ?? '').split(',').includes('portee')}
         communes={communesOfCandidates(candidates)}
         communeCenter={communeCenter}
+        recherchesRestantes={quota?.restantes ?? null}
+        affinagesRestantsInit={affinagesRestants}
+        affinagesLimite={AFFINAGES_PAR_RECHERCHE}
         truncatedTotal={truncated && Number.isFinite(Number(truncated)) ? Number(truncated) : null}
       />
     </main>

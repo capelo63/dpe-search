@@ -1,0 +1,702 @@
+import { test as base, expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
+
+// Quotas et limites de débit partagés (lib/quota.ts, supabase/migrations/20261219_quotas.sql), sur un serveur et un faux backend
+// DÉDIÉS (ports 3923 / 4011, cf. playwright.config.ts) : limite mensuelle par défaut (5), compteurs et horloge simulée à part.
+// Les fonctions SQL réelles sont testées à part (tests/quotas-sql.spec.ts, sur un vrai PostgreSQL). Données synthétiques seulement.
+// `request` partage les cookies de session du contexte (connexion simulée par signIn).
+const test = base.extend({ request: async ({ context }, use) => use(context.request) });
+test.describe.configure({ mode: 'serial' });
+
+const MOCK = 'http://127.0.0.1:4011';
+const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const FIGARO = { consoEp: 177, emissionGes: 29, chercherToutMarseille: true, codesPostaux: [], surfaceApprox: 64, surfaceTolerancePct: 15 };
+const FIGARO_KEYS = ['13204_6100_00021', '13204_6200_00008'];
+const SANS_RESULTAT = { consoEp: 9999, emissionGes: 1, chercherToutMarseille: true, codesPostaux: [] };
+const ADEME_EN_PANNE = { consoEp: 7777, emissionGes: 1, chercherToutMarseille: true, codesPostaux: [] };
+
+let seq = 0;
+const nouvelUtilisateur = () => `u-quota-${Date.now().toString(36)}-${++seq}`;
+
+async function signIn(context: BrowserContext, sub: string) {
+  const exp = Math.floor(Date.now() / 1000) + 86400;
+  const jwt = [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub, aud: 'authenticated', role: 'authenticated', exp }), 'sig'].join('.');
+  const session = { access_token: jwt, refresh_token: 'r', token_type: 'bearer', expires_in: 86400, expires_at: exp, user: { id: 'u1', aud: 'authenticated', email: 'test@example.com' } };
+  await context.addCookies([{ name: 'sb-127-auth-token', value: 'base64-' + b64(session), url: 'http://localhost:3923' }]);
+}
+const cmd = (request: APIRequestContext, data: Record<string, unknown>) => request.post(`${MOCK}/__quota`, { data });
+const valeur = async (request: APIRequestContext, portee: string, cle: string, granularite = 'mois') =>
+  ((await (await request.get(`${MOCK}/__quota?portee=${portee}&cle=${encodeURIComponent(cle)}&granularite=${granularite}`)).json()) as { valeur: number }).valeur;
+const bdnbScript = (request: APIRequestContext, key: string, responses: unknown[]) => request.post(`${MOCK}/__bdnb`, { data: { key, responses } });
+const bdnbReset = (request: APIRequestContext) => Promise.all(FIGARO_KEYS.map((k) => request.post(`${MOCK}/__bdnb`, { data: { reset: k } })));
+
+async function search(request: APIRequestContext, data: Record<string, unknown>) {
+  let res = await request.post('/api/queries', { data });
+  for (let i = 0; i < 3 && res.status() === 404; i++) {
+    await new Promise((r) => setTimeout(r, 1500)); // première compilation (next dev)
+    res = await request.post('/api/queries', { data });
+  }
+  const text = await res.text();
+  try {
+    return { status: res.status(), body: JSON.parse(text) };
+  } catch {
+    throw new Error(`réponse non JSON (${res.status()}) : ${text.slice(0, 600)}`);
+  }
+}
+const enrich = async (request: APIRequestContext, queryId: string, data: Record<string, unknown> = {}) => {
+  const res = await request.post(`/api/queries/${queryId}/enrich`, { data });
+  return { status: res.status(), body: await res.json() };
+};
+
+import { signatureRecherche } from '../lib/signature-recherche';
+
+test.beforeEach(async ({ context, request }) => {
+  await cmd(request, { reset: true });
+  await bdnbReset(request);
+  await signIn(context, nouvelUtilisateur());
+});
+
+// Le sub de l'utilisateur de CE test : relu depuis le cookie.
+async function sub(context: BrowserContext): Promise<string> {
+  const c = (await context.cookies()).find((x) => x.name === 'sb-127-auth-token')!;
+  const session = JSON.parse(Buffer.from(c.value.replace('base64-', ''), 'base64url').toString());
+  return JSON.parse(Buffer.from(session.access_token.split('.')[1], 'base64url').toString()).sub;
+}
+
+// ------------------------------------------------------------------------------------------------ Quota mensuel
+
+test('6 recherches simultanées avec 5 de quota : 5 passent, 1 est refusée', async ({ request, context }) => {
+  const u = await sub(context);
+  const reponses = await Promise.all(Array.from({ length: 6 }, () => search(request, FIGARO)));
+  expect(reponses.filter((r) => r.status === 201)).toHaveLength(5);
+  const refusees = reponses.filter((r) => r.status !== 201);
+  expect(refusees).toHaveLength(1);
+  expect(refusees[0].status).toBe(429);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(5);
+});
+
+test('quota mensuel seul (limite de débit mise de côté) : 4 envois simultanés avec 2 restantes → 2 passent, 2 « quota_epuise »', async ({ request, context }) => {
+  const u = await sub(context);
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 3 } });
+  const reponses = await Promise.all(Array.from({ length: 4 }, () => search(request, FIGARO)));
+  expect(reponses.filter((r) => r.status === 201)).toHaveLength(2);
+  const refusees = reponses.filter((r) => r.status === 429);
+  expect(refusees).toHaveLength(2);
+  for (const r of refusees) {
+    expect(r.body.code).toBe('quota_epuise');
+    expect(r.body.limite).toBe(5);
+    expect(r.body.utilisees).toBe(5);
+    expect(typeof r.body.renouvellement).toBe('string');
+    expect(JSON.stringify(r.body)).not.toMatch(/dpe_compteur|reserver_compteur/);
+  }
+  expect(await valeur(request, 'recherche_mois', u)).toBe(5);
+});
+
+test('une recherche avec résultats est décomptée ; la réponse annonce ce qu’il reste', async ({ request, context }) => {
+  const u = await sub(context);
+  const { status, body } = await search(request, FIGARO);
+  expect(status).toBe(201);
+  expect(body.candidateCount).toBeGreaterThan(0);
+  expect(body.decompte).toBe(true);
+  expect(body.recherchesRestantes).toBe(4);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+});
+
+test('0 résultat : non décomptée (remboursée) ; échec technique : non décomptée', async ({ request, context }) => {
+  const u = await sub(context);
+  const vide = await search(request, SANS_RESULTAT);
+  expect(vide.status).toBe(201);
+  expect(vide.body.candidateCount).toBe(0);
+  expect(vide.body.decompte).toBe(false);
+  expect(vide.body.recherchesRestantes).toBe(5);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+
+  const panne = await search(request, ADEME_EN_PANNE);
+  expect(panne.status).toBe(502);
+  expect(panne.body.code).toBe('indisponible');
+  expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+
+  // Entrée invalide : refusée avant toute réservation du quota mensuel.
+  const invalide = await search(request, { ...FIGARO, codesPostaux: ['99999'], chercherToutMarseille: false });
+  expect(invalide.status).toBe(400);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+});
+
+test('passage au mois suivant (horloge simulée, fuseau de Paris) : le quota est renouvelé, la date est le 1er janvier', async ({ request, context, page }) => {
+  const u = await sub(context);
+  // 31 décembre 23 h 30 à Paris = 22 h 30 UTC
+  await cmd(request, { clock: '2026-12-31T22:30:00Z' });
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
+  const refus = await search(request, FIGARO);
+  expect(refus.status).toBe(429);
+  expect(refus.body.code).toBe('quota_epuise');
+  expect(refus.body.renouvellement).toBe('2026-12-31T23:00:00.000Z'); // 1er janvier 00:00, heure de Paris
+  await page.goto('/');
+  await expect(page.getByTestId('home-quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er janvier.');
+
+  // 31 décembre 23 h 59 à Paris vs 1er janvier 00 h 00 : trente secondes plus tard, nouveau mois
+  await cmd(request, { clock: '2026-12-31T23:00:30Z' });
+  const ok = await search(request, FIGARO);
+  expect(ok.status).toBe(201);
+  expect(ok.body.recherchesRestantes).toBe(4);
+  const quota = await (await request.get('/api/quota')).json();
+  expect(quota.recherches).toMatchObject({ utilisees: 1, limite: 5, restantes: 4, renouvellement: '2027-01-31T23:00:00.000Z' });
+});
+
+test('limite de débit partagée : 5 par minute et par compte, puis « trop_rapide » avec le délai ; une autre minute repart', async ({ request, context }) => {
+  await cmd(request, { clock: '2026-12-19T10:20:10Z' });
+  const u = await sub(context);
+  for (let i = 0; i < 5; i++) expect((await search(request, SANS_RESULTAT)).status).toBe(201); // 0 résultat : n'entame pas le quota mensuel
+  const refus = await search(request, SANS_RESULTAT);
+  expect(refus.status).toBe(429);
+  expect(refus.body.code).toBe('trop_rapide');
+  expect(refus.body.reessayerDans).toBe(50);
+  expect(await valeur(request, 'recherche_minute', u, 'minute')).toBe(5);
+  await cmd(request, { clock: '2026-12-19T10:21:05Z' });
+  expect((await search(request, SANS_RESULTAT)).status).toBe(201);
+});
+
+// ------------------------------------------------------------------------------------------------ Affinages
+
+test('3 affinages par recherche : le 4e est refusé (« quota_epuise », 0 restant) ; chaque réponse annonce ce qu’il reste', async ({ request, context }) => {
+  const u = await sub(context);
+  const { body: q } = await search(request, FIGARO);
+  for (const k of FIGARO_KEYS) await bdnbScript(request, k, [{ status: 504, body: { message: 'panne simulée' } }]); // un échec n'est jamais enregistré : on peut réessayer
+  const restants: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const r = await enrich(request, q.queryId);
+    expect(r.status).toBe(200);
+    expect(r.body.requests).toBeGreaterThan(0);
+    restants.push(r.body.affinagesRestants);
+  }
+  expect(restants).toEqual([2, 1, 0]);
+  const quatrieme = await enrich(request, q.queryId);
+  expect(quatrieme.status).toBe(429);
+  expect(quatrieme.body).toMatchObject({ code: 'quota_epuise', affinagesRestants: 0 });
+  expect(await valeur(request, 'affinage_recherche', q.queryId, 'tout')).toBe(3);
+  expect(await valeur(request, 'affinage_heure', u, 'heure')).toBe(3);
+  const detail = await (await request.get(`/api/queries/${q.queryId}`)).json();
+  expect(detail.affinagesRestants).toBe(0);
+});
+
+test('10 affinages par heure et par compte : le 11e est refusé (« trop_rapide » + délai) et la réservation de la recherche est rendue', async ({ request, context }) => {
+  await cmd(request, { clock: '2026-12-19T10:20:00Z' });
+  const u = await sub(context);
+  for (const k of FIGARO_KEYS) await bdnbScript(request, k, [{ status: 504, body: { message: 'panne simulée' } }]);
+  const queries: string[] = [];
+  for (let i = 0; i < 4; i++) queries.push((await search(request, FIGARO)).body.queryId);
+  let acceptes = 0;
+  for (const id of queries) for (let i = 0; i < 3 && acceptes < 10; i++) { expect((await enrich(request, id)).status).toBe(200); acceptes++; }
+  expect(acceptes).toBe(10);
+  const refus = await enrich(request, queries[3]);
+  expect(refus.status).toBe(429);
+  expect(refus.body.code).toBe('trop_rapide');
+  expect(refus.body.reessayerDans).toBe(40 * 60); // jusqu'à 11 h 00 (Paris : 12 h 00 UTC+1, mêmes minutes)
+  expect(await valeur(request, 'affinage_heure', u, 'heure')).toBe(10);
+  expect(await valeur(request, 'affinage_recherche', queries[3], 'tout')).toBe(1); // 4e recherche : un seul affinage compté, le refusé est remboursé
+  await cmd(request, { clock: '2026-12-19T11:00:05Z' });
+  expect((await enrich(request, queries[3])).status).toBe(200);
+});
+
+// ------------------------------------------------------------------------------------------------ Plafond BDNB global
+
+test('plafond global BDNB : alerte à 6 500 (une fois par jour), fermeture à 8 000 (503, remboursé), la recherche reste possible', async ({ request, context }) => {
+  const u = await sub(context);
+  const a = await search(request, FIGARO);
+  for (const k of FIGARO_KEYS) await bdnbScript(request, k, [{ status: 504, body: { message: 'panne simulée' } }]);
+
+  // Franchissement du seuil d'alerte : 6 499 → la première requête fait 6 500.
+  await cmd(request, { set: { portee: 'bdnb_global', cle: 'all', valeur: 6499 } });
+  expect((await enrich(request, a.body.queryId)).status).toBe(200);
+  expect(await valeur(request, 'bdnb_alerte', 'seuil', 'jour')).toBe(1);
+  expect((await enrich(request, a.body.queryId)).status).toBe(200);
+  expect(await valeur(request, 'bdnb_alerte', 'seuil', 'jour')).toBe(1); // pas de seconde alerte le même jour
+  expect(await valeur(request, 'bdnb_global', 'all')).toBeGreaterThan(6500);
+
+  // Fermeture : plus aucune requête, 503 « plafond_global » avec la date de renouvellement, rien n'est décompté.
+  await cmd(request, { set: { portee: 'bdnb_global', cle: 'all', valeur: 8000 } });
+  const avantRecherche = await valeur(request, 'affinage_recherche', a.body.queryId, 'tout');
+  const avantHeure = await valeur(request, 'affinage_heure', u, 'heure');
+  const ferme = await enrich(request, a.body.queryId);
+  expect(ferme.status).toBe(503);
+  expect(ferme.body.code).toBe('plafond_global');
+  expect(typeof ferme.body.renouvellement).toBe('string');
+  expect(await valeur(request, 'bdnb_global', 'all')).toBe(8000); // jamais dépassé
+  expect(await valeur(request, 'affinage_recherche', a.body.queryId, 'tout')).toBe(avantRecherche);
+  expect(await valeur(request, 'affinage_heure', u, 'heure')).toBe(avantHeure);
+  expect(await valeur(request, 'bdnb_alerte', 'ferme', 'jour')).toBe(1);
+
+  // La recherche reste possible (ADEME seul).
+  const encore = await search(request, FIGARO);
+  expect(encore.status).toBe(201);
+  expect(encore.body.candidateCount).toBeGreaterThan(0);
+});
+
+test('compteur BDNB illisible : on ferme (503 « plafond_global »), rien n’est envoyé à la BDNB ni décompté', async ({ request, context }) => {
+  const u = await sub(context);
+  const a = await search(request, FIGARO);
+  await cmd(request, { downPortee: 'bdnb_global' });
+  const r = await enrich(request, a.body.queryId);
+  expect(r.status).toBe(503);
+  expect(r.body.code).toBe('plafond_global');
+  expect(typeof r.body.renouvellement).toBe('string'); // repli d'affichage : 1er du mois suivant
+  expect(await valeur(request, 'affinage_recherche', a.body.queryId, 'tout')).toBe(0);
+  expect(await valeur(request, 'affinage_heure', u, 'heure')).toBe(0);
+});
+
+// ------------------------------------------------------------------------------------------------ Échec fermé
+
+// Placé après les tests du plafond : il remplit le cache mémoire du serveur pour les mêmes bâtiments (plus aucune requête ensuite).
+test('un résultat servi par le cache (ou déjà enregistré) ne consomme rien', async ({ request, context, browser }) => {
+  const u = await sub(context);
+  const a = await search(request, FIGARO);
+  const premier = await enrich(request, a.body.queryId);
+  expect(premier.status).toBe(200);
+  expect(premier.body.requests).toBeGreaterThan(0);
+  expect(await valeur(request, 'affinage_recherche', a.body.queryId, 'tout')).toBe(1);
+
+  // Déjà enrichi : plus rien à demander, aucune réservation.
+  const encore = await enrich(request, a.body.queryId);
+  expect(encore.body).toMatchObject({ requests: 0, found: 0, failed: 0 });
+  expect(await valeur(request, 'affinage_recherche', a.body.queryId, 'tout')).toBe(1);
+  expect(await valeur(request, 'affinage_heure', u, 'heure')).toBe(1);
+
+  // Un autre compte, mêmes bâtiments : servi par le cache mémoire du serveur, donc rien de consommé (réservations rendues).
+  const ctx2 = await browser.newContext({ baseURL: 'http://localhost:3923' });
+  const u2 = nouvelUtilisateur();
+  await signIn(ctx2, u2);
+  const b = await search(ctx2.request, FIGARO);
+  const cache = await enrich(ctx2.request, b.body.queryId);
+  expect(cache.status).toBe(200);
+  expect(cache.body.requests).toBe(0);
+  expect(cache.body.found).toBeGreaterThan(0);
+  expect(await valeur(request, 'affinage_recherche', b.body.queryId, 'tout')).toBe(0);
+  expect(await valeur(request, 'affinage_heure', u2, 'heure')).toBe(0);
+  await ctx2.close();
+});
+
+test('compteurs illisibles (panne) ou fonctions absentes (migration non jouée) : 503 « indisponible », la recherche n’est pas lancée', async ({ request, context }) => {
+  const u = await sub(context);
+  for (const etat of [{ down: true }, { absent: true }]) {
+    await cmd(request, { reset: true });
+    await cmd(request, etat);
+    const r = await search(request, FIGARO);
+    expect(r.status).toBe(503);
+    expect(r.body.code).toBe('indisponible');
+    expect(JSON.stringify(r.body)).not.toMatch(/PGRST|migration|reserver_compteur/); // aucun détail interne côté client
+    const q = await request.get('/api/quota');
+    expect(q.status()).toBe(503);
+  }
+  await cmd(request, { reset: true });
+  expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+  expect((await search(request, FIGARO)).status).toBe(201); // rétabli
+});
+
+// ------------------------------------------------------------------------------------------------ GET /api/quota
+
+test('GET /api/quota : forme de la réponse, aucun compteur global, session obligatoire', async ({ request, browser }) => {
+  await search(request, FIGARO);
+  const res = await request.get('/api/quota');
+  expect(res.status()).toBe(200);
+  const body = await res.json();
+  expect(Object.keys(body)).toEqual(['recherches']);
+  expect(Object.keys(body.recherches).sort()).toEqual(['limite', 'renouvellement', 'restantes', 'utilisees']);
+  expect(body.recherches).toMatchObject({ utilisees: 1, limite: 5, restantes: 4 });
+  expect(JSON.stringify(body)).not.toMatch(/bdnb/i);
+  const anonyme = await (await browser.newContext({ baseURL: 'http://localhost:3923' })).request.get('/api/quota', { maxRedirects: 0 });
+  expect([307, 401]).toContain(anonyme.status());
+});
+
+// ------------------------------------------------------------------------------------------------ Interface
+
+test('accueil connecté : « Il te reste X recherches gratuites ce mois-ci. »', async ({ page, request, context }) => {
+  const u = await sub(context);
+  await page.goto('/');
+  await expect(page.getByTestId('home-quota')).toHaveText('Il te reste 5 recherches gratuites ce mois-ci.');
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 4 } });
+  await page.goto('/');
+  await expect(page.getByTestId('home-quota')).toHaveText('Il te reste 1 recherche gratuite ce mois-ci.');
+});
+
+test('après résultats : « Il te reste X… » ; sans résultat : « Aucun résultat, cette recherche n’est pas décomptée. »', async ({ page, request }) => {
+  const a = await search(request, FIGARO);
+  await page.goto(`/shortlist/${a.body.queryId}`);
+  await expect(page.getByTestId('quota-restantes')).toHaveText('Il te reste 4 recherches gratuites ce mois-ci.');
+  const vide = await search(request, SANS_RESULTAT);
+  await page.goto(`/shortlist/${vide.body.queryId}`);
+  await expect(page.getByTestId('quota-sans-resultat')).toHaveText("Aucun résultat, cette recherche n'est pas décomptée.");
+});
+
+const DRAFT_KEY = 'ouestcebien:recherche-draft';
+const REL_OK = { consoKwh: 'ancre', gesKg: 'ancre', surface: 'ancre', etage: 'ancre', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', codePostal: 'absent', typeBien: 'absent' };
+async function seedRecap(page: Page) {
+  await page.goto('/mentions-legales');
+  await page.evaluate(([k, d]) => window.sessionStorage.setItem(k as string, JSON.stringify(d)), [DRAFT_KEY, { raw: '', parsed: { conso: 161, ges: 24, etage: 4, confidence: 0.5 }, capture: { reliability: REL_OK } }]);
+  await page.goto('/recherche');
+  await page.waitForURL(/step=recap/);
+}
+
+test('écran « On a lu ça sur ta capture » : message sous le bouton ; dernière recherche ; à 0 le bouton est remplacé par la date', async ({ page, request, context }) => {
+  const u = await sub(context);
+  await seedRecap(page);
+  await expect(page.getByTestId('quota-recap')).toHaveText("Cette recherche utilisera 1 de tes 5 recherches gratuites restantes. Elle n'est décomptée que si on trouve au moins une adresse.");
+  await expect(page.getByRole('button', { name: "C'est bon" })).toBeVisible();
+
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 4 } });
+  await seedRecap(page);
+  await expect(page.getByTestId('quota-recap')).toHaveText("C'est ta dernière recherche gratuite ce mois-ci.");
+
+  await cmd(request, { clock: '2026-12-10T12:00:00Z' });
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
+  await seedRecap(page);
+  await expect(page.getByTestId('quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er janvier.');
+  await expect(page.getByTestId('quota-recap')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: "C'est bon" })).toHaveCount(0);
+});
+
+test('bouton « Affiner » : « (N restants sur cette recherche) », puis grisé après le troisième', async ({ page, request }) => {
+  const a = await search(request, FIGARO);
+  for (const k of FIGARO_KEYS) await bdnbScript(request, k, [{ status: 504, body: { message: 'panne simulée' } }]);
+  await page.goto(`/shortlist/${a.body.queryId}`);
+  const bouton = page.getByTestId('refine-button');
+  await expect(bouton).toHaveText('Affiner avec les données du bâtiment (3 restants sur cette recherche)');
+  await bouton.click();
+  await expect(bouton).toHaveText('Affiner avec les données du bâtiment (2 restants sur cette recherche)');
+  await bouton.click();
+  await expect(bouton).toHaveText('Affiner avec les données du bâtiment (1 restant sur cette recherche)');
+  await bouton.click();
+  await expect(bouton).toHaveText('Tu as utilisé les 3 affinages de cette recherche.');
+  await expect(bouton).toBeDisabled();
+});
+
+test('messages « trop rapide » et « plafond global » du bouton Affiner', async ({ page, request, context }) => {
+  await cmd(request, { clock: '2026-12-19T10:20:00Z' });
+  const u = await sub(context);
+  const a = await search(request, FIGARO);
+  await page.goto(`/shortlist/${a.body.queryId}`);
+  await cmd(request, { set: { portee: 'affinage_heure', cle: u, granularite: 'heure', valeur: 10 } });
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('affinage-trop-rapide')).toHaveText("Beaucoup d'affinages en peu de temps. Réessaie dans 40 minutes.");
+
+  await cmd(request, { set: { portee: 'affinage_heure', cle: u, granularite: 'heure', valeur: 0 } });
+  await cmd(request, { set: { portee: 'bdnb_global', cle: 'all', valeur: 8000 } });
+  await page.getByTestId('refine-button').click();
+  await expect(page.getByTestId('affinage-plafond')).toHaveText("L'affinage est indisponible jusqu'au 1er janvier (forte demande). Les résultats restent disponibles avec les données ADEME.");
+  await expect(page.getByTestId('refine-button')).toBeDisabled();
+});
+
+test('quota épuisé : historique, cartes et statuts restent pleinement utilisables ; seule une nouvelle recherche est refusée', async ({ page, request, context }) => {
+  const u = await sub(context);
+  const a = await search(request, FIGARO);
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
+  await page.goto('/historique');
+  await expect(page.getByRole('heading', { name: 'Mes recherches' })).toBeVisible();
+  await page.goto(`/shortlist/${a.body.queryId}`);
+  await expect(page.locator('[data-testid="result-card"]').first()).toBeVisible();
+  await expect(page.locator('[data-testid="map"]')).toBeVisible();
+  const cartes = await (await request.get(`/api/queries/${a.body.queryId}`)).json();
+  expect(cartes.id).toBe(a.body.queryId);
+  const cands = (await (await request.get(`${MOCK}/rest/v1/dpe_candidate?query_id=eq.${a.body.queryId}`)).json()) as { id: string }[];
+  const statut = await request.patch(`/api/candidates/${cands[0].id}/status`, { data: { status: 'confirme' } });
+  expect(statut.status()).toBe(200);
+  const hist = await request.get('/api/queries/history?limit=10');
+  expect(hist.status()).toBe(200);
+  expect((await search(request, { ...FIGARO, consoEp: 178 })).status).toBe(429); // nouvelle signature : refusée (une relance de la même signature serait gratuite)
+});
+
+// ------------------------------------------------------------------------------------------------ Modifications gratuites
+
+// Même signature (type, consommation, GES, zone) que FIGARO : seules les critères facultatifs changent.
+const FIGARO_SURFACE = { ...FIGARO, surfaceApprox: 66 };
+const SIG_FIGARO = signatureRecherche({ typeBien: null, consoEp: FIGARO.consoEp, emissionGes: FIGARO.emissionGes, codesPostaux: [], chercherToutMarseille: true });
+type Appel = { fn: string; portee: string; cle: string; ok?: boolean };
+const appels = async (request: APIRequestContext) => ((await (await request.get(`${MOCK}/__quota`)).json()) as { calls: Appel[] }).calls;
+const cleSig = (u: string, sig = SIG_FIGARO) => `${u}:${sig}`;
+
+test('signature : l’ordre et les doublons des communes sont sans effet ; type, conso, GES et zone la changent ; les facultatifs jamais', async () => {
+  const base = { typeBien: null, consoEp: 177, emissionGes: 29, codesPostaux: ['13004', '13001'], chercherToutMarseille: false };
+  const sig = signatureRecherche(base);
+  expect(sig).toMatch(/^[0-9a-f]{16}$/);
+  expect(signatureRecherche({ ...base, codesPostaux: ['13001', '13004', '13004'] })).toBe(sig);
+  expect(signatureRecherche({ ...base, typeBien: 'maison' })).not.toBe(sig);
+  expect(signatureRecherche({ ...base, consoEp: 178 })).not.toBe(sig);
+  expect(signatureRecherche({ ...base, emissionGes: 30 })).not.toBe(sig);
+  expect(signatureRecherche({ ...base, emissionGes: null })).not.toBe(sig);
+  expect(signatureRecherche({ ...base, codesPostaux: ['13001'] })).not.toBe(sig);
+  expect(signatureRecherche({ ...base, chercherToutMarseille: true })).not.toBe(sig);
+  expect(signatureRecherche({ ...base, consoEp: 177.0 })).toBe(sig);
+});
+
+test('relance qui ne change que la surface : rien n’est décompté, une modification gratuite est utilisée', async ({ request, context }) => {
+  const u = await sub(context);
+  const a = await search(request, FIGARO);
+  expect(a.status).toBe(201);
+  expect(a.body.decompte).toBe(true);
+  expect(await valeur(request, 'recherche_signature', cleSig(u))).toBe(1);
+
+  const b = await search(request, FIGARO_SURFACE);
+  expect(b.status).toBe(201);
+  expect(b.body.candidateCount).toBeGreaterThan(0);
+  expect(b.body.decompte).toBe(false);
+  expect(b.body.gratuite).toBe(true);
+  expect(b.body.modificationsGratuitesRestantes).toBe(9);
+  expect(b.body.recherchesRestantes).toBe(4);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+  expect(await valeur(request, 'affinement_signature', cleSig(u))).toBe(1);
+
+  const c = await search(request, { ...FIGARO, etage: 2, anneeConstruction: 1950, dateDpe: '2024-03-01', nbNiveaux: 5, energieFinaleKwh: 9000, surfaceApprox: 65 });
+  expect(c.body.gratuite).toBe(true);
+  expect(c.body.modificationsGratuitesRestantes).toBe(8);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+});
+
+test('changer la zone, la consommation, les émissions ou le type de bien : nouvelle recherche, décomptée comme avant', async ({ request, context }) => {
+  const u = await sub(context);
+  expect((await search(request, FIGARO)).body.decompte).toBe(true);
+  const variantes: Record<string, Record<string, unknown>> = {
+    zone: { ...FIGARO, codesPostaux: ['13004'] },
+    conso: { ...FIGARO, consoEp: 178 },
+    ges: { ...FIGARO, emissionGes: 30 },
+    type: { ...FIGARO, typeBien: 'appartement' },
+  };
+  for (const [nom, v] of Object.entries(variantes)) {
+    const avant = (await appels(request)).length;
+    const r = await search(request, v);
+    expect(r.status, nom).toBe(201);
+    expect(r.body.gratuite, nom).toBeUndefined();
+    const nouveaux = (await appels(request)).slice(avant);
+    expect(nouveaux.some((c) => c.fn === 'reserver_compteur' && c.portee === 'recherche_mois' && c.ok), nom).toBe(true);
+    expect(nouveaux.some((c) => c.portee === 'affinement_signature'), nom).toBe(false);
+  }
+  expect(await valeur(request, 'affinement_signature', cleSig(u))).toBe(0);
+});
+
+test('communes dans un autre ordre (ou en double) : même signature, la relance est gratuite', async ({ request, context }) => {
+  const u = await sub(context);
+  const zone = { ...FIGARO, chercherToutMarseille: false, codesPostaux: ['13004', '13001'] };
+  expect((await search(request, zone)).body.decompte).toBe(true);
+  const b = await search(request, { ...zone, codesPostaux: ['13001', '13004'], surfaceApprox: 66 });
+  expect(b.body.gratuite).toBe(true);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+});
+
+test('la 11e relance de la même signature retombe sur le décompte', async ({ request, context }) => {
+  const u = await sub(context);
+  await cmd(request, { clock: '2026-12-10T10:00:00Z' });
+  expect((await search(request, FIGARO)).body.decompte).toBe(true);
+  for (let i = 1; i <= 10; i++) {
+    await cmd(request, { clock: `2026-12-10T10:${String(i).padStart(2, '0')}:00Z` }); // limite de débit : 5 par minute
+    const r = await search(request, { ...FIGARO, surfaceApprox: 60 + i });
+    expect(r.body.gratuite, `relance ${i}`).toBe(true);
+    expect(r.body.modificationsGratuitesRestantes).toBe(10 - i);
+  }
+  await cmd(request, { clock: '2026-12-10T10:11:00Z' });
+  const onzieme = await search(request, { ...FIGARO, surfaceApprox: 71 });
+  expect(onzieme.status).toBe(201);
+  expect(onzieme.body.gratuite).toBeUndefined();
+  expect(onzieme.body.decompte).toBe(true);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(2);
+  expect(await valeur(request, 'affinement_signature', cleSig(u))).toBe(10);
+});
+
+test('relance gratuite sans résultat : la modification gratuite est rendue', async ({ request, context }) => {
+  const u = await sub(context);
+  await search(request, FIGARO);
+  const r = await search(request, { ...FIGARO, surfaceApprox: 5000 });
+  expect(r.status).toBe(201);
+  expect(r.body.candidateCount).toBe(0);
+  expect(r.body.decompte).toBe(false);
+  expect(await valeur(request, 'affinement_signature', cleSig(u))).toBe(0);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+});
+
+test('à quota 0 : une relance gratuite fonctionne, une nouvelle signature est refusée (quota_epuise)', async ({ request, context }) => {
+  const u = await sub(context);
+  await search(request, FIGARO);
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
+  const gratuite = await search(request, FIGARO_SURFACE);
+  expect(gratuite.status).toBe(201);
+  expect(gratuite.body.gratuite).toBe(true);
+  expect(gratuite.body.recherchesRestantes).toBe(0);
+  const nouvelle = await search(request, { ...FIGARO, consoEp: 178 });
+  expect(nouvelle.status).toBe(429);
+  expect(nouvelle.body.code).toBe('quota_epuise');
+  expect(await valeur(request, 'recherche_mois', u)).toBe(5);
+});
+
+test('le mois suivant : le marqueur n’existe plus, la relance est décomptée dans le nouveau mois', async ({ request, context }) => {
+  const u = await sub(context);
+  await cmd(request, { clock: '2026-12-10T12:00:00Z' });
+  await search(request, FIGARO);
+  await cmd(request, { clock: '2027-01-05T12:00:00Z' });
+  const r = await search(request, FIGARO_SURFACE);
+  expect(r.status).toBe(201);
+  expect(r.body.gratuite).toBeUndefined();
+  expect(r.body.decompte).toBe(true);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1); // compteur de janvier
+  expect(await valeur(request, 'recherche_signature', cleSig(u))).toBe(1);
+});
+
+test('marqueur ou modification illisible : 503, jamais de passage gratuit, rien n’est décompté', async ({ request, context }) => {
+  const u = await sub(context);
+  await search(request, FIGARO);
+  await cmd(request, { downPortee: 'recherche_signature' });
+  const a = await search(request, FIGARO_SURFACE);
+  expect(a.status).toBe(503);
+  expect(a.body.code).toBe('indisponible');
+  await cmd(request, { downPortee: 'affinement_signature' });
+  const b = await search(request, FIGARO_SURFACE);
+  expect(b.status).toBe(503);
+  expect(b.body.code).toBe('indisponible');
+  await cmd(request, { downPortee: null });
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+  expect(await valeur(request, 'affinement_signature', cleSig(u))).toBe(0);
+});
+
+test('GET /api/quota avec paramètres : coût et modifications gratuites restantes, lecture seule ; paramètres invalides rejetés', async ({ request, context }) => {
+  const u = await sub(context);
+  const q = 'conso=177&ges=29&toutMarseille=1';
+  const avant = await request.get(`/api/quota?${q}`);
+  expect(avant.status()).toBe(200);
+  const b0 = await avant.json();
+  expect(b0).toMatchObject({ cout: 1, modificationsGratuitesRestantes: 10 });
+  expect(b0.recherches).toMatchObject({ restantes: 5 });
+
+  await search(request, FIGARO);
+  const apres = await (await request.get(`/api/quota?${q}`)).json();
+  expect(apres).toMatchObject({ cout: 0, modificationsGratuitesRestantes: 10 });
+  expect(await (await request.get('/api/quota?conso=178&ges=29&toutMarseille=1')).json()).toMatchObject({ cout: 1 });
+  expect(await (await request.get('/api/quota?conso=177&ges=29&toutMarseille=1&type=maison')).json()).toMatchObject({ cout: 1 });
+  expect(await (await request.get('/api/quota?conso=177&ges=29&communes=13004')).json()).toMatchObject({ cout: 1 });
+
+  // Lecture seule : aucune réservation, aucun remboursement.
+  const avantAppels = (await appels(request)).length;
+  for (let i = 0; i < 3; i++) await request.get(`/api/quota?${q}`);
+  const nouveaux = (await appels(request)).slice(avantAppels);
+  expect(nouveaux.every((c) => c.fn === 'lire_compteur')).toBe(true);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+
+  // Sans paramètres : réponse inchangée.
+  expect(Object.keys(await (await request.get('/api/quota')).json())).toEqual(['recherches']);
+
+  // Modifications épuisées : coût 1, 0 restante.
+  await cmd(request, { set: { portee: 'affinement_signature', cle: cleSig(u), valeur: 10 } });
+  expect(await (await request.get(`/api/quota?${q}`)).json()).toMatchObject({ cout: 1, modificationsGratuitesRestantes: 0 });
+
+  for (const invalide of [
+    'conso=abc&toutMarseille=1',
+    'conso=177', // pas de zone
+    'ges=29&toutMarseille=1', // pas de conso
+    'conso=177&communes=1234',
+    'conso=177&communes=13004,abc',
+    'conso=1234567&toutMarseille=1',
+    'conso=177&toutMarseille=1&type=villa',
+    'conso=177&toutMarseille=1&inconnu=1',
+    `conso=177&communes=${Array.from({ length: 40 }, (_, i) => String(13000 + i)).join(',')}`,
+  ]) {
+    const r = await request.get(`/api/quota?${invalide}`);
+    expect(r.status(), invalide).toBe(400);
+    expect((await r.json()).code).toBe('validation');
+  }
+});
+
+test('aucune clé de compteur ne contient de valeur lisible (consommation, GES, zone, type)', async ({ request, context }) => {
+  const u = await sub(context);
+  await search(request, { ...FIGARO, chercherToutMarseille: true, codesPostaux: ['13004'], typeBien: 'appartement' });
+  await search(request, { ...FIGARO, chercherToutMarseille: true, codesPostaux: ['13004'], typeBien: 'appartement', surfaceApprox: 67 });
+  const { counters } = (await (await request.get(`${MOCK}/__quota`)).json()) as { counters: Record<string, number> };
+  const cles = Object.keys(counters).filter((k) => /^(recherche_signature|affinement_signature)\|/.test(k));
+  expect(cles).toHaveLength(2);
+  const sig = signatureRecherche({ typeBien: 'appartement', consoEp: 177, emissionGes: 29, codesPostaux: ['13004'], chercherToutMarseille: true });
+  for (const k of cles) {
+    const [, cle] = k.split('|');
+    expect(cle).toBe(`${u}:${sig}`);
+    expect(cle.slice(u.length + 1)).toMatch(/^[0-9a-f]{16}$/);
+    expect(k).not.toMatch(/13004|appartement|maison|marseille/i);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ Interface : quota épuisé
+
+test('accueil à 0 : zone de dépôt grisée et inactive, message dans la carte, « Voir mes recherches », pas de saisie manuelle', async ({ page, request, context }) => {
+  const u = await sub(context);
+  await cmd(request, { clock: '2026-12-10T12:00:00Z' });
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
+  await page.goto('/');
+  const zone = page.getByTestId('capture-dropzone');
+  await expect(zone).toHaveAttribute('aria-disabled', 'true');
+  await expect(zone).not.toHaveAttribute('tabindex', /.*/);
+  await expect(page.getByTestId('home-quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er janvier.');
+  await expect(page.getByRole('link', { name: 'Voir mes recherches' })).toHaveAttribute('href', '/historique');
+  await expect(page.getByTestId('capture-file')).toHaveCount(0);
+  await expect(page.getByTestId('capture-pick')).toHaveCount(0);
+  await expect(page.getByText('Je saisis les valeurs moi-même')).toHaveCount(0);
+  await expect(page.getByTestId('home-quota')).toHaveCount(0);
+  // Ni collage ni dépôt : rien ne se passe.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'a.png', { type: 'image/png' }));
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, cancelable: true }));
+  });
+  await page.waitForTimeout(700);
+  await expect(page.getByTestId('capture-preview-block')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('« Mes recherches » à 0 : « Nouvelle recherche » grisé avec l’explication ; l’historique reste utilisable', async ({ page, request, context }) => {
+  const u = await sub(context);
+  await search(request, FIGARO);
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
+  await page.goto('/historique');
+  await expect(page.getByRole('heading', { name: 'Mes recherches' })).toBeVisible();
+  await expect(page.getByTestId('historique-quota-epuise')).toContainText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er ');
+  await expect(page.getByRole('button', { name: 'Nouvelle recherche' })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Nouvelle recherche' })).toHaveCount(0);
+  expect((await request.get('/api/queries/history?limit=10')).status()).toBe(200); // l'historique reste accessible
+});
+
+test('écran de confirmation : « modification gratuite » (bouton actif même à 0), nouvelle signature à 0 : message de renouvellement', async ({ page, request, context }) => {
+  const u = await sub(context);
+  await cmd(request, { clock: '2026-12-10T12:00:00Z' });
+  const sig = signatureRecherche({ typeBien: null, consoEp: 161, emissionGes: 24, codesPostaux: ['13004'], chercherToutMarseille: false });
+  const seed = async () => {
+    await page.goto('/mentions-legales');
+    await page.evaluate(
+      ([k, d]) => window.sessionStorage.setItem(k as string, JSON.stringify(d)),
+      [DRAFT_KEY, { raw: '', parsed: { conso: 161, ges: 24, etage: 4, codePostal: '13004', confidence: 0.5 }, capture: { reliability: { ...REL_OK, codePostal: 'ancre' } } }]
+    );
+    await page.goto('/recherche');
+    await page.waitForURL(/step=recap/);
+  };
+  // Pas de marqueur : nouvelle recherche, messages habituels.
+  await seed();
+  await expect(page.getByTestId('quota-recap')).toContainText('Cette recherche utilisera 1 de tes 5 recherches gratuites restantes.');
+  await expect(page.getByTestId('quota-gratuit')).toHaveCount(0);
+
+  // Marqueur présent : la relance serait gratuite, même quota à 0.
+  await cmd(request, { set: { portee: 'recherche_signature', cle: `${u}:${sig}`, valeur: 1 } });
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
+  await seed();
+  await expect(page.getByTestId('quota-gratuit')).toHaveText('Cette modification ne compte pas comme une nouvelle recherche (10 modifications gratuites restantes sur cette recherche).');
+  await expect(page.getByRole('button', { name: "C'est bon" })).toBeVisible();
+  await expect(page.getByTestId('quota-epuise')).toHaveCount(0);
+
+  // Modifier la consommation (autre signature) : retour au message de renouvellement, bouton remplacé.
+  await page.getByTestId('recap-conso').getByRole('textbox').fill('162');
+  await expect(page.getByTestId('quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er janvier.');
+  await expect(page.getByRole('button', { name: "C'est bon" })).toHaveCount(0);
+  await expect(page.getByTestId('quota-gratuit')).toHaveCount(0);
+  // Retour à la valeur d'origine : de nouveau gratuit.
+  await page.getByTestId('recap-conso').getByRole('textbox').fill('161');
+  await expect(page.getByTestId('quota-gratuit')).toBeVisible();
+  await expect(page.getByRole('button', { name: "C'est bon" })).toBeVisible();
+});
+
+test('quota épuisé : « Modifier la recherche » reste utilisable quand la relance est gratuite', async ({ page, request, context }) => {
+  const u = await sub(context);
+  const a = await search(request, FIGARO);
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
+  await page.goto(`/recherche?queryId=${a.body.queryId}`);
+  await expect(page.getByTestId('edit-search')).toBeVisible();
+  await expect(page.getByTestId('quota-gratuit')).toContainText('Cette modification ne compte pas comme une nouvelle recherche (10 modifications gratuites restantes');
+  await expect(page.getByRole('button', { name: 'Relancer la recherche' })).toBeEnabled();
+});

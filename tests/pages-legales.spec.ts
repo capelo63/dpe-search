@@ -53,7 +53,6 @@ for (const [path, title] of PAGES) {
       'Offres',
       'médiateur',
       'abonnement',
-      'quota', // quota mensuel : drapeau lib/legal.ts désactivé
       '24 mois', // suppression automatique des comptes inactifs : drapeau désactivé
       'préavis',
       'depuis le site', // suppression du compte : sur demande par e-mail uniquement
@@ -111,20 +110,23 @@ test('CGU : numérotation continue sans « Offres », responsabilité sans offre
   const titres = await page.getByRole('heading', { level: 2 }).allInnerTexts();
   expect(titres).toEqual([
     '1. Le service',
-    "2. Un outil d'aide, pas une certitude",
-    '3. Usage autorisé',
-    '4. Compte',
-    "5. Import d'une capture d'écran",
-    '6. Disponibilité et modifications',
-    '7. Responsabilité',
-    '8. Données personnelles',
-    '9. Droit applicable et litiges',
+    '2. Recherches gratuites',
+    "3. Un outil d'aide, pas une certitude",
+    '4. Usage autorisé',
+    '5. Compte',
+    "6. Import d'une capture d'écran",
+    '7. Disponibilité et modifications',
+    '8. Responsabilité',
+    '9. Données personnelles',
+    '10. Droit applicable et litiges',
   ]);
   const text = await bodyText(page);
   expect(text).toContain('limitée aux dommages directs, dans la mesure permise par la loi.');
   expect(text).toContain('Le consommateur peut saisir les tribunaux compétents.');
   expect(text).toContain("Tu peux demander la suppression de ton compte et de tes données en écrivant à contact@whereislebien.fr ; nous y donnons suite dans un délai d'un mois.");
   expect(text).toContain('En créant un compte ou en utilisant le service, tu acceptes ces conditions.');
+  expect(text).toContain('5 recherches gratuites par mois civil'); // CGU alignées sur le quota appliqué par le serveur
+  expect(text).toContain('ne compte pas comme une nouvelle recherche, dans la limite de 10 par recherche et par mois');
 });
 
 test('/conditions-utilisation (ancienne adresse) renvoie vers /cgu', async ({ page }) => {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
 import { apiError, logServerError } from '@/lib/api-error';
+import { lireAffinagesRestants } from '@/lib/quota';
 
 /**
  * Utilisé par app/page.tsx pour pré-remplir le formulaire depuis
@@ -39,5 +40,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return apiError('introuvable', 404, 'Recherche introuvable');
   }
 
-  return NextResponse.json(searchQueryFromRow(data as SearchQueryRow));
+  // Affinages restants sur cette recherche (null si le compteur est illisible : le serveur appliquera la limite de toute façon).
+  const affinagesRestants = await lireAffinagesRestants(id);
+  return NextResponse.json({ ...searchQueryFromRow(data as SearchQueryRow), affinagesRestants });
 }

@@ -3,6 +3,7 @@ import { HomeHero } from '@/components/HomeHero';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { COPY } from '@/lib/copy';
+import { lireQuotaRecherches } from '@/lib/quota';
 
 // Page publique (cf. lib/supabase-middleware.ts) : un visiteur déconnecté
 // doit pouvoir l'ouvrir sans être redirigé vers /login. Seul le formulaire
@@ -11,10 +12,17 @@ import { COPY } from '@/lib/copy';
 // clic sur "Trouver les adresses".
 export default async function Home() {
   const user = await getCurrentUser();
+  // Recherches gratuites restantes (compte connecté seulement ; compteur illisible : rien n'est affiché).
+  const quota = user ? await lireQuotaRecherches(user.id) : null;
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-12 sm:py-16">
-      <HomeHero isAuthenticated={!!user} />
+      <HomeHero isAuthenticated={!!user} quotaEpuise={quota && quota.restantes === 0 ? { limite: quota.limite, renouvellement: quota.renouvellement } : null} />
+      {quota && quota.restantes > 0 && (
+        <p data-testid="home-quota" className="mt-6 text-center text-sm font-bold text-ink">
+          {COPY.quota.restantes(quota.restantes)}
+        </p>
+      )}
 
       <section id="comment-ca-marche" className="mt-20 scroll-mt-20 sm:mt-28">
         <h2 className="text-center text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
