@@ -52,6 +52,9 @@ export default defineConfig({
         NEXT_PUBLIC_CONTACT_EMAIL: 'contact@example.test',
         NODE_OPTIONS: '--require ./tests/fixtures/redirect-external-fetch.cjs',
         NEXT_DIST_DIR: '.next-authcode',
+        // Compteurs (quotas) : clé serveur factice, limite mensuelle relevée (les tests de quota ont leur propre serveur, plus bas).
+        SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+        LIMITE_RECHERCHES_MENSUELLE: '1000',
       },
     },
     // Faux backend (Supabase en mémoire + ADEME/BDNB simulés, BDNB en 504) et
@@ -74,10 +77,35 @@ export default defineConfig({
         NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
         NODE_OPTIONS: '--require ./tests/fixtures/redirect-external-fetch.cjs',
         NEXT_DIST_DIR: '.next-resultats',
+        LIMITE_RECHERCHES_MENSUELLE: '1000',
         // Nouvel essai espacé après un 429 BDNB : délai court en test.
         BDNB_RETRY_DELAY_MS: '40',
         // Formulaire de contact : faux Brevo (redirigé vers le faux backend) et compteur d'envois (faux Supabase).
         BREVO_API_KEY: 'test-brevo-key',
+        SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+      },
+    },
+    // Serveur dédié aux tests de quotas (tests/quotas.spec.ts) : son propre faux backend (port 4011, compteurs et horloge simulée à
+    // lui seul) et la limite mensuelle PAR DÉFAUT (5) : aucune surcharge LIMITE_RECHERCHES_MENSUELLE.
+    {
+      command: 'node tests/fixtures/mock-backend.cjs',
+      url: 'http://127.0.0.1:4011/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 15_000,
+      env: { MOCK_PORT: '4011' },
+    },
+    {
+      command: 'npx next dev -p 3923',
+      url: 'http://localhost:3923',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:4011',
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: 'dummy-anon-key-for-tests',
+        NODE_OPTIONS: '--require ./tests/fixtures/redirect-external-fetch.cjs',
+        MOCK_PORT: '4011',
+        NEXT_DIST_DIR: '.next-quotas',
+        BDNB_RETRY_DELAY_MS: '40',
         SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
       },
     },
@@ -108,13 +136,18 @@ export default defineConfig({
       use: { ...devices['Pixel 7'], baseURL: 'http://localhost:3921' },
     },
     {
+      name: 'quotas',
+      testMatch: ['quotas.spec.ts'],
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3923' },
+    },
+    {
       name: 'auth-code-on',
       testMatch: ['login-code.spec.ts', 'lien-confirm.spec.ts', 'indexation-ouverte.spec.ts', 'pied-de-page-mailto.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3922' },
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts', 'france-fondations.spec.ts', 'france-parcours.spec.ts', 'contact-api.spec.ts', 'carte-popup.spec.ts', 'en-tetes.spec.ts', 'erreurs-api.spec.ts', 'csrf-origine.spec.ts', 'middleware-ferme.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts', 'france-fondations.spec.ts', 'france-parcours.spec.ts', 'contact-api.spec.ts', 'carte-popup.spec.ts', 'en-tetes.spec.ts', 'erreurs-api.spec.ts', 'csrf-origine.spec.ts', 'middleware-ferme.spec.ts', 'quotas-schema.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

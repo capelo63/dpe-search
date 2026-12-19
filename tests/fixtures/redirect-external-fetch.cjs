@@ -2,7 +2,7 @@
 // (cf. playwright.config.ts) : redirige les appels sortants ADEME et BDNB du
 // serveur vers le faux backend local (tests/fixtures/mock-backend.cjs). Aucun
 // appel réseau réel : les tests restent déterministes.
-const MOCK = 'http://127.0.0.1:4010';
+const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT || 4010}`;
 const realFetch = globalThis.fetch;
 globalThis.fetch = function patchedFetch(input, init) {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;

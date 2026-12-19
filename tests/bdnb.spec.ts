@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enrichBuildings, enrichBuildingsDetailed, hasHouseNumber, inseeFromIdentifiantBan, clearBdnbCache, BDNB_ENRICHMENT_LIMIT } from '../lib/bdnb';
+import { setBdnbReserver, enrichBuildings, enrichBuildingsDetailed, hasHouseNumber, inseeFromIdentifiantBan, clearBdnbCache, BDNB_ENRICHMENT_LIMIT } from '../lib/bdnb';
 import { planEnrichment } from '../lib/enrich-plan';
 import type { Candidate } from '../types/dpe';
 
@@ -48,6 +48,7 @@ let calls: string[] = [];
 const LIGNE = { batiment_groupe_id: 'bg', libelle_adr_principale_ban: 'x', hauteur_mean: null, annee_construction: 1900, nb_log: 5, nb_log_rnc: null, nb_niveau: 3, surface_emprise_sol: null, classe_bilan_dpe: null };
 
 test.beforeEach(() => {
+  setBdnbReserver(async () => ({ ok: true })); // le plafond global a ses propres tests (quotas.spec.ts)
   clearBdnbCache();
   calls = [];
   http = [];
