@@ -141,7 +141,7 @@ export default defineConfig({
     },
     {
       name: 'resultats-mock',
-      testMatch: ['titre-resultats.spec.ts', 'resultats.spec.ts', 'reprise.spec.ts', 'carte-sans-coordonnees.spec.ts', 'surface-seule.spec.ts', 'finitions.spec.ts', 'contact.spec.ts'],
+      testMatch: ['titre-resultats.spec.ts', 'resultats.spec.ts', 'reprise.spec.ts', 'carte-sans-coordonnees.spec.ts', 'surface-seule.spec.ts', 'finitions.spec.ts', 'contact.spec.ts', 'outre-mer-resultats.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3921' },
     },
     // Audit mobile (360 / 390 px) sur le faux backend : tests/audit-mobile.spec.ts.
@@ -167,7 +167,7 @@ export default defineConfig({
     },
     {
       name: 'homepage-public',
-      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts', 'france-fondations.spec.ts', 'france-parcours.spec.ts', 'contact-api.spec.ts', 'carte-popup.spec.ts', 'en-tetes.spec.ts', 'erreurs-api.spec.ts', 'csrf-origine.spec.ts', 'middleware-ferme.spec.ts', 'quotas-schema.spec.ts', 'captcha-off.spec.ts'],
+      testMatch: ['homepage-public.spec.ts', 'login-code-off.spec.ts', 'import-capture-public.spec.ts', 'capture-parser.spec.ts', 'copy.spec.ts', 'resume-criteria.spec.ts', 'metadonnees.spec.ts', 'accessibilite.spec.ts', 'pied-de-page.spec.ts', 'pages-legales.spec.ts', 'pages-erreur.spec.ts', 'scoring.spec.ts', 'bdnb.spec.ts', 'ademe.spec.ts', 'optional-columns.spec.ts', 'france-fondations.spec.ts', 'france-parcours.spec.ts', 'contact-api.spec.ts', 'carte-popup.spec.ts', 'en-tetes.spec.ts', 'erreurs-api.spec.ts', 'csrf-origine.spec.ts', 'middleware-ferme.spec.ts', 'quotas-schema.spec.ts', 'captcha-off.spec.ts', 'outre-mer.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3920' },
     },
   ],

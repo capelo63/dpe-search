@@ -123,24 +123,20 @@ test('candidats mixtes : 3 repères, 7 cartes, les 4 sans position le disent et 
   expect(cam.zoom).toBeGreaterThan(10);
 });
 
-test('aucun candidat localisable : carte centrée sur la commune (BAN, serveur), zéro repère, boutons inactifs', async ({ page }) => {
+test('aucun candidat localisable : une phrase à la place de la carte vide, zéro repère', async ({ page }) => {
   await page.route('https://data.geopf.fr/**', () => new Promise(() => {}));
   await page.goto('/shortlist/q-carte-aucune');
   await expect(page.locator('[data-testid="result-card"]')).toHaveCount(2);
   await expect(page.locator('.dpe-pin')).toHaveCount(0);
   await expect(page.locator('[data-testid="no-position"]')).toHaveCount(2);
-  const cam = await camera(page);
-  expect(cam.lng).toBeCloseTo(3.107, 1);
-  expect(cam.lat).toBeCloseTo(45.787, 1);
-  expect(cam.zoom).toBeGreaterThan(10);
+  await expect(page.getByTestId('map-unavailable')).toHaveText("La carte ne peut pas placer ces adresses pour l'instant.");
+  await expect(page.locator('[data-testid=map]')).toHaveCount(0);
 });
 
-test('aucun candidat localisable et commune introuvable : France entière (jamais le golfe de Guinée)', async ({ page }) => {
+test('aucun candidat localisable et commune introuvable : la même phrase (jamais le golfe de Guinée)', async ({ page }) => {
   await page.route('https://data.geopf.fr/**', () => new Promise(() => {}));
   await page.goto('/shortlist/q-carte-france');
   await expect(page.locator('[data-testid="no-position"]')).toHaveCount(1);
-  const cam = await camera(page);
-  expect(cam.lng).toBeCloseTo(2.35, 1);
-  expect(cam.lat).toBeCloseTo(46.6, 1);
-  expect(cam.zoom).toBeLessThan(7);
+  await expect(page.getByTestId('map-unavailable')).toBeVisible();
+  await expect(page.locator('[data-testid=map]')).toHaveCount(0);
 });
