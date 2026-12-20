@@ -1,4 +1,5 @@
 import { logId, logSnippet } from './log-id';
+import { estOutreMer } from './outre-mer';
 import type { ReservationBdnb } from './quota';
 // Voir docs/api-notes.md pour le détail des pièges (colonnes non filtrables,
 // timeout sur clé d'adresse seule, nb_log vs nb_log_rnc) découverts pendant
@@ -307,7 +308,9 @@ export type BdnbOutcome =
   | { status: 'absent' }
   /** Refus définitif de l'API (4xx autre que 408 et 429) : pas de bâtiment pour cette clé, mais rien n'est enregistré ni mis en cache. */
   | { status: 'rejected'; httpStatus: number; message: string }
-  | { status: 'failed'; rateLimited: boolean; message: string };
+  | { status: 'failed'; rateLimited: boolean; message: string }
+  /** Commune d'outre-mer : la BDNB n'y couvre aucun bâtiment, elle n'est pas interrogée (ni cache, ni requête, ni compteur). Rien n'est enregistré. */
+  | { status: 'unavailable' };
 
 /** 4xx autre que 408 (délai) et 429 (limite) : la requête n'aboutira pas en la rejouant, ce n'est pas une panne. */
 export const isDefinitiveRejection = (status: number): boolean => status >= 400 && status < 500 && status !== 408 && status !== 429;
@@ -384,6 +387,12 @@ export async function enrichBuildingsDetailed(
     if (!hasHouseNumber(t.identifiantBan)) continue;
     const key = targetKey(t);
     if (seen.has(key)) continue;
+    // Outre-mer : jamais d'appel BDNB (aucun bâtiment, aucun compteur consommé), même si l'appelant n'a pas filtré.
+    if (estOutreMer(t.codeInsee)) {
+      seen.add(key);
+      outcomes.set(key, { status: 'unavailable' });
+      continue;
+    }
     if (seen.size >= limit) continue;
     seen.add(key);
     const hit = cache.get(cacheKey(key));

@@ -79,7 +79,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     nbLotsMax: q.nbLotsMax,
   };
   const plan = planEnrichment(scoringQuery, candidates, { candidateId: parsed.data.candidateId });
-  const empty = { updated: [] as CandidateRow[], requests: 0, found: 0, absent: 0, failed: 0, rateLimited: false, noNumber: plan.noNumber };
+  // Outre-mer : « données du bâtiment indisponibles pour ce territoire » (≠ « absent de la BDNB »). Réponse avant toute réservation :
+  // ni limite d'affinage, ni compteur global BDNB, ni appel BDNB ; rien n'est enregistré sur les candidats.
+  const empty = { updated: [] as CandidateRow[], requests: 0, found: 0, absent: 0, failed: 0, rateLimited: false, noNumber: plan.noNumber, ...(plan.territoireIndisponible ? { territoireIndisponible: true } : {}) };
   if (plan.targets.length === 0) return NextResponse.json(empty);
 
   // Limites d'affinage (compteurs partagés, lib/quota.ts) : on RÉSERVE avant d'appeler la BDNB, on rembourse si rien n'a été
@@ -138,6 +140,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       absent += 1; // refus définitif de l'API (4xx) : « pas de données de bâtiment », mais rien n'est enregistré (un autre jour, la clé peut aboutir)
       continue;
     }
+    if (o?.status === 'unavailable') continue; // jamais atteint (le plan écarte l'outre-mer) : rien à enregistrer
     if (!o || o.status === 'failed') {
       failed += 1; // rien n'est enregistré : ni « non apparié », ni date d'enrichissement
       continue;
