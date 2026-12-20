@@ -5,6 +5,7 @@ import type { PlaceSuggestion } from '@/lib/communes'; // type seulement : la ta
 import { BIG_CITIES, wholeBigCity } from '@/lib/arrondissements';
 import { MAX_CODES_POSTAUX } from '@/types/dpe';
 import { COPY } from '@/lib/copy';
+import { zoneOutreMer } from '@/lib/outre-mer';
 
 export type Lieu = {
   codesPostaux: string[];
@@ -184,6 +185,12 @@ export function LieuPicker({ value, onChange, error, autoFocus = true }: { value
             })
           )}
         </ul>
+      )}
+
+      {zoneOutreMer(value.codesPostaux) && (
+        <p data-testid="outre-mer-encart" role="status" className="mb-3 rounded-field bg-secondary px-4 py-3 text-sm text-ink">
+          {COPY.outreMer.encart}
+        </p>
       )}
 
       <label htmlFor={`${listId}-input`} className="mb-1 block text-sm font-bold text-ink">

@@ -15,6 +15,8 @@ import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
 import { confirmedOnSurfaceOnly, othersWithSameConsoGesAndNearSurface, confirmationAdvice } from '@/lib/surface-seule';
 import { wholeBigCity } from '@/lib/arrondissements';
+import { estOutreMer, zoneOutreMer } from '@/lib/outre-mer';
+import { hasMapPosition } from '@/lib/geo-france';
 import { COPY, dominantDistrict, noMatchSubtitle, resultsSubtitle } from '@/lib/copy';
 
 function boundsOf(candidates: Candidate[]): FilterBounds {
@@ -234,6 +236,8 @@ export function ShortlistView({
   const [cardState, setCardState] = useState<Record<string, 'loading' | 'error' | 'ratelimited' | 'nonumber' | 'absent'>>({});
   const inFlight = useRef(false);
   const pendingTargets = useMemo(() => planEnrichment(query, candidates).targets.length, [query, candidates]);
+  // Zone d'outre-mer : couverture non validée, données du bâtiment (BDNB) indisponibles (lib/outre-mer.ts).
+  const outreMer = zoneOutreMer(query.codesPostaux ?? []) || estOutreMer(query.codePostal);
 
   const mergeEnriched = useCallback((rows: CandidateRow[]) => {
     if (rows.length === 0) return;
@@ -393,6 +397,9 @@ export function ShortlistView({
             Nouvelle annonce
           </Button>
         </EmptyState>
+        {outreMer && (
+          <p data-testid="outre-mer-aucun-resultat" className="mt-4 text-center text-sm text-ink-secondary">{COPY.outreMer.aucunResultat}</p>
+        )}
         <p data-testid="quota-sans-resultat" className="mt-4 text-center text-sm text-muted-foreground">{COPY.quota.sansResultat}</p>
       </div>
       </>
@@ -413,6 +420,11 @@ export function ShortlistView({
       {subtitle && (
         <p data-testid="results-subtitle" className="mt-1 text-base text-ink-secondary">
           {subtitle}
+        </p>
+      )}
+      {outreMer && (
+        <p data-testid="outre-mer-encart" role="status" className="mt-3 rounded-field bg-secondary px-4 py-3 text-sm text-ink">
+          {COPY.outreMer.encart}
         </p>
       )}
       {totalAddresses != null && (
@@ -509,7 +521,10 @@ export function ShortlistView({
         </div>
       )}
 
-      {((pendingTargets > 0 && !nothingToGain) || enrich !== 'idle') && (
+      {outreMer && (
+        <p data-testid="refine-indisponible" className="rounded-field bg-secondary px-4 py-3 text-sm text-ink">{COPY.outreMer.affinageIndisponible}</p>
+      )}
+      {!outreMer && ((pendingTargets > 0 && !nothingToGain) || enrich !== 'idle') && (
         <div role="status" data-testid="refine-bar" className="flex flex-wrap items-center gap-3 rounded-field bg-secondary px-4 py-3 text-sm text-ink">
           {bdnbCriteria.length > 0 && pendingTargets > 0 && (
             <p data-testid="refine-criteria" className="font-bold">{COPY.results.refineCriteria(bdnbCriteria.map((c) => c.text), bdnbCriteria.every((c) => c.feminine) && bdnbCriteria.length === 1)}</p>
@@ -574,7 +589,7 @@ export function ShortlistView({
                   onToggleDiscarded={() => handleToggleDiscarded(g)}
                   buildingState={cardState[g.primary.id] ?? (g.primary.bdnbEnrichedAt != null ? 'loaded' : 'idle')}
                   buildingReused={isReusedFromPrevious(g.primary.bdnbEnrichedAt, query.createdAt)}
-                  onViewBuilding={() => handleViewBuilding(g)}
+                  onViewBuilding={outreMer ? undefined : () => handleViewBuilding(g)}
                   commune={communes[g.primary.id] ?? null}
                   isHouse={isHouse}
                   surfaceOnlyOthers={confirmedOnSurfaceOnly(g.primary) ? othersWithSameConsoGesAndNearSurface(g, groups) : null}
@@ -593,8 +608,16 @@ export function ShortlistView({
           </div>
 
           <div className={mobileView === 'list' ? 'hidden lg:block' : 'lg:sticky lg:top-6'}>
-            <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} firstCodePostal={query.codesPostaux?.[0] ?? query.codePostal} communeCenter={communeCenter} />
-            <CarteLegende />
+            {ranked.some((g) => hasMapPosition(g.primary)) ? (
+              <>
+                <CarteCandidats candidates={ranked.map((g) => g.primary)} selectedId={selectedId} onMarkerClick={setSelectedId} firstCodePostal={query.codesPostaux?.[0] ?? query.codePostal} communeCenter={communeCenter} />
+                <CarteLegende />
+              </>
+            ) : (
+              <p data-testid="map-unavailable" role="status" className="rounded-card border border-border bg-card p-6 text-center text-sm text-ink-secondary">
+                {COPY.results.mapUnavailable}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => setMobileView('list')}

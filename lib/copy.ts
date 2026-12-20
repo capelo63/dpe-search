@@ -48,6 +48,8 @@ export const COPY = {
     cta: 'Trouver les adresses',
     explainer:
       'Dépose une capture du diagnostic énergétique, vérifie les valeurs lues, et vois les logements qui correspondent, sur une carte.',
+    // Couverture (page « Comment ça marche »).
+    couverture: "La couverture validée est la France métropolitaine ; l'outre-mer est en cours de test.",
     // « Comment ça marche » (accueil).
     steps: [
       "Tu déposes une capture du diagnostic énergétique de l'annonce.",
@@ -221,6 +223,8 @@ export const COPY = {
     // bâtiment non apparié…) : les critères concernés restent « non vérifiés ».
     // Données du bâtiment (BDNB) : jamais chargées automatiquement, seulement sur clic.
     refineButton: 'Affiner avec les données du bâtiment',
+    // Aucun candidat n'a de position valide : phrase à la place de la carte vide.
+    mapUnavailable: "La carte ne peut pas placer ces adresses pour l'instant.",
     refineLoading: 'Récupération des données du bâtiment…',
     refineDone: 'Classement affiné avec les données du bâtiment.',
     // « aucun de tes critères n'en dépend » n'est vrai que si aucun critère saisi ne dépend de la BDNB (sinon il a pu être confirmé grâce à elle).
@@ -321,6 +325,14 @@ export const COPY = {
     addCode: (cp: string) => `Utiliser le code postal ${cp}`,
     // Ancien nom de l'étape et titre de la page d'édition.
     editLegend: 'Où est le bien ?',
+  },
+
+  // Outre-mer (971 à 976, 98x) : couverture non validée, cf. lib/outre-mer.ts.
+  outreMer: {
+    encart:
+      "Bien situé en outre-mer : la couverture n'est pas encore validée. Les DPE y sont peu nombreux, la carte peut ne pas placer les adresses et les informations du bâtiment (année, étages) ne sont pas disponibles. Si rien n'est trouvé, ça ne veut pas dire que le bien n'existe pas.",
+    affinageIndisponible: "Les données du bâtiment ne sont pas disponibles pour ce territoire : on ne peut pas affiner avec elles.",
+    aucunResultat: "En outre-mer, les DPE publiés sont encore peu nombreux : l'absence de résultat ne signifie pas que le bien n'existe pas.",
   },
 
   empty: {
