@@ -18,7 +18,7 @@ test.describe('position exploitable : finie, non nulle, dans l’emprise de la F
       ['45.78', '3.08'], [GUINEE.lat, GUINEE.lon], [51.5, -0.12] /* Londres */, [40.4, -3.7] /* Madrid */, [-33.9, 151.2], [48.85, 12.0],
     ] as const) expect(validPosition(lat, lon), `${lat},${lon}`).toBeNull();
   });
-  test('acceptées : métropole, Corse, DOM et collectivités d’outre-mer', () => {
+  test('acceptées : France hexagonale, Corse, DOM et collectivités d’outre-mer', () => {
     for (const [lat, lon] of [
       [45.78, 3.08] /* Clermont */, [48.85, 2.35] /* Paris */, [43.3, 5.39], [42.15, 9.1] /* Corse */, [51.03, 2.38] /* Dunkerque */,
       [16.24, -61.53] /* Guadeloupe */, [14.6, -61.07] /* Martinique */, [4.92, -52.31] /* Guyane */, [-21.11, 55.53] /* Réunion */,

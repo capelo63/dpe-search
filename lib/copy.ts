@@ -49,7 +49,7 @@ export const COPY = {
     explainer:
       'Dépose une capture du diagnostic énergétique, vérifie les valeurs lues, et vois les logements qui correspondent, sur une carte.',
     // Couverture (page « Comment ça marche »).
-    couverture: "La couverture validée est la France métropolitaine ; l'outre-mer est en cours de test.",
+    couverture: "Couverture actuelle : France hexagonale. L'outre-mer est en cours de test.",
     // « Comment ça marche » (accueil).
     steps: [
       "Tu déposes une capture du diagnostic énergétique de l'annonce.",

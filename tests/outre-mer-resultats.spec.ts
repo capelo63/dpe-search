@@ -35,7 +35,7 @@ test.describe('résultats', () => {
     await expect(page.getByTestId('outre-mer-aucun-resultat')).toHaveText(COPY.outreMer.aucunResultat);
   });
 
-  test('métropole : ni encart, ni phrase d’affinage indisponible', async ({ page }) => {
+  test('France hexagonale : ni encart, ni phrase d’affinage indisponible', async ({ page }) => {
     await page.goto('/shortlist/q-carte-mixte');
     await expect(page.getByTestId('result-card').first()).toBeVisible();
     await expect(page.getByTestId('outre-mer-encart')).toHaveCount(0);

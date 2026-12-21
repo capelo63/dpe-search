@@ -292,7 +292,7 @@ test('étape lieu : accents, tirets et ST/SAINT sont indifférents ; un code pos
   await expect(page.locator('[data-testid="lieu-none"]')).toBeVisible();
 });
 
-test('étape lieu : une zone d’outre-mer affiche l’encart d’information (non bloquant), pas une zone de métropole', async ({ page }) => {
+test('étape lieu : une zone d’outre-mer affiche l’encart d’information (non bloquant), pas une zone de France hexagonale', async ({ page }) => {
   await page.goto('/recherche?step=lieu');
   await pickPlace(page, '13001', /Marseille/);
   await expect(page.locator('[data-testid="lieu-chip"]')).toHaveCount(1);

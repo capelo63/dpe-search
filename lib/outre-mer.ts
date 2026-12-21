@@ -6,7 +6,7 @@
 
 const OUTRE_MER = /^9[78]\d{3}$/;
 
-/** Vrai pour un code postal ou un code INSEE à 5 chiffres d'outre-mer (97xxx, 98xxx) ; faux pour tout le reste (métropole, Corse, chaîne invalide). */
+/** Vrai pour un code postal ou un code INSEE à 5 chiffres d'outre-mer (97xxx, 98xxx) ; faux pour tout le reste (France hexagonale, Corse, chaîne invalide). */
 export function estOutreMer(code: unknown): boolean {
   return typeof code === 'string' && OUTRE_MER.test(code);
 }

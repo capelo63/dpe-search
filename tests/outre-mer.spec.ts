@@ -11,7 +11,7 @@ test.describe('estOutreMer', () => {
   test('codes postaux et INSEE d’outre-mer : vrai', () => {
     for (const c of ['97411', '97200', '97600', '98800', '97100', '97300', '98714']) expect(estOutreMer(c), c).toBe(true);
   });
-  test('métropole, Corse, chaînes invalides : faux', () => {
+  test('France hexagonale, Corse, chaînes invalides : faux', () => {
     for (const c of ['13001', '75015', '20000', '2A004', '2B033', '20090', '97', '971', '9741', '974111', '97 411', '97A11', '', ' 97411', '97411 ', '9x411']) expect(estOutreMer(c), JSON.stringify(c)).toBe(false);
     for (const c of [null, undefined, 97411, {}, []]) expect(estOutreMer(c as unknown), String(c)).toBe(false);
   });
@@ -63,7 +63,7 @@ test.describe('BDNB évitée en outre-mer', () => {
     expect(r.plafondGlobal).toBeNull();
   });
 
-  test('régression métropole : la BDNB est interrogée et le compteur réservé comme avant', async () => {
+  test('régression France hexagonale : la BDNB est interrogée et le compteur réservé comme avant', async () => {
     const r = await enrichBuildingsDetailed([{ codeInsee: '13204', identifiantBan: '13204_1262_00025' }]);
     expect(urls.length).toBeGreaterThan(0);
     expect(urls.every((u) => u.startsWith('https://api.bdnb.io/'))).toBe(true);
@@ -71,7 +71,7 @@ test.describe('BDNB évitée en outre-mer', () => {
     expect(r.outcomes.get(targetKey({ codeInsee: '13204', identifiantBan: '13204_1262_00025' }))?.status).not.toBe('unavailable');
   });
 
-  test('plan d’affinage : outre-mer = aucune cible et « territoire indisponible » ; métropole inchangée', () => {
+  test('plan d’affinage : outre-mer = aucune cible et « territoire indisponible » ; France hexagonale inchangée', () => {
     const om = planEnrichment(SQ, [cand('a', '97209_0001_00001')]);
     expect(om.targets).toEqual([]);
     expect(om.territoireIndisponible).toBe(true);
@@ -91,10 +91,15 @@ test('textes : encart, affinage, aucun résultat, carte, couverture', () => {
   expect(COPY.outreMer.encart).toContain('Bien situé en outre-mer : la couverture n\'est pas encore validée.');
   expect(COPY.outreMer.aucunResultat).toBe("En outre-mer, les DPE publiés sont encore peu nombreux : l'absence de résultat ne signifie pas que le bien n'existe pas.");
   expect(COPY.results.mapUnavailable).toBe("La carte ne peut pas placer ces adresses pour l'instant.");
-  expect(COPY.home.couverture).toContain('France métropolitaine');
+  expect(COPY.home.couverture).toContain('France hexagonale');
 });
 
-test('« Comment ça marche » : la couverture validée est la métropole', async ({ page }) => {
+test('accueil : la phrase de couverture est dans la section « Comment ça marche »', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#comment-ca-marche').getByTestId('home-couverture')).toHaveText("Couverture actuelle : France hexagonale. L'outre-mer est en cours de test.");
+});
+
+test('« Comment ça marche » : la phrase de couverture (France hexagonale) est affichée', async ({ page }) => {
   await page.goto('/comment-ca-marche');
   await expect(page.getByTestId('comment-couverture')).toHaveText(COPY.home.couverture);
 });

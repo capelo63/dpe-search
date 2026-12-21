@@ -1,6 +1,6 @@
 import { validPosition } from './geo-france';
 
-/** Centre de repli (France métropolitaine) quand ni les adresses ni la commune n'ont de position : les repères et le cadrage prennent le relais dès qu'il y en a. */
+/** Centre de repli (France hexagonale) quand ni les adresses ni la commune n'ont de position : les repères et le cadrage prennent le relais dès qu'il y en a. */
 const FRANCE_CENTER: [number, number] = [2.35, 46.6];
 
 /**
@@ -8,7 +8,7 @@ const FRANCE_CENTER: [number, number] = [2.35, 46.6];
  * d'un code postal n'est pas dans la base La Poste), sinon de toutes les adresses localisées, sinon le centre de la commune
  * (`communeCenter`, calculé côté serveur), sinon le centre de la France.
  * Une adresse n'est « localisée » que si sa position est un couple fini, non nul, dans l'emprise de la France
- * (métropole + outre-mer) : (0, 0) ou un point du golfe de Guinée n'entre ni dans le barycentre ni dans le cadrage.
+ * (France hexagonale + outre-mer) : (0, 0) ou un point du golfe de Guinée n'entre ni dans le barycentre ni dans le cadrage.
  * Le `fitBounds` du premier rendu des repères cadre ensuite la carte : ce centre n'est qu'un point de départ.
  */
 export function initialMapCenter(
