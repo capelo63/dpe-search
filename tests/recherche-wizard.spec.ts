@@ -292,6 +292,18 @@ test('étape lieu : accents, tirets et ST/SAINT sont indifférents ; un code pos
   await expect(page.locator('[data-testid="lieu-none"]')).toBeVisible();
 });
 
+test('étape lieu : une zone d’outre-mer affiche l’encart d’information (non bloquant), pas une zone de France hexagonale', async ({ page }) => {
+  await page.goto('/recherche?step=lieu');
+  await pickPlace(page, '13001', /Marseille/);
+  await expect(page.locator('[data-testid="lieu-chip"]')).toHaveCount(1);
+  await expect(page.getByTestId('outre-mer-encart')).toHaveCount(0);
+  await page.locator('[data-testid="lieu-chip"] button').click();
+  await pickPlace(page, '97200', /97200/);
+  await expect(page.locator('[data-testid="lieu-chip"]')).toHaveCount(1);
+  await expect(page.getByTestId('outre-mer-encart')).toContainText('Bien situé en outre-mer');
+  await expect(page.locator('input[role="combobox"]')).toBeEnabled(); // non bloquant : la saisie et la suite restent possibles
+});
+
 test('étape lieu : cinq codes postaux au plus, un chip chacun, retrait possible', async ({ page }) => {
   await page.goto('/recherche?step=lieu');
   for (const cp of ['75015', '69003', '33000', '31000', '44000']) await pickPlace(page, cp, cp);

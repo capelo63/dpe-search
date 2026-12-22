@@ -1,4 +1,4 @@
-// Position géographique exploitable sur la carte : France métropolitaine + DOM/COM. Sans dépendance, utilisable côté client.
+// Position géographique exploitable sur la carte : France hexagonale + DOM/COM. Sans dépendance, utilisable côté client.
 //
 // Pourquoi : l'ADEME renseigne `_geopoint` même quand l'adresse n'a PAS été géocodée. Les lignes sans géocodage portent
 // `coordonnee_cartographique_x_ban = coordonnee_cartographique_y_ban = 0` (Lambert-93) et un `_geopoint` qui en est la
@@ -7,9 +7,9 @@
 
 type Box = { name: string; latMin: number; latMax: number; lonMin: number; lonMax: number };
 
-/** Emprises rectangulaires larges (îles comprises) de la métropole et des territoires d'outre-mer habités : elles écartent (0, 0), le golfe de Guinée, l'Atlantique, l'Afrique et le nord de l'Europe (Londres, Berlin) ; elles n'écartent PAS les voisins immédiats (Belgique, Suisse, nord de l'Espagne). C'est un garde-fou contre les points aberrants, pas une frontière. */
+/** Emprises rectangulaires larges (îles comprises) de la France hexagonale et des territoires d'outre-mer habités : elles écartent (0, 0), le golfe de Guinée, l'Atlantique, l'Afrique et le nord de l'Europe (Londres, Berlin) ; elles n'écartent PAS les voisins immédiats (Belgique, Suisse, nord de l'Espagne). C'est un garde-fou contre les points aberrants, pas une frontière. */
 export const FRANCE_BOXES: Box[] = [
-  { name: 'métropole', latMin: 41.0, latMax: 51.1, lonMin: -5.5, lonMax: 9.9 },
+  { name: 'France hexagonale', latMin: 41.0, latMax: 51.1, lonMin: -5.5, lonMax: 9.9 },
   { name: 'Guadeloupe', latMin: 15.8, latMax: 16.6, lonMin: -61.9, lonMax: -60.9 },
   { name: 'Martinique', latMin: 14.3, latMax: 15.0, lonMin: -61.3, lonMax: -60.7 },
   { name: 'Saint-Martin / Saint-Barthélemy', latMin: 17.8, latMax: 18.2, lonMin: -63.2, lonMax: -62.7 },

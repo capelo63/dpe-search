@@ -128,6 +128,15 @@ const fixtures = {
     q: query('q-carte-france', { code_postal: '99999', codes_postaux: ['99999'], conso_ep_min: 150, conso_ep_max: 150, emission_ges_min: 20, emission_ges_max: 20 }),
     cands: [cand('q-carte-france', 1, { adresse: 'RUE SANS POSITION 99999 NULLE-PART', identifiant_ban: 'cf1', code_postal: '99999', latitude: 0, longitude: 0 })],
   },
+  // Outre-mer (valeurs et adresses inventées) : encart, pas d'affinage BDNB, carte remplacée par une phrase quand aucune position valide.
+  'q-om-resultats': {
+    q: query('q-om-resultats', { code_postal: '97200', codes_postaux: ['97200'], conso_ep_min: 150, conso_ep_max: 150, emission_ges_min: 20, emission_ges_max: 20 }),
+    cands: [cand('q-om-resultats', 1, { adresse: '1 RUE DES TESTS 97200 COMMUNE-TEST', identifiant_ban: '97209_0001_00001', code_postal: '97200', latitude: 6.04, longitude: 2.47 })],
+  },
+  'q-om-vide': {
+    q: query('q-om-vide', { code_postal: '97400', codes_postaux: ['97400'], conso_ep_min: 150, conso_ep_max: 150, emission_ges_min: 20, emission_ges_max: 20 }),
+    cands: [],
+  },
   // Ancienne recherche enregistrée AVEC un prix affiché (colonne listing_prix, plus remplie aujourd'hui).
   'q-ancien-prix': {
     q: query('q-ancien-prix', { listing_prix: 154000, listing_agence: 'Agence Test', conso_ep_min: 206, conso_ep_max: 206, emission_ges_min: 8, emission_ges_max: 8 }),

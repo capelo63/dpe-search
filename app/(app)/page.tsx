@@ -38,6 +38,9 @@ export default async function Home() {
             </div>
           ))}
         </div>
+        <p data-testid="home-couverture" className="mt-6 text-center text-xs text-muted-foreground">
+          {COPY.home.couverture}
+        </p>
       </section>
 
       <section className="mt-16 rounded-card bg-ink px-6 py-10 text-center text-white sm:mt-20 sm:px-10">

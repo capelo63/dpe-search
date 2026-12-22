@@ -33,6 +33,9 @@ export default function CommentCaMarchePage() {
         nouvelle recherche, dans la limite de 10 par recherche et par mois ; changer la zone, la consommation, les émissions ou le type de bien
         en lance une nouvelle.
       </p>
+      <p data-testid="comment-couverture" className="mt-4 text-center text-sm text-muted-foreground">
+        {COPY.home.couverture}
+      </p>
       <div className="mt-10 flex justify-center">
         <Button variant="highlight" href="/recherche">
           {COPY.home.cta}

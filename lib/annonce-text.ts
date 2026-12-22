@@ -42,7 +42,7 @@ const ARRONDISSEMENTS: Record<string, { max: number; cp: (n: number) => string; 
 export const BIG_CITY_CODE = /^(?:130(?:0[1-9]|1[0-6])|750(?:0[1-9]|1\d|20)|75116|6900[1-9])$/;
 const BIG_CITY_OF = (cp: string): 'marseille' | 'paris' | 'lyon' => (cp.startsWith('13') ? 'marseille' : cp.startsWith('75') ? 'paris' : 'lyon');
 
-/** Code postal métropolitain (01 à 95, Corse comprise) ou d'outre-mer (97, 98). */
+/** Code postal de France hexagonale (01 à 95, Corse comprise) ou d'outre-mer (97, 98). */
 const POSTAL_SHAPE = /^(?:0[1-9]|[1-8]\d|9[0-5]|97|98)\d{3}$/;
 
 /** Lignes d'adresse postale (agence : « 24 rue … 13007 Marseille 7e ») : elles ne décrivent pas le bien. */
