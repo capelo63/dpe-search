@@ -173,8 +173,8 @@ export const CONFIDENTIALITE = {
           </table>
           {LEGAL.quotaMensuel && (
             <P>
-              Pour appliquer la limite de recherches gratuites, une empreinte non réversible de ton adresse e-mail (normalisée) est
-              conservée avec le compteur.
+              Pour appliquer la limite de recherches gratuites, une empreinte pseudonymisée de ton adresse e-mail (après
+              normalisation) est conservée avec le compteur, pendant environ deux mois.
             </P>
           )}
         </div>
