@@ -19,7 +19,7 @@ export function isCrossOrigin(origin: string | null, host: string | null): boole
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** Chemins protégés par le contrôle d'origine (les POST sensibles de l'app). */
-const GUARDED_PREFIXES = ['/api/queries', '/api/candidates', '/api/contact', '/logout'];
+const GUARDED_PREFIXES = ['/api/queries', '/api/candidates', '/api/contact', '/api/connexion', '/logout'];
 
 export function needsOriginCheck(method: string, pathname: string): boolean {
   return UNSAFE_METHODS.has(method.toUpperCase()) && GUARDED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));

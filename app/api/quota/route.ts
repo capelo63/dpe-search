@@ -3,6 +3,7 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { apiError, logServerError } from '@/lib/api-error';
 import { z } from 'zod';
 import { lireModifications, lireQuotaRecherches } from '@/lib/quota';
+import { cleQuotaRecherches } from '@/lib/quota-email';
 import { signatureRecherche } from '@/lib/signature-recherche';
 import { MODIFICATIONS_GRATUITES_PAR_MOIS } from '@/lib/limites';
 
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
     critere = parsed.data;
   }
 
-  const recherches = await lireQuotaRecherches(user.id);
+  const recherches = await lireQuotaRecherches(await cleQuotaRecherches(user));
   if (!recherches) return apiError('indisponible', 503);
   if (!critere) return NextResponse.json({ recherches }, { headers: { 'Cache-Control': 'no-store' } });
 

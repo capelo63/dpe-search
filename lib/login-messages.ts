@@ -20,6 +20,7 @@ const LOGIN_MESSAGES = {
   'lien-autre-navigateur-sans-code': COPY.login.otherBrowserNoCode,
   'code-invalide': COPY.login.codeInvalid,
   'captcha': COPY.login.captchaFailed,
+  'adresse-non-acceptee': COPY.adresseNonAcceptee,
 } as const satisfies Record<string, string>;
 
 export type LoginMessageKey = keyof typeof LOGIN_MESSAGES;

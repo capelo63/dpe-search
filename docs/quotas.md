@@ -7,7 +7,7 @@ migration `supabase/migrations/20261219_quotas.sql`). L'interface ne fait qu'aff
 
 | Limite | Valeur | Portée | Période |
 |---|---|---|---|
-| Recherches gratuites | 5 | par compte | mois civil, heure de Paris |
+| Recherches gratuites | 5 | par adresse e-mail normalisée (sinon par compte) | mois civil, heure de Paris |
 | Limite de débit des recherches | 5 | par compte | minute |
 | Modifications gratuites d'une recherche | 10 | par recherche (signature) et par compte | mois civil, heure de Paris |
 | Affinages (données du bâtiment) | 3 | par recherche | durée de la recherche |
@@ -26,6 +26,35 @@ migration `supabase/migrations/20261219_quotas.sql`). L'interface ne fait qu'aff
   **Si le compteur global est illisible, on ferme** (jamais « laisser passer »).
 - Codes d'erreur : `quota_epuise` (429), `trop_rapide` (429, `reessayerDans` en secondes), `plafond_global` (503),
   `indisponible` (503, compteurs illisibles ou migration non jouée).
+
+## Clé du quota mensuel
+
+- Compteur `recherche_mois` : clé `e:<HMAC-SHA256>` de l'adresse **normalisée** (`lib/email-normalise.ts`, `lib/quota-email.ts`), avec le secret
+  serveur `QUOTA_EMAIL_PEPPER`. L'adresse en clair n'est jamais enregistrée dans les compteurs.
+- Normalisation : minuscules, espaces retirés ; « +étiquette » supprimée (tous les domaines) ; `gmail.com` et `googlemail.com` :
+  points supprimés, domaine `gmail.com`. Aucune autre règle.
+- Repli sur l'identifiant utilisateur si l'adresse est invalide ou le secret absent (avertissement `[quota]` une fois par jour).
+- Tous les autres compteurs (minute, modifications gratuites, affinages, « Voir le bâtiment ») restent **par compte**.
+- Adresses jetables (`lib/domaines-jetables.ts`) : `POST /api/queries` répond 403 `adresse_non_acceptee`. La page de connexion
+  appelle aussi `POST /api/connexion/controle` avant l'envoi du lien : ce contrôle-là est contournable, **seul celui de la
+  recherche fait foi**. Aucune adresse refusée n'est enregistrée.
+- **Contournements restants** : plusieurs boîtes réellement distinctes ; services de redirection (acceptés volontairement) ;
+  alias propres à d'autres fournisseurs ou domaine personnel attrape-tout ; domaines jetables absents de la liste.
+  L'adresse IP n'est pas un critère de blocage.
+- **Changer le secret** : générer une valeur (`openssl rand -hex 32`), la remplacer dans les variables d'environnement (Vercel :
+  Production et Preview), redéployer. Tous les compteurs mensuels repartent à zéro (les anciennes lignes sont purgées au bout de
+  deux mois) : le faire de préférence en début de mois, ou seulement en cas de fuite.
+
+### Surveillance (à la main)
+
+Dans l'éditeur SQL de Supabase, par le propriétaire seulement, sans exporter le résultat ; au-delà de 3 comptes par adresse IP
+sur 7 jours, regarder de plus près (un réseau partagé peut l'expliquer). Non automatisée.
+
+```sql
+select ip_address, count(distinct payload->>'actor_id') as comptes from auth.audit_log_entries
+ where created_at > now() - interval '7 days' and ip_address <> ''
+ group by ip_address having count(distinct payload->>'actor_id') > 3 order by comptes desc;
+```
 
 ## Modifier une recherche : signature, marqueur, modifications gratuites
 
@@ -69,7 +98,7 @@ manuelle disparaît. « Mes recherches » : « Nouvelle recherche » est grisé,
 - Appel depuis `lib/quota.ts` (seul module, avec `lib/contact-quota.ts`, à lire `SUPABASE_SERVICE_ROLE_KEY`), par `fetch` REST sur
   `/rest/v1/rpc/<fonction>`. Le module journalise explicitement l'absence de table ou de fonction (« migration non jouée ? »).
 - Portées : `recherche_mois`, `recherche_minute`, `recherche_signature`, `affinement_signature`, `affinage_recherche`, `affinage_heure`,
-  `voir_heure`, `bdnb_global`, `bdnb_alerte`.
+  `voir_heure`, `bdnb_global`, `bdnb_alerte`, `quota_alerte`.
 - Le compteur ne se déduit pas de `dpe_search_query` : une recherche supprimée ne rend pas de quota.
 
 ## Les changer
