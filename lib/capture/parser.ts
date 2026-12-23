@@ -450,6 +450,16 @@ export function findRereadTargets(ocr: OcrResult): RereadTarget[] {
 }
 
 /**
+ * Relecture « chiffres seulement » d'un nombre suivi d'un renvoi (« 8* ») : la liste blanche lit parfois le renvoi comme un
+ * chiffre (« 87 »). Vrai quand le texte d'origine finit par un marqueur de note collé et que la relecture n'ajoute à ses
+ * chiffres qu'un seul chiffre en plus : ce chiffre est alors le marqueur, pas une valeur.
+ */
+export function noteMarkerRead(origText: string, reread: string): boolean {
+  const m = /^(\d{1,3})[*×xX+¹]$/.exec(origText.trim());
+  return !!m && reread.length === m[1].length + 1 && reread.startsWith(m[1]);
+}
+
+/**
  * Cadre des deux gros nombres (« 212 | 46* ») du DPE après 2021 : la zone sous le titre « Performance énergétique »,
  * sur la hauteur de ~8 lignes de titre. Sert à relire ce cadre seul (agrandi, chiffres seulement) quand la lecture de la
  * page entière n'y a trouvé aucun nombre. Null si le titre n'est pas lu.
