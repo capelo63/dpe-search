@@ -11,7 +11,7 @@ test('apiError : message générique et code stable', async () => {
   expect(await res.json()).toEqual({ error: API_ERROR_MESSAGES.indisponible, code: 'indisponible' });
   const notFound = apiError('introuvable', 404, 'Recherche introuvable');
   expect(await notFound.json()).toEqual({ error: 'Recherche introuvable', code: 'introuvable' });
-  expect(Object.keys(API_ERROR_MESSAGES).sort()).toEqual(['adresse_non_acceptee', 'authentification', 'indisponible', 'introuvable', 'limite', 'plafond_global', 'quota_epuise', 'trop_rapide', 'validation']);
+  expect(Object.keys(API_ERROR_MESSAGES).sort()).toEqual(['adresse_non_acceptee', 'authentification', 'corps_trop_gros', 'indisponible', 'introuvable', 'limite', 'plafond_global', 'quota_epuise', 'trop_rapide', 'validation']);
   const quota = apiError('quota_epuise', 429, undefined, { renouvellement: '2027-01-01T00:00:00Z' });
   expect(await quota.json()).toEqual({ error: API_ERROR_MESSAGES.quota_epuise, code: 'quota_epuise', renouvellement: '2027-01-01T00:00:00Z' });
   expect(await apiError('trop_rapide', 429, undefined, { reessayerDans: 12 }).json()).toMatchObject({ code: 'trop_rapide', reessayerDans: 12 });

@@ -1,3 +1,5 @@
+import { CORPS_MAX } from '@/lib/bornes';
+import { lireCorpsJson } from '@/lib/corps-requete';
 import { CONTACT_MIN_FILL_MS, validateContact } from '@/lib/contact';
 import { clientIp, ipAllows } from '@/lib/contact-guard';
 import { brevoConfigured, sendContactMail } from '@/lib/contact-send';
@@ -20,7 +22,9 @@ const fail = (status: number, error: string, message: string, extra: Record<stri
   Response.json({ error, message, ...extra }, { status });
 
 export async function POST(request: Request) {
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const corps = await lireCorpsJson(request, CORPS_MAX.contact);
+  if (corps.tropGros) return fail(413, 'invalid', 'Requête trop volumineuse.');
+  const body = corps.json as Record<string, unknown> | null;
   if (!body || typeof body !== 'object') return fail(400, 'invalid', 'Requête invalide.');
 
   // 1. Honeypot : un humain ne voit pas ce champ. On répond comme si tout s'était bien passé.
