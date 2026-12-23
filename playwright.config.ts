@@ -142,7 +142,7 @@ export default defineConfig({
     },
     {
       name: 'resultats-mock',
-      testMatch: ['titre-resultats.spec.ts', 'resultats.spec.ts', 'reprise.spec.ts', 'carte-sans-coordonnees.spec.ts', 'surface-seule.spec.ts', 'finitions.spec.ts', 'contact.spec.ts', 'outre-mer-resultats.spec.ts'],
+      testMatch: ['titre-resultats.spec.ts', 'resultats.spec.ts', 'reprise.spec.ts', 'carte-sans-coordonnees.spec.ts', 'surface-seule.spec.ts', 'finitions.spec.ts', 'contact.spec.ts', 'outre-mer-resultats.spec.ts', 'quota-affichage.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3921' },
     },
     // Audit mobile (360 / 390 px) sur le faux backend : tests/audit-mobile.spec.ts.

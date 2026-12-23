@@ -50,6 +50,8 @@ const enrich = async (request: APIRequestContext, queryId: string, data: Record<
 
 import { signatureRecherche } from '../lib/signature-recherche';
 import { empreinteEmail } from '../lib/quota-email';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 test.beforeEach(async ({ context, request }) => {
   await cmd(request, { reset: true });
@@ -732,6 +734,60 @@ test('adresse jetable : 403 « adresse_non_acceptee », rien n’est décompté 
 
   await signIn(context, nouvelUtilisateur(), 'exemple@duck.com');
   expect((await search(request, FIGARO)).status).toBe(201);
+});
+
+// ------------------------------------------------------------------- Nombre affiché avec une clé par adresse (secret défini)
+
+const nombreAccueil = async (page: Page) => {
+  await page.goto('/');
+  return page.getByTestId('home-quota').innerText();
+};
+
+test('secret défini : le nombre affiché suit la clé de réservation (API, accueil, résultats), remboursement compris', async ({ page, context, request }) => {
+  const u = nouvelUtilisateur();
+  await signIn(context, u, `${u}@exemple.fr`);
+  const restantes = async () => (await (await request.get('/api/quota')).json()).recherches.restantes;
+
+  const { body } = await search(request, FIGARO);
+  expect(body.recherchesRestantes).toBe(4);
+  expect(await restantes()).toBe(4);
+  expect(await nombreAccueil(page)).toContain('4 recherches gratuites');
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.getByTestId('quota-restantes')).toContainText('4 recherches gratuites');
+
+  // 0 résultat : remboursé, la valeur affichée ne bouge pas.
+  const vide = await search(request, SANS_RESULTAT);
+  expect(vide.body.recherchesRestantes).toBe(4);
+  expect(await restantes()).toBe(4);
+  expect(await nombreAccueil(page)).toContain('4 recherches gratuites');
+
+  // Marqueurs de modification gratuite et affinage : toujours par compte, jamais sous l'empreinte.
+  const cle = empreinteEmail(`${u}@exemple.fr`, 'test-pepper-not-a-real-secret')!;
+  expect(await valeur(request, 'recherche_mois', cle)).toBe(1);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+  expect(await valeur(request, 'recherche_signature', `${u}:${signatureRecherche({ ...FIGARO, typeBien: null })}`)).toBe(1);
+  expect(await valeur(request, 'recherche_signature', `${cle}:${signatureRecherche({ ...FIGARO, typeBien: null })}`)).toBe(0);
+  expect((await enrich(request, body.queryId)).status).toBe(200);
+  expect(await valeur(request, 'affinage_recherche', body.queryId, 'tout')).toBe(1);
+  expect(await valeur(request, 'affinage_heure', u, 'heure')).toBe(1);
+});
+
+test('secret défini : deux alias d’une même adresse voient le même nombre ; quota épuisé affiché à l’accueil', async ({ page, context, request }) => {
+  const a = nouvelUtilisateur();
+  await signIn(context, a, 'partage@gmail.com');
+  await search(request, FIGARO);
+  await signIn(context, nouvelUtilisateur(), 'par.tage+autre@googlemail.com');
+  expect((await (await request.get('/api/quota')).json()).recherches.restantes).toBe(4);
+  expect(await nombreAccueil(page)).toContain('4 recherches gratuites');
+
+  await cmd(request, { set: { portee: 'recherche_mois', cle: empreinteEmail('partage@gmail.com', 'test-pepper-not-a-real-secret')!, valeur: 5 } });
+  await page.goto('/');
+  await expect(page.getByTestId('capture-dropzone')).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('le compteur mensuel n’est nommé que dans lib/quota-email.ts', () => {
+  const fichiers = execFileSync('git', ['ls-files', 'app', 'lib', 'components', 'middleware.ts'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  expect(fichiers.filter((f) => readFileSync(f, 'utf8').includes("'recherche_mois'"))).toEqual(['lib/quota-email.ts']);
 });
 
 test('recherche : corps trop gros refusé (413) et liste de codes trop longue (400 générique), rien n’est décompté', async ({ request, context }) => {

@@ -8,8 +8,8 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { isKnownPostalCode } from '@/lib/communes';
-import { liberer, libererModification, lireModifications, lireQuotaRecherches, poserMarqueur, reserverModification, reserverRechercheMinute, reserverRechercheMois } from '@/lib/quota';
-import { cleQuotaRecherches } from '@/lib/quota-email';
+import { liberer, libererModification, lireModifications, poserMarqueur, reserverModification, reserverRechercheMinute } from '@/lib/quota';
+import { lireQuotaRecherches, reserverRechercheMois } from '@/lib/quota-email';
 import { signatureRecherche } from '@/lib/signature-recherche';
 import { MODIFICATIONS_GRATUITES_PAR_MOIS } from '@/lib/limites';
 import { limiteRecherchesMensuelle } from '@/lib/limites';
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
     const modif = await reserverModification(user.id, signature);
     if (!modif) return apiError('indisponible', 503);
     if (modif.ok) {
-      const quota = await lireQuotaRecherches(await cleQuotaRecherches(user));
+      const quota = await lireQuotaRecherches(user);
       const outcome: SearchOutcome = {
         counted: false,
         gratuite: true,
@@ -128,8 +128,7 @@ export async function POST(request: Request) {
   // Quota mensuel (par adresse normalisée, sinon par compte ; mois civil à Paris) : on RÉSERVE d'abord (atomique, côté base : aucun envoi parallèle ne
   // dépasse la limite), puis on rembourse si la recherche ne trouve aucun candidat ou échoue. Compteur illisible : on refuse.
   const limite = limiteRecherchesMensuelle();
-  const cleMois = await cleQuotaRecherches(user);
-  const reservation = await reserverRechercheMois(cleMois);
+  const reservation = await reserverRechercheMois(user);
   if (!reservation) return apiError('indisponible', 503);
   if (!reservation.ok) {
     return apiError('quota_epuise', 429, 'Tu as utilisé tes recherches gratuites de ce mois-ci.', {
@@ -144,10 +143,10 @@ export async function POST(request: Request) {
   try {
     response = await executeSearch(supabase, user, input, outcome);
   } catch (err) {
-    await liberer('recherche_mois', cleMois, reservation.periode);
+    await reservation.rembourser();
     throw err;
   }
-  if (!outcome.counted) await liberer('recherche_mois', cleMois, reservation.periode);
+  if (!outcome.counted) await reservation.rembourser();
   else await poserMarqueur(user.id, signature);
   return response;
 }
