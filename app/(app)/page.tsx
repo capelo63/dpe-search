@@ -3,7 +3,7 @@ import { HomeHero } from '@/components/HomeHero';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { COPY } from '@/lib/copy';
-import { lireQuotaRecherches } from '@/lib/quota';
+import { lireQuotaRecherches } from '@/lib/quota-email';
 
 // Page publique (cf. lib/supabase-middleware.ts) : un visiteur déconnecté
 // doit pouvoir l'ouvrir sans être redirigé vers /login. Seul le formulaire
@@ -13,7 +13,7 @@ import { lireQuotaRecherches } from '@/lib/quota';
 export default async function Home() {
   const user = await getCurrentUser();
   // Recherches gratuites restantes (compte connecté seulement ; compteur illisible : rien n'est affiché).
-  const quota = user ? await lireQuotaRecherches(user.id) : null;
+  const quota = user ? await lireQuotaRecherches(user) : null;
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-12 sm:py-16">

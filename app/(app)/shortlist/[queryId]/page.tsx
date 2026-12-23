@@ -13,7 +13,8 @@ import { hasMapPosition } from '@/lib/geo-france';
 import { municipalityCenter } from '@/lib/ban';
 import { communesOfCandidates, placeLabels } from '@/lib/places';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
-import { lireAffinagesRestants, lireQuotaRecherches } from '@/lib/quota';
+import { lireAffinagesRestants } from '@/lib/quota';
+import { lireQuotaRecherches } from '@/lib/quota-email';
 import { AFFINAGES_PAR_RECHERCHE } from '@/lib/limites';
 
 // Titre générique, volontairement sans critère ni adresse : jamais indexé.
@@ -71,7 +72,7 @@ export default async function ShortlistPage({
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const [quota, affinagesRestants] = await Promise.all([user ? lireQuotaRecherches(user.id) : null, lireAffinagesRestants(queryId)]);
+  const [quota, affinagesRestants] = await Promise.all([user ? lireQuotaRecherches(user) : null, lireAffinagesRestants(queryId)]);
   const candidates = (candidateRows ?? []).map((r) => candidateFromRow(r as CandidateRow));
 
   // Un logement par carte : les DPE de même clé et mêmes coordonnées comptent pour un (cf. lib/group.ts).

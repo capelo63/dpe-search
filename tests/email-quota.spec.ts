@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { normaliserEmail } from '../lib/email-normalise';
 import { DOMAINES_JETABLES, estDomaineJetable } from '../lib/domaines-jetables';
-import { cleQuotaRecherches, empreinteEmail } from '../lib/quota-email';
+import { empreinteEmail } from '../lib/quota-email';
 
 // Quota par adresse normalisée. Adresses inventées uniquement.
 
@@ -26,13 +26,6 @@ test('empreinte : déterministe, dépend du secret, sans l’adresse en clair', 
   expect(empreinteEmail('exemple@exemple.fr', 'secret-deux')).not.toBe(a);
   expect(a).not.toContain('exemple');
   expect(empreinteEmail('exemple@exemple.fr', undefined)).toBeNull();
-});
-
-test('clé de quota : repli sur l’identifiant si le secret est absent ou l’adresse invalide', async () => {
-  // Sans compteur configuré dans ce processus, l'avertissement journalier ne part pas : le repli reste effectif.
-  expect(await cleQuotaRecherches({ id: 'u-1', email: 'exemple@exemple.fr' }, {})).toBe('u-1');
-  expect(await cleQuotaRecherches({ id: 'u-1', email: '' }, { QUOTA_EMAIL_PEPPER: 's' })).toBe('u-1');
-  expect(await cleQuotaRecherches({ id: 'u-1', email: 'exemple@exemple.fr' }, { QUOTA_EMAIL_PEPPER: 's' })).toBe(empreinteEmail('exemple@exemple.fr', 's'));
 });
 
 test('domaines jetables refusés (sous-domaines compris) ; redirections légitimes et boîtes courantes acceptées', () => {

@@ -29,7 +29,7 @@ migration `supabase/migrations/20261219_quotas.sql`). L'interface ne fait qu'aff
 
 ## Clé du quota mensuel
 
-- Compteur `recherche_mois` : clé `e:<HMAC-SHA256>` de l'adresse **normalisée** (`lib/email-normalise.ts`, `lib/quota-email.ts`), avec le secret
+- Compteur `recherche_mois` : clé `e:<HMAC-SHA256>` de l'adresse **normalisée** (`lib/email-normalise.ts`, `lib/quota-email.ts`, seul module qui construit la clé, pour la réservation, le remboursement et l'affichage), avec le secret
   serveur `QUOTA_EMAIL_PEPPER`. L'adresse en clair n'est jamais enregistrée dans les compteurs.
 - Normalisation : minuscules, espaces retirés ; « +étiquette » supprimée (tous les domaines) ; `gmail.com` et `googlemail.com` :
   points supprimés, domaine `gmail.com`. Aucune autre règle.
