@@ -35,7 +35,8 @@ export function validateContact(raw: { email?: unknown; subject?: unknown; messa
   else if (!isValidEmail(email)) errors.email = 'invalid';
   if (typeof subject !== 'string' || !(CONTACT_SUBJECTS as readonly string[]).includes(subject)) errors.subject = 'invalid';
   if (!message) errors.message = 'empty';
-  else if (countChars(message) > CONTACT_MESSAGE_MAX) errors.message = 'too_long';
+  // `length` d'abord : au-delà de deux unités par caractère permis, inutile de découper la chaîne pour compter.
+  else if (message.length > CONTACT_MESSAGE_MAX * 2 || countChars(message) > CONTACT_MESSAGE_MAX) errors.message = 'too_long';
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, value: { email, subject: subject as ContactSubject, message } };
 }

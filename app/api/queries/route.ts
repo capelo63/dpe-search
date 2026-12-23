@@ -16,6 +16,8 @@ import { limiteRecherchesMensuelle } from '@/lib/limites';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { loadReusableBuildings, type ReusedBuilding } from '@/lib/building-reuse';
 import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, missingColumn, stripColumns } from '@/lib/optional-columns';
+import { CORPS_MAX } from '@/lib/bornes';
+import { lireCorpsJson } from '@/lib/corps-requete';
 import { apiError, logServerError } from '@/lib/api-error';
 import { estDomaineJetable } from '@/lib/domaines-jetables';
 
@@ -63,7 +65,9 @@ export async function POST(request: Request) {
     });
   }
 
-  const json = await request.json().catch(() => null);
+  const corps = await lireCorpsJson(request, CORPS_MAX.recherche);
+  if (corps.tropGros) return apiError('corps_trop_gros', 413);
+  const json = corps.json;
   if (json === null) {
     return apiError('validation', 400, 'Corps de requête JSON invalide');
   }

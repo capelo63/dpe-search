@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { CORPS_MAX } from '@/lib/bornes';
+import { lireCorpsJson } from '@/lib/corps-requete';
 import { apiError, logServerError } from '@/lib/api-error';
 
 const bodySchema = z
@@ -25,7 +27,9 @@ const bodySchema = z
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const json = await request.json().catch(() => null);
+  const corps = await lireCorpsJson(request, CORPS_MAX.court);
+  if (corps.tropGros) return apiError('corps_trop_gros', 413);
+  const json = corps.json;
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) {
     return apiError('validation', 400, 'Statut invalide');

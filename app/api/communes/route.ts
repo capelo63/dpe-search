@@ -11,12 +11,16 @@ const MAX_QUERY = 40;
 const MAX_CODES = 25;
 const MAX_VERIFY_CODES = 6;
 const MAX_VERIFY_NAMES = 8;
+// Longueurs vérifiées avant tout découpage ou analyse du paramètre.
+const MAX_CODES_CHARS = MAX_CODES * 6;
+const MAX_VERIFY_CHARS = 4000;
 const NO_STORE = { 'Cache-Control': 'private, max-age=60' };
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const codes = searchParams.get('codes');
   if (codes != null) {
+    if (codes.length > MAX_CODES_CHARS) return NextResponse.json({ error: 'Codes postaux invalides' }, { status: 400 });
     const list = codes.split(',').filter(Boolean);
     if (list.length > MAX_CODES || !list.every((c) => /^\d{5}$/.test(c))) {
       return NextResponse.json({ error: 'Codes postaux invalides' }, { status: 400 });
@@ -25,6 +29,7 @@ export async function GET(request: Request) {
   }
   const verify = searchParams.get('verify');
   if (verify != null) {
+    if (verify.length > MAX_VERIFY_CHARS) return NextResponse.json({ error: 'Requête invalide' }, { status: 400 });
     let list: { codePostal: string; noms: string[] }[];
     try {
       list = JSON.parse(verify);

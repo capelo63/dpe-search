@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
+import { AGENCE_MAX, LIEN_ANNONCE_MAX, NOTES_MAX } from '@/lib/bornes';
 import { wholeBigCity } from '@/lib/arrondissements';
 import { LieuPicker, wholeCityOf, type Lieu } from '@/components/LieuPicker';
 import { MAX_ADDRESSES } from '@/lib/group';
@@ -1318,6 +1319,7 @@ function DetailsFields({
           type="text"
           placeholder="https://..."
           value={answers.listingUrl}
+          maxLength={LIEN_ANNONCE_MAX}
           onChange={(e) => set('listingUrl', e.target.value)}
         />
       </DetailField>
@@ -1327,6 +1329,7 @@ function DetailsFields({
           className="input"
           type="text"
           value={answers.listingAgence}
+          maxLength={AGENCE_MAX}
           onChange={(e) => set('listingAgence', e.target.value)}
         />
       </DetailField>
@@ -1336,6 +1339,7 @@ function DetailsFields({
           className="input"
           rows={3}
           value={answers.notes}
+          maxLength={NOTES_MAX}
           onChange={(e) => set('notes', e.target.value)}
         />
       </DetailField>

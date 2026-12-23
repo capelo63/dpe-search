@@ -733,3 +733,18 @@ test('adresse jetable : 403 « adresse_non_acceptee », rien n’est décompté 
   await signIn(context, nouvelUtilisateur(), 'exemple@duck.com');
   expect((await search(request, FIGARO)).status).toBe(201);
 });
+
+test('recherche : corps trop gros refusé (413) et liste de codes trop longue (400 générique), rien n’est décompté', async ({ request, context }) => {
+  const u = await sub(context);
+  const gros = await search(request, { ...FIGARO, notes: 'x'.repeat(40_000) });
+  expect(gros.status).toBe(413);
+  expect(gros.body.code).toBe('corps_trop_gros');
+  const longue = await search(request, { ...FIGARO, chercherToutMarseille: false, codesPostaux: Array(500).fill('13001') });
+  expect(longue.status).toBe(400);
+  expect(longue.body).toEqual({ error: 'Requête invalide', code: 'validation' });
+  expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+  const affiner = await request.post('/api/queries/abc/enrich', { data: { candidateId: 'x'.repeat(5000) } });
+  expect(affiner.status()).toBe(413);
+  const statut = await request.patch('/api/candidates/abc/status', { data: { status: 'ecarte', bourrage: 'x'.repeat(5000) } });
+  expect(statut.status()).toBe(413);
+});
