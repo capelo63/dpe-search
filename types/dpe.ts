@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { withinOneBigCity } from '@/lib/arrondissements';
+import { AGENCE_MAX, CODE_POSTAL_LONGUEUR, CODES_POSTAUX_LISTE_MAX, LIEN_ANNONCE_MAX, NOMBRE_SAISI_MAX, NOTES_MAX } from '@/lib/bornes';
 import { ENERGIE_FINALE_MAX, ENERGIE_FINALE_MIN, normalizeEnergieFinale } from '@/lib/energie-finale';
 
 export const etiquetteSchema = z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
@@ -138,8 +139,11 @@ export function cleanNoisyNumber(val: unknown): unknown {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
+/** Au-delà de NOMBRE_SAISI_MAX caractères, la valeur n'est pas nettoyée : le schéma numérique la refuse. */
+const tropLong = (v: unknown): boolean => typeof v === 'string' && v.length > NOMBRE_SAISI_MAX;
+
 function noisy<T extends z.ZodTypeAny>(schema: T) {
-  return z.preprocess(cleanNoisyNumber, schema);
+  return z.preprocess((v) => (tropLong(v) ? v : cleanNoisyNumber(v)), schema);
 }
 
 /** Un code postal français : 5 chiffres. L'existence du code (table La Poste) est vérifiée côté serveur (lib/communes.ts, hors bundle client). */
@@ -151,6 +155,17 @@ export const MAX_CODES_POSTAUX = 5;
 /** Type de bien recherché : filtre `type_batiment` de l'ADEME. `null` / absent = peu importe. */
 export const typeBienSchema = z.enum(['maison', 'appartement']);
 export type TypeBien = z.infer<typeof typeBienSchema>;
+
+/**
+ * Liste des codes postaux : nombre et longueur des éléments vérifiés AVANT de valider chacun (le refus s'arrête là, sans
+ * une erreur par élément).
+ */
+const listeCodesPostauxSchema = z
+  .custom<string[]>(
+    (v) => Array.isArray(v) && v.length <= CODES_POSTAUX_LISTE_MAX && v.every((e) => typeof e === 'string' && e.length <= CODE_POSTAL_LONGUEUR),
+    { message: 'Liste de codes postaux invalide' }
+  )
+  .pipe(z.array(codePostalSchema));
 
 export const newSearchQuerySchema = z
   .object({
@@ -173,7 +188,7 @@ export const newSearchQuerySchema = z
 
     // (b) Périmètre géographique — un ou plusieurs arrondissements, ou tout
     // Marseille (cf. .refine ci-dessous : l'un des deux est obligatoire).
-    codesPostaux: z.array(codePostalSchema).default([]),
+    codesPostaux: listeCodesPostauxSchema.default([]),
     chercherToutMarseille: z.boolean().default(false),
     // Type de bien (facultatif) : maison ou appartement ; `null` / absent = peu importe (aucun filtre, comportement historique).
     typeBien: typeBienSchema.nullish().transform((v) => v ?? null),
@@ -193,23 +208,25 @@ export const newSearchQuerySchema = z
       .transform((v) => (v ? v : undefined)),
     // Énergie finale annuelle en kWh/an (facultative) : total, pas par m² (plausible : 200 à 100 000).
     energieFinaleKwh: z.preprocess(
-      (v) => (v === '' || v == null ? undefined : (normalizeEnergieFinale(v) ?? v)), // arrondi à l'entier ; invalide : valeur brute, refusée ci-dessous
+      (v) => (v === '' || v == null ? undefined : tropLong(v) ? v : (normalizeEnergieFinale(v) ?? v)), // arrondi à l'entier ; invalide : valeur brute, refusée ci-dessous
       z.number().int().min(ENERGIE_FINALE_MIN, 'Énergie finale : 200 kWh/an minimum').max(ENERGIE_FINALE_MAX, 'Énergie finale : 100 000 kWh/an maximum').optional()
     ),
 
     // (d) Référence annonce — optionnelle
     listingUrl: z
-      .union([z.string().url(), z.literal('')])
+      .union([z.string().max(LIEN_ANNONCE_MAX).url(), z.literal('')])
       .optional()
       .transform((v) => (v ? v : undefined)),
     listingAgence: z
       .string()
+      .max(AGENCE_MAX, `Agence : ${AGENCE_MAX} caractères maximum`)
       .optional()
       .transform((v) => (v ? v : undefined)),
     // Ancien champ « prix » : accepté puis ignoré (onglet ouvert avant la mise à jour), jamais enregistré.
     listingPrix: z.unknown().optional().transform(() => undefined),
     notes: z
       .string()
+      .max(NOTES_MAX, `Notes : ${NOTES_MAX} caractères maximum`)
       .optional()
       .transform((v) => (v ? v : undefined)),
   })

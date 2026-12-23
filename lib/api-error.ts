@@ -5,7 +5,7 @@ import { COPY } from '@/lib/copy';
  * Le détail (message Supabase, ADEME, zod…) reste dans les journaux du serveur (logServerError) et n'est jamais
  * renvoyé : ni nom de colonne, ni contrainte, ni liste de champs invalides.
  */
-export type ApiErrorCode = 'validation' | 'indisponible' | 'introuvable' | 'authentification' | 'limite' | 'quota_epuise' | 'trop_rapide' | 'plafond_global' | 'adresse_non_acceptee';
+export type ApiErrorCode = 'validation' | 'indisponible' | 'introuvable' | 'authentification' | 'limite' | 'quota_epuise' | 'trop_rapide' | 'plafond_global' | 'adresse_non_acceptee' | 'corps_trop_gros';
 
 export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   validation: 'Requête invalide',
@@ -17,6 +17,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   trop_rapide: 'Trop de demandes en peu de temps, réessaie dans un instant.',
   plafond_global: "L'affinage est indisponible pour le moment (forte demande).",
   adresse_non_acceptee: COPY.adresseNonAcceptee,
+  corps_trop_gros: 'Requête trop volumineuse.',
 };
 
 /**

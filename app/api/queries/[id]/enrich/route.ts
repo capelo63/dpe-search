@@ -7,6 +7,8 @@ import { premierDuMoisSuivant } from '@/lib/quota-format';
 import { planEnrichment } from '@/lib/enrich-plan';
 
 import type { ScoringQuery } from '@/lib/scoring';
+import { CORPS_MAX, IDENTIFIANT_MAX } from '@/lib/bornes';
+import { lireCorpsJson } from '@/lib/corps-requete';
 import { apiError, logServerError } from '@/lib/api-error';
 import { logId, logSnippet } from '@/lib/log-id';
 import { liberer, lireAffinagesRestants, reserverAffinageHeure, reserverAffinageRecherche, reserverVoirBatimentHeure, type Reservation } from '@/lib/quota';
@@ -16,7 +18,7 @@ import { AFFINAGES_PAR_RECHERCHE } from '@/lib/limites';
 // à 15 s chacune et l'appel entier à un budget de 40 s (BDNB_BUDGET_MS) : il rend la main avant la coupure.
 export const maxDuration = 60;
 
-const bodySchema = z.object({ candidateId: z.string().min(1).optional() }).strict();
+const bodySchema = z.object({ candidateId: z.string().min(1).max(IDENTIFIANT_MAX).optional() }).strict();
 
 /**
  * Enrichissement BDNB À LA DEMANDE (jamais automatique : POST /api/queries n'appelle plus la BDNB).
@@ -30,8 +32,9 @@ const bodySchema = z.object({ candidateId: z.string().min(1).optional() }).stric
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const json = await request.json().catch(() => ({}));
-  const parsed = bodySchema.safeParse(json ?? {});
+  const corps = await lireCorpsJson(request, CORPS_MAX.court);
+  if (corps.tropGros) return apiError('corps_trop_gros', 413);
+  const parsed = bodySchema.safeParse(corps.json ?? {});
   if (!parsed.success) return apiError('validation', 400);
 
   let supabase;

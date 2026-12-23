@@ -4,6 +4,7 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
 import { placeLabels } from '@/lib/places';
 import type { CandidateStatus, SearchQuery } from '@/types/dpe';
+import { HISTORIQUE_DECALAGE_MAX } from '@/lib/bornes';
 import { apiError, logServerError } from '@/lib/api-error';
 
 const DEFAULT_LIMIT = 20;
@@ -11,7 +12,7 @@ const MAX_LIMIT = 50;
 
 const querySchema = z
   .object({
-    offset: z.coerce.number().int().min(0).default(0),
+    offset: z.coerce.number().int().min(0).max(HISTORIQUE_DECALAGE_MAX).default(0),
     limit: z.coerce.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
   })
   .strict();
