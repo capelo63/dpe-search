@@ -171,6 +171,12 @@ export const CONFIDENTIALITE = {
               )}
             </tbody>
           </table>
+          {LEGAL.quotaMensuel && (
+            <P>
+              Pour appliquer la limite de recherches gratuites, une empreinte non réversible de ton adresse e-mail (normalisée) est
+              conservée avec le compteur.
+            </P>
+          )}
         </div>
       ),
     },
