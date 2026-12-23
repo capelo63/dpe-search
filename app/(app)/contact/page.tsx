@@ -3,14 +3,12 @@ import Link from 'next/link';
 import { ContactForm } from '@/components/ContactForm';
 import { Mail } from '@/components/legal/LegalPage';
 import { COPY } from '@/lib/copy';
+import { publicMetadata } from '@/lib/seo';
 import { LEGAL } from '@/lib/legal';
 import { getCurrentUser } from '@/lib/supabase-server';
 
 // Indexation : suit NEXT_PUBLIC_INDEXING_ENABLED (lib/seo.ts), noindex par défaut.
-export const metadata: Metadata = {
-  title: COPY.meta.contact.title,
-  description: COPY.meta.contact.description,
-};
+export const metadata: Metadata = publicMetadata({ path: '/contact', ...COPY.meta.contact });
 
 // Dépend de la session (pré-remplissage de l'e-mail) : rendue à chaque requête.
 export const dynamic = 'force-dynamic';

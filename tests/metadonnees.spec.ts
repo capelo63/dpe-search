@@ -68,11 +68,11 @@ test('icônes (SVG + PNG 32/180/512), manifest et image de partage 1200x630', as
 
   // Open Graph / Twitter : image 1200x630 en URL absolue sur le domaine de la marque.
   const og = await page.locator('meta[property="og:image"]').getAttribute('content');
-  expect(og).toBe('https://whereislebien.fr/og-image.png');
+  expect(og).toBe('https://whereislebien.fr/opengraph-image');
   await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', '1200');
   await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', '630');
   await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image');
-  const img = await request.get('/og-image.png');
+  const img = await request.get('/opengraph-image');
   expect(img.status()).toBe(200);
   expect(pngSize(await img.body())).toEqual({ w: 1200, h: 630 });
 

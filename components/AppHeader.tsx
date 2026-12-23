@@ -22,7 +22,7 @@ export async function AppHeader() {
     <header className="border-b border-border">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-4">
         <Logo href="/" className="text-lg" />
-        <nav className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-sm font-bold">
+        <nav aria-label="Navigation principale" className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-sm font-bold">
           {user && (
             <Link href="/historique" className="inline-flex min-h-[44px] items-center text-ink-secondary hover:text-ink">
               Mes recherches

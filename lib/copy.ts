@@ -428,11 +428,11 @@ export const COPY = {
   meta: {
     title: 'Where is le bien ? — retrouve les adresses probables d’une annonce',
     description:
-      "Retrouve les adresses probables d'une annonce immobilière à partir de son diagnostic énergétique.",
+      'Dépose la capture du diagnostic énergétique d’une annonce et retrouve les adresses probables du bien sur une carte. Pour la France hexagonale.',
     howItWorks: {
       title: 'Comment ça marche',
       description:
-        "En 3 étapes : dépose la capture du diagnostic énergétique d'une annonce, vérifie les valeurs lues, découvre les adresses probables sur une carte.",
+        'En 3 étapes : dépose la capture du diagnostic énergétique, vérifie les valeurs lues, puis découvre les adresses probables. France hexagonale.',
     },
     recherche: {
       title: 'Ta recherche',
@@ -452,19 +452,19 @@ export const COPY = {
     },
     legal: {
       title: 'Mentions légales',
-      description: 'Mentions légales du site Where is le bien ?',
+      description: 'Mentions légales de Where is le bien ? : découvre qui édite le site, qui l’héberge et comment nous contacter pour toute question sur le service.',
     },
     privacy: {
       title: 'Politique de confidentialité',
-      description: 'Politique de confidentialité du site Where is le bien ?',
+      description: 'Politique de confidentialité de Where is le bien ? : quelles données sont traitées, pourquoi, combien de temps, et comment exercer tes droits.',
     },
     terms: {
       title: "Conditions générales d'utilisation",
-      description: "Conditions générales d'utilisation du site Where is le bien ?",
+      description: "Conditions générales d'utilisation de Where is le bien ? : ce que fait le service, ses limites et les règles à respecter quand tu l'utilises.",
     },
     contact: {
       title: 'Contact',
-      description: 'Contacter l’équipe de Where is le bien ?',
+      description: 'Une question sur Where is le bien ?, un problème à signaler ou une demande sur tes données personnelles ? Écris-nous avec le formulaire.',
     },
   },
 };
