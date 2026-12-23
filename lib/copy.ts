@@ -9,6 +9,9 @@ import { BIG_CITIES, bigCityOf } from './arrondissements';
 import { formatRenouvellement } from './quota-format';
 
 export const COPY = {
+  // Adresse e-mail temporaire (lib/domaines-jetables.ts) : connexion et lancement d'une recherche.
+  adresseNonAcceptee: 'Les adresses e-mail temporaires ne sont pas acceptées. Utilise une adresse durable : ta boîte habituelle ou un service de redirection convient.',
+
   // Quotas : recherches gratuites du mois civil (Europe/Paris) et affinages (lib/limites.ts, docs/quotas.md).
   quota: {
     restantes: (n: number) => `Il te reste ${n} recherche${n > 1 ? 's' : ''} gratuite${n > 1 ? 's' : ''} ce mois-ci.`,

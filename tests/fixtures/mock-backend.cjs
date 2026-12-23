@@ -448,9 +448,11 @@ http
     }
     if (p === '/auth/v1/user') {
       // L'identifiant vient du jeton (un utilisateur par test) : la limite de débit par utilisateur du serveur ne s'accumule pas entre tests.
-      let sub = 'u1';
-      try { sub = JSON.parse(Buffer.from((req.headers.authorization || '').split('.')[1] || '', 'base64url').toString()).sub || 'u1'; } catch {}
-      return send(res, 200, { id: sub, aud: 'authenticated', role: 'authenticated', email: 'test@example.com', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' });
+      let claims = {};
+      try { claims = JSON.parse(Buffer.from((req.headers.authorization || '').split('.')[1] || '', 'base64url').toString()); } catch {}
+      // Adresse : celle du jeton s'il en porte une (`email: null` : compte sans adresse), sinon l'adresse fictive habituelle.
+      const email = 'email' in claims ? claims.email || '' : 'test@example.com';
+      return send(res, 200, { id: claims.sub || 'u1', aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' });
     }
     if (p === '/ademe') {
       const qs = u.searchParams.get('qs') || '';

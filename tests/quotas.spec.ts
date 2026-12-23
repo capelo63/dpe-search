@@ -17,9 +17,10 @@ const ADEME_EN_PANNE = { consoEp: 7777, emissionGes: 1, chercherToutMarseille: t
 let seq = 0;
 const nouvelUtilisateur = () => `u-quota-${Date.now().toString(36)}-${++seq}`;
 
-async function signIn(context: BrowserContext, sub: string) {
+// Sans `email` (null), le quota mensuel retombe sur l'identifiant du compte : c'est la clé lue par la plupart des tests.
+async function signIn(context: BrowserContext, sub: string, email: string | null = null) {
   const exp = Math.floor(Date.now() / 1000) + 86400;
-  const jwt = [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub, aud: 'authenticated', role: 'authenticated', exp }), 'sig'].join('.');
+  const jwt = [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub, email, aud: 'authenticated', role: 'authenticated', exp }), 'sig'].join('.');
   const session = { access_token: jwt, refresh_token: 'r', token_type: 'bearer', expires_in: 86400, expires_at: exp, user: { id: 'u1', aud: 'authenticated', email: 'test@example.com' } };
   await context.addCookies([{ name: 'sb-127-auth-token', value: 'base64-' + b64(session), url: 'http://localhost:3923' }]);
 }
@@ -48,6 +49,7 @@ const enrich = async (request: APIRequestContext, queryId: string, data: Record<
 };
 
 import { signatureRecherche } from '../lib/signature-recherche';
+import { empreinteEmail } from '../lib/quota-email';
 
 test.beforeEach(async ({ context, request }) => {
   await cmd(request, { reset: true });
@@ -699,4 +701,35 @@ test('quota épuisé : « Modifier la recherche » reste utilisable quand la rel
   await expect(page.getByTestId('edit-search')).toBeVisible();
   await expect(page.getByTestId('quota-gratuit')).toContainText('Cette modification ne compte pas comme une nouvelle recherche (10 modifications gratuites restantes');
   await expect(page.getByRole('button', { name: 'Relancer la recherche' })).toBeEnabled();
+});
+
+// ------------------------------------------------------------------------------------------ Adresse normalisée et jetable
+
+test('les alias d’une même adresse partagent le quota mensuel, sous une empreinte ; les autres compteurs restent par compte', async ({ context, request }) => {
+  const a = nouvelUtilisateur();
+  await signIn(context, a, 'exemple@gmail.com');
+  expect((await search(request, FIGARO)).body.recherchesRestantes).toBe(4);
+  const b = nouvelUtilisateur();
+  await signIn(context, b, 'E.xe.mple+deux@GOOGLEMAIL.com');
+  expect((await (await request.get('/api/quota')).json()).recherches.restantes).toBe(4);
+  expect((await search(request, FIGARO)).body.recherchesRestantes).toBe(3);
+
+  const cle = empreinteEmail('exemple@gmail.com', 'test-pepper-not-a-real-secret')!;
+  expect(await valeur(request, 'recherche_mois', cle)).toBe(2);
+  for (const u of [a, b]) {
+    expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+    expect(await valeur(request, 'recherche_minute', u, 'minute')).toBeLessThanOrEqual(1);
+  }
+});
+
+test('adresse jetable : 403 « adresse_non_acceptee », rien n’est décompté ; une redirection légitime est acceptée', async ({ context, request }) => {
+  const u = nouvelUtilisateur();
+  await signIn(context, u, 'exemple@mailinator.com');
+  const refus = await search(request, FIGARO);
+  expect(refus.status).toBe(403);
+  expect(refus.body.code).toBe('adresse_non_acceptee');
+  expect(await valeur(request, 'recherche_minute', u, 'minute')).toBe(0);
+
+  await signIn(context, nouvelUtilisateur(), 'exemple@duck.com');
+  expect((await search(request, FIGARO)).status).toBe(201);
 });

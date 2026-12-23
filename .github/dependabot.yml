@@ -1,6 +1,5 @@
 # Mises à jour automatiques des dépendances npm : hebdomadaires.
-# Les mises à jour mineures et les correctifs sont regroupés dans une seule PR ; chaque mise à jour majeure
-# a sa propre PR (à relire et tester séparément).
+# Les mises à jour mineures et les correctifs sont regroupés dans une seule PR ; les mises à jour majeures sont ignorées.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -8,6 +7,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Pas de mise à jour majeure automatique : elles se font à la main, après lecture des notes de version.
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     groups:
       mineures-et-correctifs:
         update-types:

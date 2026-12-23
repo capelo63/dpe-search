@@ -171,6 +171,12 @@ export const CONFIDENTIALITE = {
               )}
             </tbody>
           </table>
+          {LEGAL.quotaMensuel && (
+            <P>
+              Pour appliquer la limite de recherches gratuites, une empreinte pseudonymisée de ton adresse e-mail (après
+              normalisation) est conservée avec le compteur, pendant environ deux mois.
+            </P>
+          )}
         </div>
       ),
     },

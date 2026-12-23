@@ -9,6 +9,7 @@ import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
 import { isKnownPostalCode } from '@/lib/communes';
 import { liberer, libererModification, lireModifications, lireQuotaRecherches, poserMarqueur, reserverModification, reserverRechercheMinute, reserverRechercheMois } from '@/lib/quota';
+import { cleQuotaRecherches } from '@/lib/quota-email';
 import { signatureRecherche } from '@/lib/signature-recherche';
 import { MODIFICATIONS_GRATUITES_PAR_MOIS } from '@/lib/limites';
 import { limiteRecherchesMensuelle } from '@/lib/limites';
@@ -16,6 +17,7 @@ import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { loadReusableBuildings, type ReusedBuilding } from '@/lib/building-reuse';
 import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, missingColumn, stripColumns } from '@/lib/optional-columns';
 import { apiError, logServerError } from '@/lib/api-error';
+import { estDomaineJetable } from '@/lib/domaines-jetables';
 
 // Durée maximale de la fonction (secondes). 60 s est le plafond du plan Hobby de Vercel (sans Fluid Compute) et
 // reste valable sur Pro : une recherche (ADEME paginée : 3 pages au plus, ~1 s chacune ; Supabase) tient très largement
@@ -49,6 +51,8 @@ export async function POST(request: Request) {
   if (!user) {
     return apiError('authentification', 401);
   }
+  // Adresse temporaire : refus avant toute réservation. Seul ce contrôle fait foi (celui de la connexion est un confort).
+  if (estDomaineJetable(user.email)) return apiError('adresse_non_acceptee', 403);
 
   // Limite de débit partagée entre instances : RECHERCHES_PAR_MINUTE par minute et par compte (lib/quota.ts).
   const minute = await reserverRechercheMinute(user.id);
@@ -98,7 +102,7 @@ export async function POST(request: Request) {
     const modif = await reserverModification(user.id, signature);
     if (!modif) return apiError('indisponible', 503);
     if (modif.ok) {
-      const quota = await lireQuotaRecherches(user.id);
+      const quota = await lireQuotaRecherches(await cleQuotaRecherches(user));
       const outcome: SearchOutcome = {
         counted: false,
         gratuite: true,
@@ -117,10 +121,11 @@ export async function POST(request: Request) {
     }
   }
 
-  // Quota mensuel (par compte, mois civil à Paris) : on RÉSERVE d'abord (atomique, côté base : aucun envoi parallèle ne
+  // Quota mensuel (par adresse normalisée, sinon par compte ; mois civil à Paris) : on RÉSERVE d'abord (atomique, côté base : aucun envoi parallèle ne
   // dépasse la limite), puis on rembourse si la recherche ne trouve aucun candidat ou échoue. Compteur illisible : on refuse.
   const limite = limiteRecherchesMensuelle();
-  const reservation = await reserverRechercheMois(user.id);
+  const cleMois = await cleQuotaRecherches(user);
+  const reservation = await reserverRechercheMois(cleMois);
   if (!reservation) return apiError('indisponible', 503);
   if (!reservation.ok) {
     return apiError('quota_epuise', 429, 'Tu as utilisé tes recherches gratuites de ce mois-ci.', {
@@ -135,10 +140,10 @@ export async function POST(request: Request) {
   try {
     response = await executeSearch(supabase, user, input, outcome);
   } catch (err) {
-    await liberer('recherche_mois', user.id, reservation.periode);
+    await liberer('recherche_mois', cleMois, reservation.periode);
     throw err;
   }
-  if (!outcome.counted) await liberer('recherche_mois', user.id, reservation.periode);
+  if (!outcome.counted) await liberer('recherche_mois', cleMois, reservation.periode);
   else await poserMarqueur(user.id, signature);
   return response;
 }

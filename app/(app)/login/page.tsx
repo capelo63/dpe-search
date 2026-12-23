@@ -68,6 +68,21 @@ function LoginForm() {
     e.preventDefault();
     setStatus('sending');
     setErrorMessage(null);
+    // Contrôle préalable (adresse temporaire) : message immédiat. En cas de panne ou de lenteur, on envoie quand même (le
+    // contrôle qui fait foi est au lancement d'une recherche).
+    const refusee = await fetch('/api/connexion/controle', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email }),
+      signal: AbortSignal.timeout(4000),
+    })
+      .then((r) => r.status === 403)
+      .catch(() => false);
+    if (refusee) {
+      setErrorMessage(resolveLoginMessage('adresse-non-acceptee'));
+      setStatus('error');
+      return;
+    }
     // Jeton à usage unique : pris maintenant, widget relancé tout de suite (succès, échec ou refus). Sans jeton (script bloqué), on
     // envoie quand même : tant que Supabase n'impose rien la connexion marche, et sinon il refuse (message ci-dessous).
     const captchaToken = captcha.prendreJeton();

@@ -462,6 +462,7 @@ function RechercheWizard() {
       if (!res.ok) {
         // Quota mensuel épuisé / trop de recherches d'affilée : messages dédiés (le serveur renvoie la date de renouvellement).
         if (body.code === 'quota_epuise') throw new Error(COPY.quota.epuisees(Number(body.limite) || 5, body.renouvellement ?? null));
+        if (body.code === 'adresse_non_acceptee') throw new Error(COPY.adresseNonAcceptee);
         if (body.code === 'trop_rapide') throw new Error(COPY.quota.rechercheTropRapide(Number(body.reessayerDans) || 60));
         throw new Error(body.error ?? `Erreur ${res.status}`);
       }

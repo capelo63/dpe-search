@@ -135,7 +135,7 @@ export async function lire(portee: string, cle: string, granularite: Granularite
 // ---------------------------------------------------------------------------------------------------------------------
 
 export const reserverRechercheMinute = (userId: string) => reserver('recherche_minute', userId, 'minute', RECHERCHES_PAR_MINUTE);
-export const reserverRechercheMois = (userId: string) => reserver('recherche_mois', userId, 'mois', limiteRecherchesMensuelle());
+export const reserverRechercheMois = (cle: string) => reserver('recherche_mois', cle, 'mois', limiteRecherchesMensuelle());
 export const reserverAffinageRecherche = (queryId: string) => reserver('affinage_recherche', queryId, 'tout', AFFINAGES_PAR_RECHERCHE);
 export const reserverAffinageHeure = (userId: string) => reserver('affinage_heure', userId, 'heure', AFFINAGES_PAR_HEURE);
 export const reserverVoirBatimentHeure = (userId: string) => reserver('voir_heure', userId, 'heure', VOIR_BATIMENT_PAR_HEURE);
@@ -172,9 +172,9 @@ export const libererModification = (userId: string, signature: string, periode: 
 
 export type QuotaRecherches = { utilisees: number; limite: number; restantes: number; renouvellement: string | null };
 
-/** Recherches décomptées ce mois-ci pour un compte (lecture seule). `null` : compteur illisible. */
-export async function lireQuotaRecherches(userId: string): Promise<QuotaRecherches | null> {
-  const l = await lire('recherche_mois', userId, 'mois');
+/** Recherches décomptées ce mois-ci pour une clé de quota (lecture seule). `null` : compteur illisible. */
+export async function lireQuotaRecherches(cle: string): Promise<QuotaRecherches | null> {
+  const l = await lire('recherche_mois', cle, 'mois');
   if (!l) return null;
   const limite = limiteRecherchesMensuelle();
   return { utilisees: l.valeur, limite, restantes: Math.max(0, limite - l.valeur), renouvellement: l.renouvellement };
