@@ -63,7 +63,8 @@ export function CaptureDebug({ file }: { file: Blob }) {
           </p>
           <p className="text-muted-foreground" data-testid="ocr-timings">
             Durée : {res.timings.totalMs} ms (préparation {res.timings.prepareMs} · passe 1 {res.timings.pass1Ms}
-            {res.timings.pass2Ms != null ? ` · passe 2 ${res.timings.pass2Ms}` : ' · passe 2 non nécessaire'})
+            {res.timings.pass2Ms != null ? ` · passe 2 ${res.timings.pass2Ms}` : ' · passe 2 non nécessaire'}
+            {res.timings.rescueMs != null ? ` · secours ${res.timings.rescueMs}` : ''})
           </p>
           {res.rereads.length > 0 && (
             <div className="text-xs text-muted-foreground" data-testid="ocr-rereads">

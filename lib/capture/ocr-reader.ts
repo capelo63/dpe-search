@@ -3,8 +3,8 @@
 // choisie — jamais sur la page d'accueil nue. Worker, cœur WebAssembly et
 // données de langue sont auto-hébergés dans /ocr/v1/ (aucun CDN tiers).
 import { CaptureError } from './file-check';
-import { applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, findRereadTargets, isSatisfying, mergeParse, noteMarkerRead, normalizeWords, parseCapture } from './parser';
-import { binarizeAt, prepareBinarized, prepareMain } from './preprocess';
+import { applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, fillFromRescue, findRereadTargets, isSatisfying, mergeParse, noteMarkerRead, normalizeWords, parseCapture } from './parser';
+import { binarizeAt, prepareBinarized, prepareMain, prepareRescue, rescueFactor, RESCUE_WIDTHS } from './preprocess';
 import { scaleRegionPadded } from './resample';
 import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
 
@@ -36,7 +36,7 @@ export type DetailedRead = {
   /** Passe dont viennent les valeurs : « 1 », « 2 » ou « 1+2 » (meilleur des deux, champ par champ). */
   pass: '1' | '2' | '1+2';
   rereads: RereadInfo[];
-  timings: { prepareMs: number; pass1Ms: number; pass2Ms: number | null; totalMs: number };
+  timings: { prepareMs: number; pass1Ms: number; pass2Ms: number | null; rescueMs?: number | null; totalMs: number };
   /** Relecture de la seule zone du diagnostic (échelle mesurée trop petite) : facteur, hauteur estimée des chiffres. */
   zoneReads?: { factor: number; digitH: number; words: number }[];
   frameReads?: { words: number; text: string }[];
@@ -94,7 +94,8 @@ export class OcrReader implements CaptureReader {
       const rereadInfos: RereadInfo[] = [];
       const zoneInfo: { factor: number; digitH: number; words: number }[] = [];
       const frameInfo: { words: number; text: string }[] = [];
-      const readPass = async (canvas: HTMLCanvasElement): Promise<{ raw: OcrResult; out: ParseOutcome }> => {
+      /** `light` : lecture de la page et relecture numérique seulement (lecture de secours : la consommation et le GES). */
+      const readPass = async (canvas: HTMLCanvasElement, light = false): Promise<{ raw: OcrResult; out: ParseOutcome }> => {
         const raw = await recognize(canvas);
         stop();
         opts.onStage?.('verification');
@@ -148,7 +149,7 @@ export class OcrReader implements CaptureReader {
         }
         let patched = applyRereads(norm, patches);
         // Date sur deux lignes (« 24 septembre » / « 2026 ») dont l'année n'a pas été lue : relecture ciblée de la cellule.
-        const dateBox = findDateRereadBox(patched);
+        const dateBox = light ? null : findDateRereadBox(patched);
         if (dateBox) {
           stop();
           const years = await rereadYear(w, canvas, dateBox);
@@ -157,7 +158,7 @@ export class OcrReader implements CaptureReader {
         let out = parseCapture(patched);
         // Aucun nombre lu dans le cadre « consommation | GES » (petite fenêtre recadrée, chiffres de 12 à 14 px dans un
         // cadre) : on relit CE cadre seul, agrandi ×3 puis ×4, chiffres et astérisque seulement, lecture éparse.
-        if (!isSatisfying(out.extracted)) {
+        if (!light && !isSatisfying(out.extracted)) {
           const frame = findNumberFrameBox(patched);
           if (frame) {
             stop();
@@ -171,7 +172,7 @@ export class OcrReader implements CaptureReader {
         // ÉNERGÉTIQUE ». Tant que la consommation et le GES ne sont pas lus avec certitude, on relit la seule zone du diagnostic
         // (sans la carte ni les prix), agrandie jusqu'à ~56 px de chiffres si l'échelle mesurée est plus petite.
         const zone = diagnosticZoneOf(patched);
-        if (zone && !isSatisfying(out.extracted)) {
+        if (!light && zone && !isSatisfying(out.extracted)) {
           stop();
           const f = Math.max(1, Math.min(ZONE_MAX_FACTOR, ZONE_TARGET_DIGIT_PX / zone.digitH));
           const zc = cropZone(canvas, zone, f);
@@ -199,7 +200,26 @@ export class OcrReader implements CaptureReader {
       // on garde le meilleur des deux, champ par champ.
       const r2 = await readPass(prepareBinarized(main.canvas));
       const tPass2 = performance.now();
-      const merged = mergeParse(r1.out, r2.out);
+      let merged = mergeParse(r1.out, r2.out);
+      // Lecture de secours, seulement si la consommation ou le GES manque encore : image sans aplats de couleur ni longs traits,
+      // découpage « texte épars » (l'analyse de mise en page peut écarter tout le contenu des cadres).
+      let rescueMs: number | null = null;
+      const incomplete = () => merged.extracted.consoKwh == null || merged.extracted.gesKg == null;
+      if (incomplete()) {
+        const factors = [...new Set(RESCUE_WIDTHS.map((t) => rescueFactor(main.canvas.width, main.canvas.height, t)))];
+        await w.setParameters({ tessedit_pageseg_mode: '11' as never });
+        for (const k of factors) {
+          if (!incomplete()) break;
+          stop();
+          const cleaned = await prepareRescue(image, main.canvas.width, main.canvas.height, main.scale, k);
+          const r3 = await readPass(cleaned, true);
+          // La relecture numérique revient au mode « page » : on rétablit « texte épars » pour l'essai suivant.
+          await w.setParameters({ tessedit_pageseg_mode: '11' as never });
+          merged = fillFromRescue(merged, r3.out);
+        }
+        await w.setParameters({ tessedit_pageseg_mode: '3' as never });
+        rescueMs = Math.round(performance.now() - tPass2);
+      }
       return {
         ...merged,
         ocr: r1.raw,
@@ -207,7 +227,7 @@ export class OcrReader implements CaptureReader {
         rereads: rereadInfos,
         zoneReads: zoneInfo,
         frameReads: frameInfo,
-        timings: { prepareMs: Math.round(tPrepared - t0), pass1Ms: Math.round(tPass1 - tPrepared), pass2Ms: Math.round(tPass2 - tPass1), totalMs: Math.round(tPass2 - t0) },
+        timings: { prepareMs: Math.round(tPrepared - t0), pass1Ms: Math.round(tPass1 - tPrepared), pass2Ms: Math.round(tPass2 - tPass1), rescueMs, totalMs: Math.round(performance.now() - t0) },
       };
     };
     try {
@@ -387,7 +407,7 @@ async function rereadFrame(
           if (!reads.length) continue;
           const tally = new Map<string, { n: number; conf: number; word: OcrWord }>();
           for (const r of reads) {
-            const key = r.text.replace('*', '');
+            const key = r.text.replace(/\*/g, '');
             const e = tally.get(key) ?? { n: 0, conf: 0, word: r.word };
             tally.set(key, { n: e.n + 1, conf: e.conf + r.word.conf, word: r.text.includes('*') ? r.word : e.word });
           }
@@ -405,7 +425,7 @@ async function rereadFrame(
           const lastRule = rules[rules.length - 1];
           const span = ruleSpan(c, lastRule);
           const letter = arrowCell && span ? await readClassLetter(w, c, lastRule, c.width, span) : null;
-          const conso = Number(numbers[0].text.replace('*', ''));
+          const conso = Number(numbers[0].text.replace(/\*/g, ''));
           const consistent = letter ? classOf('conso', conso) === letter.text : null;
           const words = letter ? [...found, back(letter, f)] : found;
           if (consistent !== false) return words;

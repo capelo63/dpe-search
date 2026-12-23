@@ -114,7 +114,7 @@ function mergeDigitFragments(words: OcrWord[]): OcrWord[] {
         const tol = cur.barGlued || b.barGlued ? 0.5 : 0.3;
         if (Math.abs((cur.y0 + cur.y1) / 2 - (b.y0 + b.y1) / 2) > tol * Math.max(ha, hb)) return;
         if (Math.min(ha, hb) < 0.8 * Math.max(ha, hb)) return;
-        if ((cur.text + b.text).replace('*', '').length > 4) return;
+        if ((cur.text + b.text).replace(/\*/g, '').length > 4) return;
         // Un trait (barre du cadre « 95 | 8* ») ou un autre mot entre les deux : ce sont deux nombres, jamais un seul.
         const between = words.some((m, k) => {
           if (m === cur || m === b || k === j) return false;
@@ -199,7 +199,7 @@ function groupLines(words: W[]): W[][] {
 
 // ---------- Normalisation texte ----------
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const toNum = (s: string) => parseFloat(s.replace(/\s/g, '').replace(',', '.'));
+const toNum = (s: string) => parseFloat(s.replace(/\s/g, '').replace(/,/g, '.'));
 
 // ---------- Jetons numériques ----------
 // Les caractères parasites collés au chiffre (trait de la case, crochet,
@@ -1099,6 +1099,35 @@ const RANK: Record<Reliability, number> = { absent: 0, repli: 1, ancre: 2 };
 /** La valeur principale (conso + GES) est-elle complète, ancrée et cohérente ? Sinon une 2ᵉ passe est tentée. */
 export function isSatisfying(e: ExtractedDpe): boolean {
   return e.consoKwh != null && e.gesKg != null && e.reliability.consoKwh === 'ancre' && e.reliability.gesKg === 'ancre' && e.consoKwh > e.gesKg;
+}
+
+/**
+ * Lecture de secours (image nettoyée) : ne comble QUE la consommation et le GES restés vides, toujours « à vérifier ».
+ * Refusés : une valeur sans unité pour l'appuyer, contredisant la lettre de classe lue, ou un couple incohérent (conso ≤ GES).
+ */
+export function fillFromRescue<T extends ParseOutcome>(base: T, rescue: ParseOutcome): T & { rescued: boolean } {
+  const extracted = { ...base.extracted, reliability: { ...base.extracted.reliability } };
+  const decisions = [...base.decisions];
+  const filled: ('consoKwh' | 'gesKg')[] = [];
+  for (const f of ['consoKwh', 'gesKg'] as const) {
+    if (extracted[f] != null || rescue.extracted[f] == null) continue;
+    const i = rescue.decisions.findIndex((d) => d.field === f);
+    const why = rescue.decisions[i]?.why ?? '';
+    if (!/unité|deux gros nombres/.test(why) || /aucune lecture ancrée|relève de la classe|refusé/.test(why)) continue;
+    extracted[f] = rescue.extracted[f];
+    extracted.reliability[f] = 'repli';
+    filled.push(f);
+    const j = decisions.findIndex((d) => d.field === f);
+    decisions[j] = { ...rescue.decisions[i], reliability: 'repli', why: `[lecture de secours] ${why.replace(/^\[passe [12]\] /, '')}` };
+  }
+  if (extracted.consoKwh != null && extracted.gesKg != null && extracted.consoKwh <= extracted.gesKg) {
+    for (const f of filled.splice(0)) {
+      extracted[f] = null;
+      extracted.reliability[f] = 'absent';
+      decisions[decisions.findIndex((d) => d.field === f)] = base.decisions.find((d) => d.field === f)!;
+    }
+  }
+  return { ...base, extracted: ExtractedDpeSchema.parse(extracted), decisions, rescued: filled.length > 0 };
 }
 
 /** Garde, champ par champ, la meilleure lecture des deux passes (égalité → passe 1) ; revérifie la cohérence. */

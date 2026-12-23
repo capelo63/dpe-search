@@ -137,3 +137,89 @@ export function binarizeAt(src: HTMLCanvasElement, threshold: number): HTMLCanva
   ctx.putImageData(img, 0, 0);
   return canvas;
 }
+
+/** Saturation (max − min des composantes) au-delà de laquelle un pixel est un aplat de couleur (barres, flèches) et non de l'encre. */
+const RESCUE_SATURATION = 80;
+/** Longueur (en pixels de l'image d'origine) au-delà de laquelle un trait sombre continu est un bord de cadre, pas un caractère. */
+const RESCUE_LINE_PX = 40;
+
+/**
+ * Image de secours, quand la consommation ou le GES manque : Tesseract écarte parfois tout le contenu d'un diagnostic à cadres et
+ * barres colorées (l'analyse de mise en page les prend pour une image). On blanchit les aplats de couleur puis les longs traits.
+ * Sur place, sur des pixels RGBA ; renvoie du gris.
+ */
+export function cleanForRescue(data: Uint8ClampedArray, width: number, height: number, lineLength: number): void {
+  const gray = new Uint8Array(width * height);
+  for (let i = 0; i < gray.length; i++) {
+    const r = data[i * 4];
+    const g = data[i * 4 + 1];
+    const b = data[i * 4 + 2];
+    gray[i] = Math.max(r, g, b) - Math.min(r, g, b) > RESCUE_SATURATION ? 255 : Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+  }
+  // Les traits sont repérés avant tout effacement, pour que les coins d'un cadre comptent dans les deux sens.
+  const erase = new Uint8Array(gray.length);
+  const scan = (lines: number, length: number, at: (line: number, k: number) => number) => {
+    for (let l = 0; l < lines; l++) {
+      let start = -1;
+      for (let k = 0; k <= length; k++) {
+        const dark = k < length && gray[at(l, k)] < 128;
+        if (dark && start < 0) start = k;
+        if (!dark && start >= 0) {
+          if (k - start > lineLength) for (let j = start; j < k; j++) erase[at(l, j)] = 1;
+          start = -1;
+        }
+      }
+    }
+  };
+  scan(height, width, (y, x) => y * width + x);
+  scan(width, height, (x, y) => y * width + x);
+  for (let i = 0; i < gray.length; i++) {
+    const v = erase[i] ? 255 : gray[i];
+    data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = v;
+    data[i * 4 + 3] = 255;
+  }
+}
+
+/**
+ * Largeurs visées pour l'image de secours, essayées dans l'ordre : les unités d'une petite capture restent illisibles à ×3, et la
+ * lecture dépend fortement de la taille (la seconde largeur ne sert que s'il manque encore une valeur).
+ */
+export const RESCUE_WIDTHS = [2400, 1500] as const;
+
+/** Facteur appliqué à l'image de travail de `prepareMain` pour viser `target` pixels de large (jamais de réduction, plafonds conservés). */
+export function rescueFactor(width: number, height: number, target: number): number {
+  return Math.max(1, Math.min(target / width, MAX_WORK_SIDE / Math.max(width, height), Math.sqrt(workPixelCap() / (width * height))));
+}
+
+/** Image de travail de `prepareMain`, agrandie de `k`, nettoyée par `cleanForRescue`. */
+export async function prepareRescue(image: Blob, width: number, height: number, scale: number, k: number): Promise<HTMLCanvasElement> {
+  let bmp: ImageBitmap;
+  try {
+    bmp = await createImageBitmap(image);
+  } catch {
+    throw new CaptureError('lecture');
+  }
+  try {
+    const nw = Math.max(1, Math.round(width / scale));
+    const nh = Math.max(1, Math.round(height / scale));
+    const native = document.createElement('canvas');
+    native.width = nw;
+    native.height = nh;
+    const nctx = native.getContext('2d', { willReadFrequently: true });
+    if (!nctx) throw new CaptureError('lecture');
+    nctx.fillStyle = '#fff';
+    nctx.fillRect(0, 0, nw, nh);
+    nctx.imageSmoothingQuality = 'high';
+    nctx.drawImage(bmp, 0, 0, nw, nh);
+    const cw = Math.round(width * k);
+    const ch = Math.round(height * k);
+    const canvas = scaleRegion(native, 0, 0, nw, nh, cw, ch);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const data = ctx.getImageData(0, 0, cw, ch);
+    cleanForRescue(data.data, cw, ch, Math.round(RESCUE_LINE_PX * Math.max(1, scale * k)));
+    ctx.putImageData(data, 0, 0);
+    return canvas;
+  } finally {
+    bmp.close();
+  }
+}

@@ -228,3 +228,7 @@ Module de fonctions pures, **sans la table des communes** (`lib/communes.ts`, ~1
 ### Tests et données
 
 Textes synthétiques (aucune annonce réelle, ni adresse, ni téléphone, ni nom) : `tests/fixtures/annonces/{paris,lyon,rural,maison}.txt`, convertis en mots OCR par `tests/capture-parser.spec.ts` ; scénarios du récap dans `tests/import-capture.spec.ts` ; préremplissage du parcours dans `tests/recherche-wizard.spec.ts`. Le scoring et la règle d'unicité ne sont pas touchés.
+
+## Lecture de secours (petites captures à cadres)
+
+L'analyse de mise en page de Tesseract peut écarter tout le contenu d'un diagnostic à cadres et barres colorées : ni nombres ni unités. Si la consommation ou le GES manque encore après les deux passes, une lecture de secours blanchit les aplats de couleur et les longs traits (`cleanForRescue`, `lib/capture/preprocess.ts`), lit en « texte épars » à deux largeurs (`RESCUE_WIDTHS`) et ne comble que les champs vides, toujours « à vérifier » (`fillFromRescue`). Refusés : valeur sans unité, contraire à la lettre de classe, ou couple consommation ≤ GES.
