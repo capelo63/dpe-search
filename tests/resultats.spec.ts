@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 
 // Écran de résultats (/shortlist/[queryId]) contre un FAUX BACKEND
 // (tests/fixtures/mock-backend.cjs : API Supabase en mémoire, ADEME et BDNB
@@ -12,7 +13,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-async function signIn(page: Page, userId = `u-${Math.random().toString(36).slice(2)}`) {
+async function signIn(page: Page, userId = `u-${randomUUID()}`) {
   const exp = Math.floor(Date.now() / 1000) + 86400;
   const jwt = [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub: userId, aud: 'authenticated', role: 'authenticated', exp }), 'sig'].join('.');
   const session = {

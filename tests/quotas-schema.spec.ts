@@ -52,7 +52,7 @@ test('la clé « service role » n’est lue que dans lib/quota.ts et lib/contac
     }
   };
   for (const d of ['app', 'lib', 'components', 'types', 'scripts']) parcourir(join(process.cwd(), d));
-  parcourir(process.cwd().replace(/$/, '')); // racine : middleware.ts, next.config.mjs…
+  parcourir(process.cwd()); // racine : middleware.ts, next.config.mjs…
   const attendus = ['lib/contact-quota.ts', 'lib/quota.ts', 'playwright.config.ts'].filter((f) => f !== 'playwright.config.ts');
   expect([...new Set(lecteurs)].filter((f) => !f.startsWith('playwright.config')).sort()).toEqual(attendus.sort());
 });

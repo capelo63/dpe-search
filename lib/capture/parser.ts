@@ -468,7 +468,7 @@ export function findNumberFrameBox(ocr: OcrResult): { x0: number; y0: number; x1
   const words = splitBars(ocr.words).map(mk);
   for (const ln of groupLines(words)) {
     for (let i = 0; i < ln.length - 1; i++) {
-      if (/^perf/.test(norm(ln[i].text)) && /^[eé]?n[eé]rg/.test(norm(ln[i + 1].text).replace(/^e/, 'e'))) {
+      if (/^perf/.test(norm(ln[i].text)) && /^e?nerg/.test(norm(ln[i + 1].text))) {
         const a = ln[i];
         const b = ln[i + 1];
         const hh = Math.max(a.h, b.h);
