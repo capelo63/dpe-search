@@ -114,7 +114,7 @@ function mergeDigitFragments(words: OcrWord[]): OcrWord[] {
         const tol = cur.barGlued || b.barGlued ? 0.5 : 0.3;
         if (Math.abs((cur.y0 + cur.y1) / 2 - (b.y0 + b.y1) / 2) > tol * Math.max(ha, hb)) return;
         if (Math.min(ha, hb) < 0.8 * Math.max(ha, hb)) return;
-        if ((cur.text + b.text).replace('*', '').length > 4) return;
+        if ((cur.text + b.text).replace(/\*/g, '').length > 4) return;
         // Un trait (barre du cadre « 95 | 8* ») ou un autre mot entre les deux : ce sont deux nombres, jamais un seul.
         const between = words.some((m, k) => {
           if (m === cur || m === b || k === j) return false;
@@ -199,7 +199,7 @@ function groupLines(words: W[]): W[][] {
 
 // ---------- Normalisation texte ----------
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const toNum = (s: string) => parseFloat(s.replace(/\s/g, '').replace(',', '.'));
+const toNum = (s: string) => parseFloat(s.replace(/\s/g, '').replace(/,/g, '.'));
 
 // ---------- Jetons numériques ----------
 // Les caractères parasites collés au chiffre (trait de la case, crochet,

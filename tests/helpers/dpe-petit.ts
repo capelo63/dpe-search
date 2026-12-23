@@ -35,7 +35,7 @@ const POLICE = "Arial, 'Liberation Sans', FreeSans, 'DejaVu Sans', sans-serif";
 export function petitSvg(o: PetitOptions): string {
   const police = o.police ?? POLICE;
   const t = (x: number, y: number, taille: number, texte: string, attrs = '') => `<text x="${x}" y="${y}" font-size="${taille}" ${attrs}>${texte}</text>`;
-  const gesNu = o.ges.replace('*', '');
+  const gesNu = o.ges.replace(/\*/g, '');
   const taille = o.taille ?? 30;
   const trait = o.trait ?? 1.5;
   const marge = o.marge ?? 26;

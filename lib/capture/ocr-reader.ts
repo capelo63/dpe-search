@@ -407,7 +407,7 @@ async function rereadFrame(
           if (!reads.length) continue;
           const tally = new Map<string, { n: number; conf: number; word: OcrWord }>();
           for (const r of reads) {
-            const key = r.text.replace('*', '');
+            const key = r.text.replace(/\*/g, '');
             const e = tally.get(key) ?? { n: 0, conf: 0, word: r.word };
             tally.set(key, { n: e.n + 1, conf: e.conf + r.word.conf, word: r.text.includes('*') ? r.word : e.word });
           }
@@ -425,7 +425,7 @@ async function rereadFrame(
           const lastRule = rules[rules.length - 1];
           const span = ruleSpan(c, lastRule);
           const letter = arrowCell && span ? await readClassLetter(w, c, lastRule, c.width, span) : null;
-          const conso = Number(numbers[0].text.replace('*', ''));
+          const conso = Number(numbers[0].text.replace(/\*/g, ''));
           const consistent = letter ? classOf('conso', conso) === letter.text : null;
           const words = letter ? [...found, back(letter, f)] : found;
           if (consistent !== false) return words;
