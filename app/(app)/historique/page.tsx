@@ -8,6 +8,7 @@ import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { BRAND_DOMAIN } from '@/lib/brand';
 import { COPY } from '@/lib/copy';
+import { messageAffichable } from '@/lib/erreurs-saisie';
 import { useQuota } from '@/lib/use-quota';
 
 type HistoryEntry = {
@@ -85,7 +86,7 @@ export default function HistoriquePage() {
       setEntries((prev) => (replace ? pageEntries : [...prev, ...pageEntries]));
       setState(pageTotal === 0 ? 'empty' : 'loaded');
     } catch (err) {
-      setErrorMessage((err as Error).message);
+      setErrorMessage(messageAffichable(err));
       setState('error');
     } finally {
       if (!replace) setLoadingMore(false);

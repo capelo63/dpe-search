@@ -413,6 +413,18 @@ export const COPY = {
   },
 
   // Pied de page (components/SiteFooter.tsx) et lien de retour des pages légales.
+  // Erreurs de saisie du parcours /recherche, quand le schéma n'a pas de message propre (lib/erreurs-saisie.ts).
+  saisie: {
+    nombreTropLong: 'Ce texte est trop long : saisis seulement le nombre (par exemple 206).',
+    nombre: 'Saisis un nombre (par exemple 206).',
+    entier: 'Saisis un nombre entier, sans virgule.',
+    minimum: (min: number, strict: boolean) => (strict ? `Saisis un nombre supérieur à ${min}.` : `Saisis un nombre d’au moins ${min}.`),
+    maximum: (max: number) => `Saisis un nombre inférieur ou égal à ${max}.`,
+    lien: 'Saisis un lien complet (il commence par https://) ou laisse le champ vide.',
+    defaut: 'Vérifie la valeur saisie.',
+  },
+  // Réponse illisible ou réseau coupé : jamais le message technique du navigateur.
+  reseau: 'La connexion a échoué. Vérifie ta connexion internet et réessaie.',
   footer: {
     howItWorks: 'Comment ça marche',
     legal: 'Mentions légales',

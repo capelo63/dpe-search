@@ -18,6 +18,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Highlight } from '@/components/ui/Highlight';
 import { Logo } from '@/components/ui/Logo';
 import { COPY, districtLabel, dpeDateWarning } from '@/lib/copy';
+import { erreursSaisie, messageAffichable } from '@/lib/erreurs-saisie';
 import { WELCOME_FLAG } from '@/lib/welcome';
 import { critereCout, useCoutRecherche, useQuota } from '@/lib/use-quota';
 import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-criteria';
@@ -215,7 +216,7 @@ function RechercheWizard() {
           if (!cancelled) setAnswers(answersFromQuery(query));
         })
         .catch((err: Error) => {
-          if (!cancelled) setSubmitError(`Recherche introuvable : ${err.message}`);
+          if (!cancelled) setSubmitError(`Recherche introuvable : ${messageAffichable(err)}`);
         })
         .finally(() => {
           if (!cancelled) {
@@ -399,7 +400,7 @@ function RechercheWizard() {
       etiquetteGes: computedLabels?.etiquetteGes || undefined,
     };
 
-    const parsed = newSearchQuerySchema.safeParse(payload);
+    const parsed = newSearchQuerySchema.safeParse(payload, { errorMap: erreursSaisie });
     if (!parsed.success) {
       const errors: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
@@ -488,8 +489,8 @@ function RechercheWizard() {
       const qs = shortlistParams.toString();
       router.push(`/shortlist/${body.queryId}${qs ? `?${qs}` : ''}`);
     } catch (err) {
-      if (autoResumeRef.current) return failResume((err as Error).message);
-      setSubmitError((err as Error).message);
+      if (autoResumeRef.current) return failResume(messageAffichable(err));
+      setSubmitError(messageAffichable(err));
       setLoading(false);
     }
   }

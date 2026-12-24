@@ -68,10 +68,17 @@ async function sub(context: BrowserContext): Promise<string> {
 
 // ------------------------------------------------------------------------------------------------ Quota mensuel
 
+// Envois simultanés : des recherches DIFFÉRENTES (zones distinctes, donc signatures distinctes). Identiques, celles arrivées après
+// la fin de la première passeraient en modification gratuite, et le résultat dépendrait de l'ordre d'arrivée.
+const recherchesDistinctes = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ ...FIGARO, chercherToutMarseille: false, codesPostaux: ['13004', `1300${i < 3 ? i + 1 : i + 2}`].slice(0, i === 0 ? 1 : 2) }));
+
 test('6 recherches simultanées avec 5 de quota : 5 passent, 1 est refusée', async ({ request, context }) => {
   const u = await sub(context);
-  const reponses = await Promise.all(Array.from({ length: 6 }, () => search(request, FIGARO)));
-  expect(reponses.filter((r) => r.status === 201)).toHaveLength(5);
+  const reponses = await Promise.all(recherchesDistinctes(6).map((r) => search(request, r)));
+  const acceptees = reponses.filter((r) => r.status === 201);
+  expect(acceptees).toHaveLength(5);
+  expect(acceptees.map((r) => r.body.decompte)).toEqual(Array(5).fill(true));
   const refusees = reponses.filter((r) => r.status !== 201);
   expect(refusees).toHaveLength(1);
   expect(refusees[0].status).toBe(429);
@@ -81,8 +88,10 @@ test('6 recherches simultanées avec 5 de quota : 5 passent, 1 est refusée', as
 test('quota mensuel seul (limite de débit mise de côté) : 4 envois simultanés avec 2 restantes → 2 passent, 2 « quota_epuise »', async ({ request, context }) => {
   const u = await sub(context);
   await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 3 } });
-  const reponses = await Promise.all(Array.from({ length: 4 }, () => search(request, FIGARO)));
-  expect(reponses.filter((r) => r.status === 201)).toHaveLength(2);
+  const reponses = await Promise.all(recherchesDistinctes(4).map((r) => search(request, r)));
+  const acceptees = reponses.filter((r) => r.status === 201);
+  expect(acceptees).toHaveLength(2);
+  expect(acceptees.map((r) => r.body.decompte)).toEqual([true, true]);
   const refusees = reponses.filter((r) => r.status === 429);
   expect(refusees).toHaveLength(2);
   for (const r of refusees) {
