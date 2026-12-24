@@ -9,8 +9,8 @@ export const LEGAL = {
   // --- Connus ---
   siteHost: 'whereislebien.fr',
   siteName: 'Where is le bien ?',
-  editeur: 'Cynthia Beausoleil, entrepreneur individuel (EI)',
-  editeurNom: 'Cynthia Beausoleil',
+  editeur: 'Nicaise Beausoleil, entrepreneur individuel (EI)',
+  editeurNom: 'Nicaise Beausoleil',
   siren: '502 057 615',
   siret: '502 057 615 00036',
   ape: '74.10Z',
