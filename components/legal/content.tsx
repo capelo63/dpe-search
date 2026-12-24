@@ -13,7 +13,7 @@ export const MENTIONS = {
   title: 'Mentions légales',
   intro: (
     <P>
-      Le site {LEGAL.siteHost} (« {LEGAL.siteName} ») est édité par {LEGAL.editeurNom}, entrepreneur individuel.
+      Le site {LEGAL.siteHost} (« {LEGAL.siteName} ») est édité par {LEGAL.editeur}.
     </P>
   ),
   sections: [
@@ -126,7 +126,7 @@ export const CONFIDENTIALITE = {
         ne quitte jamais ton appareil.{LEGAL.datePublication ? ` Dernière mise à jour : ${LEGAL.datePublication}.` : ''}
       </P>
       <P>
-        <B>Responsable du traitement :</B> {LEGAL.editeurNom}, entrepreneur individuel (coordonnées dans les mentions légales).
+        <B>Responsable du traitement :</B> {LEGAL.editeur} (coordonnées dans les mentions légales).
         Contact pour toute question sur tes données : <Contact />.
       </P>
     </>
