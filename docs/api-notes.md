@@ -2,7 +2,7 @@
 
 Vérification effectuée via `curl` en session Claude Code online, avant tout code. Objectif : confirmer les 3 endpoints du plan (BAN, ADEME DPE-Existant, BDNB), leurs paramètres de filtrage, et les champs exacts à mapper vers `dpe_search_query` / `dpe_candidate`.
 
-**User-Agent applicatif** : tous les appels (ADEME comme BDNB) doivent utiliser `dpe-search/0.1 (+contact: cyril@hugon.link)` — identifiable et contactable en cas de souci côté fournisseur, plutôt qu'un UA générique. Mis à jour dans tous les exemples ci-dessous.
+**User-Agent applicatif** : tous les appels (ADEME comme BDNB) doivent utiliser `dpe-search/0.1 (+contact: contact@whereislebien.fr)` — identifiable et contactable en cas de souci côté fournisseur, plutôt qu'un UA générique. Mis à jour dans tous les exemples ci-dessous.
 
 ---
 
@@ -77,7 +77,7 @@ Réponse (200, GeoJSON) :
 
 ### ⚠️ Piège : `User-Agent` requis
 
-Sans en-tête `User-Agent`, l'API renvoie **403 Forbidden** (WAF nginx devant data-fair). Toujours envoyer un UA explicite et identifiable : `dpe-search/0.1 (+contact: cyril@hugon.link)`.
+Sans en-tête `User-Agent`, l'API renvoie **403 Forbidden** (WAF nginx devant data-fair). Toujours envoyer un UA explicite et identifiable : `dpe-search/0.1 (+contact: contact@whereislebien.fr)`.
 
 ### ✅ Mise à jour (décembre 2026) : `code_postal_ban` n'est PLUS bloqué par le WAF
 
@@ -103,7 +103,7 @@ Deux candidats de repli testés : `code_postal_brut` (CP tel que saisi par le di
 Écart de ~2%, dans les deux sens. En creusant (`code_insee_ban:13205 AND NOT code_postal_brut:13005`, 199 lignes) :
 
 ```bash
-curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" -G "https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines" \
+curl -A "dpe-search/0.1 (+contact: contact@whereislebien.fr)" -G "https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines" \
   --data-urlencode "qs=code_insee_ban:13205 AND NOT code_postal_brut:13005" \
   --data-urlencode "size=5" \
   --data-urlencode "select=numero_dpe,code_postal_brut,code_postal_ban,adresse_ban,identifiant_ban"
@@ -114,7 +114,7 @@ curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" -G "https://data.ademe.fr/
 **`code_insee_ban` est donc le filtre retenu** : il vient du même géocodage BAN fiable que `code_postal_ban`, n'est pas bloqué par le WAF, et correspond exactement au `code_commune_insee` qu'on doit de toute façon calculer pour interroger BDNB (voir plus bas : l'INSEE de la BDNB est le préfixe de `identifiant_ban`) — un seul mapping CP→INSEE sert aux deux APIs.
 
 ```bash
-curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" -G "https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines" \
+curl -A "dpe-search/0.1 (+contact: contact@whereislebien.fr)" -G "https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines" \
   --data-urlencode "qs=code_insee_ban:13201 AND etiquette_dpe:D AND etiquette_ges:D" \
   --data-urlencode "size=20" \
   --data-urlencode "select=numero_dpe,etiquette_dpe,etiquette_ges,adresse_ban,identifiant_ban,conso_5_usages_par_m2_ep,emission_ges_5_usages_par_m2,date_etablissement_dpe,surface_habitable_logement,type_batiment,numero_etage_appartement,nombre_appartement,nombre_niveau_immeuble,_geopoint"
@@ -241,7 +241,7 @@ Style **PostgREST** (filtres `?champ=eq.valeur`, `select=champ1,champ2`, etc. �
 ### Table à utiliser : `batiment_groupe_complet`
 
 ```bash
-curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" \
+curl -A "dpe-search/0.1 (+contact: contact@whereislebien.fr)" \
   "https://api.bdnb.io/v1/bdnb/donnees/batiment_groupe_complet?code_commune_insee=eq.13201&select=batiment_groupe_id,libelle_adr_principale_ban,cle_interop_adr_principale_ban,hauteur_mean,annee_construction,nb_log,nb_niveau,classe_bilan_dpe&limit=3"
 ```
 
@@ -265,7 +265,7 @@ curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" \
 Filtrer uniquement par `cle_interop_adr_principale_ban=eq.<clé>` sur `batiment_groupe_complet` → **500 `statement timeout`** (colonne non indexée seule sur cette vue large). **Toujours combiner avec `code_commune_insee=eq.<insee>`** (indexé) en plus de la clé d'adresse — testé et rapide (< 1s) :
 
 ```bash
-curl -A "dpe-search/0.1 (+contact: cyril@hugon.link)" \
+curl -A "dpe-search/0.1 (+contact: contact@whereislebien.fr)" \
   "https://api.bdnb.io/v1/bdnb/donnees/batiment_groupe_complet?code_commune_insee=eq.13201&cle_interop_adr_principale_ban=eq.13201_9601_00017&select=batiment_groupe_id,libelle_adr_principale_ban,hauteur_mean,annee_construction,nb_log,classe_bilan_dpe"
 ```
 

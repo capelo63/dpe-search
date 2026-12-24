@@ -9,7 +9,7 @@ import { logId } from './log-id';
 // Voir docs/api-notes.md pour le détail des pièges (WAF, champ de filtre
 // retenu, taille de page) découverts pendant la vérification API.
 const ADEME_BASE = 'https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines';
-const USER_AGENT = 'dpe-search/0.1 (+contact: cyril@hugon.link)';
+const USER_AGENT = 'dpe-search/0.1 (+contact: contact@whereislebien.fr)';
 
 // Fenêtre de lecture conso / GES : [n − 0,5 ; n + 1,0[ (lib/reading-window.ts, partagée avec le
 // scoring). Les étiquettes ne sont plus saisies (calculées, cf. lib/dpe-labels.ts), donc plus filtrées
