@@ -1,7 +1,7 @@
 import { validPosition } from './geo-france';
 
 const BAN_BASE = 'https://api-adresse.data.gouv.fr/search/';
-const USER_AGENT = 'dpe-search/0.1 (+contact: cyril@hugon.link)';
+const USER_AGENT = 'dpe-search/0.1 (+contact: contact@whereislebien.fr)';
 
 export type BanResult = {
   label: string;

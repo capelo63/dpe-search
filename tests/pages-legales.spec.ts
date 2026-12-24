@@ -83,13 +83,15 @@ test('mentions légales : valeurs connues renseignées, nom commercial omis', as
   expect(text).toContain('Millésime 2026-02.b');
   expect(text).toContain('région de Paris (France)');
   expect(text).toContain('SIREN : 502 057 615');
-  expect(text).toContain('Cynthia Beausoleil');
+  expect(text).toContain('est édité par Nicaise Beausoleil, entrepreneur individuel (EI).');
+  expect(text).toContain('Nom : Nicaise Beausoleil, entrepreneur individuel (EI)');
   await expect(page.getByRole('link', { name: 'contact@whereislebien.fr' }).first()).toHaveAttribute('href', 'mailto:contact@whereislebien.fr');
 });
 
 test('confidentialité : tableau sans paiement ni quota, cookies de session seuls, IGN parmi les destinataires, durées sans les 24 mois', async ({ page }) => {
   await page.goto('/confidentialite');
   const text = await bodyText(page);
+  expect(text).toContain('Responsable du traitement : Nicaise Beausoleil, entrepreneur individuel (EI) (coordonnées dans les mentions légales).');
   expect(text).not.toContain('Données de paiement');
   expect(text).toContain('Calculer les résultats, afficher ton historique « Mes recherches »');
   expect(text).toContain('Aucun outil de mesure d\'audience ni aucun cookie publicitaire n\'est utilisé.');
