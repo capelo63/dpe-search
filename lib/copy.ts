@@ -414,6 +414,7 @@ export const COPY = {
 
   // Pied de page (components/SiteFooter.tsx) et lien de retour des pages légales.
   footer: {
+    howItWorks: 'Comment ça marche',
     legal: 'Mentions légales',
     privacy: 'Politique de confidentialité',
     terms: 'CGU',

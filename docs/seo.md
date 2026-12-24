@@ -20,6 +20,8 @@ Le `noindex` des zones privées vient de la balise des pages et de l'en-tête `X
 3. L'ajouter à `SITEMAP_PAGES` (`lib/seo.ts`). Quand son texte visible change, mettre à jour sa date `modifie` à la main.
 4. L'ajouter à `PAGES_PUBLIQUES` (`tests/helpers/seo.ts`).
 
+Icônes : `app/icon.svg` et les PNG de `public/icons` ; `app/favicon.ico` reprend les pixels de `icon-32.png` (à régénérer si l'icône change, en PNG RGBA). Le pied de page (`components/SiteFooter.tsx`) lie `/comment-ca-marche` et les pages légales.
+
 Domaine et nom : `lib/brand.ts`. Image de partage : `app/opengraph-image.tsx`. Données structurées : `components/JsonLd.tsx` (pas d'`offers` tant que les prix ne sont pas décidés ; `FAQPage` seulement si une FAQ visible existe).
 
 ## Activer l'indexation au lancement
