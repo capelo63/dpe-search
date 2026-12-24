@@ -393,3 +393,35 @@ test('« Ajouter des détails » : un seul champ « Nombre d’étages de l’im
   await expect(page.getByText(/au total/)).toHaveCount(0);
   expect(await page.locator('[data-testid="detail-nb-niveaux"]').count()).toBe(1);
 });
+
+test('nombre collé trop long puis réseau coupé : messages en français à l’écran', async ({ page }) => {
+  await page.route('**/api/queries', (route) => route.abort());
+  const lancer = async (conso: string) => {
+    await page.goto('/recherche');
+    await chooseType(page);
+    await page.waitForURL(/step=conso/);
+    await page.getByPlaceholder('ex. 206').fill(conso);
+    await page.locator('button:has-text("Continuer")').click();
+    await page.waitForURL(/step=ges/);
+    await page.getByPlaceholder('ex. 8').fill('8');
+    await page.locator('button:has-text("Continuer")').click();
+    await page.waitForURL(/step=etage/);
+    await page.locator('input[inputmode="numeric"]').fill('2');
+    await page.locator('button:has-text("Continuer")').click();
+    await page.waitForURL(/step=lieu/);
+    await pickPlace(page, '13001', 'Marseille 1er');
+    await page.locator('button:has-text("Continuer")').click();
+    await page.waitForURL(/step=surface/);
+    await page.getByPlaceholder(/./).first().fill('54');
+    await page.locator('button:has-text("Continuer")').click();
+    await page.waitForURL(/step=details/);
+    await page.locator('form button[type="submit"]').last().click();
+  };
+
+  await lancer('1'.repeat(101));
+  await page.waitForURL(/step=conso/);
+  await expect(page.getByText('Ce texte est trop long : saisis seulement le nombre (par exemple 206).')).toBeVisible();
+
+  await lancer('206');
+  await expect(page.getByText('La connexion a échoué. Vérifie ta connexion internet et réessaie.')).toBeVisible();
+});
