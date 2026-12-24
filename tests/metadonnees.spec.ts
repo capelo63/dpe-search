@@ -62,17 +62,25 @@ test('icônes (SVG + PNG 32/180/512), manifest et image de partage 1200x630', as
     expect(r.status(), url).toBe(200);
     expect(pngSize(await r.body()), url).toEqual({ w: size, h: size });
   }
+  // favicon.ico (dérivé de icon-32.png) : servi sans session et déclaré, l'icône SVG restant déclarée.
+  const ico = await request.get('/favicon.ico', { maxRedirects: 0 });
+  expect(ico.status()).toBe(200);
+  expect(ico.headers()['content-type']).toBe('image/x-icon');
+  const octets = await ico.body();
+  expect([octets.readUInt16LE(2), octets.readUInt16LE(4), octets[6], octets[7]]).toEqual([1, 1, 32, 32]);
+  expect(hrefs.some((h) => h!.startsWith('/favicon.ico'))).toBe(true);
+
   const svg = await request.get('/icon.svg');
   expect(svg.status()).toBe(200);
   expect(await svg.text()).toContain('<svg');
 
   // Open Graph / Twitter : image 1200x630 en URL absolue sur le domaine de la marque.
   const og = await page.locator('meta[property="og:image"]').getAttribute('content');
-  expect(og).toBe('https://whereislebien.fr/og-image.png');
+  expect(og).toBe('https://whereislebien.fr/opengraph-image');
   await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', '1200');
   await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', '630');
   await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image');
-  const img = await request.get('/og-image.png');
+  const img = await request.get('/opengraph-image');
   expect(img.status()).toBe(200);
   expect(pngSize(await img.body())).toEqual({ w: 1200, h: 630 });
 

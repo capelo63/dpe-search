@@ -138,7 +138,7 @@ test('/conditions-utilisation (ancienne adresse) renvoie vers /cgu', async ({ pa
 test('pied de page : liens légaux et mention des sources sur toutes les pages du site (accueil, connexion, comment ça marche, pages légales)', async ({ page }) => {
   for (const path of ['/', '/login', '/comment-ca-marche', '/mentions-legales', '/confidentialite', '/cgu', '/contact']) {
     await page.goto(path);
-    const nav = page.getByRole('navigation', { name: 'Informations légales' });
+    const nav = page.getByRole('navigation', { name: 'Liens du pied de page' });
     await expect(nav.getByRole('link', { name: 'Mentions légales' }), path).toHaveAttribute('href', '/mentions-legales');
     await expect(nav.getByRole('link', { name: 'Politique de confidentialité' }), path).toHaveAttribute('href', '/confidentialite');
     await expect(nav.getByRole('link', { name: 'CGU' }), path).toHaveAttribute('href', '/cgu');

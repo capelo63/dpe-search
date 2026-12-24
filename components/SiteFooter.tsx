@@ -6,7 +6,7 @@ import { SOURCES_NOTICE } from '@/lib/legal';
 
 const LINK = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:text-foreground hover:underline';
 
-/** Pied de page commun (groupe (app)) : pages légales + contact (mailto si NEXT_PUBLIC_CONTACT_EMAIL est défini). */
+/** Pied de page commun (groupe (app)) : comment ça marche, pages légales, contact (mailto si NEXT_PUBLIC_CONTACT_EMAIL est défini). */
 export function SiteFooter() {
   const F = COPY.footer;
   return (
@@ -14,7 +14,8 @@ export function SiteFooter() {
       <p className="text-center text-sm font-bold text-ink">
         {BRAND_NAME} <span className="font-normal text-muted-foreground">— {BRAND_SUBTITLE}</span>
       </p>
-      <nav aria-label="Informations légales" className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
+      <nav aria-label="Liens du pied de page" className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
+        <Link href="/comment-ca-marche" className={LINK}>{F.howItWorks}</Link>
         <Link href="/mentions-legales" className={LINK}>{F.legal}</Link>
         <Link href="/confidentialite" className={LINK}>{F.privacy}</Link>
         <Link href="/cgu" className={LINK}>{F.terms}</Link>

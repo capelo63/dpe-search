@@ -6,7 +6,7 @@
 // `/` (landing publique) + pages légales/info : un visiteur déconnecté doit
 // pouvoir les consulter sans être redirigé vers /login (seul l'envoi de la
 // recherche, géré côté client par HomeHero, exige une session).
-export const PUBLIC_PATHS = ['/', '/login', '/auth/callback', '/auth/confirm', '/logout', '/mentions-legales', '/confidentialite', '/cgu', '/conditions-utilisation', '/contact', '/comment-ca-marche', '/api/communes', '/api/contact', '/api/connexion', '/robots.txt', '/sitemap.xml', '/manifest.webmanifest'];
+export const PUBLIC_PATHS = ['/', '/login', '/auth/callback', '/auth/confirm', '/logout', '/mentions-legales', '/confidentialite', '/cgu', '/conditions-utilisation', '/contact', '/comment-ca-marche', '/api/communes', '/api/contact', '/api/connexion', '/robots.txt', '/sitemap.xml', '/manifest.webmanifest', '/opengraph-image'];
 
 /** Sans configuration Supabase : refuser (true) les chemins non publics, sauf en développement local. */
 export function shouldFailClosed(nodeEnv: string | undefined, pathname: string, search = ''): boolean {

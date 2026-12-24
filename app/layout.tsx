@@ -3,16 +3,17 @@ import localFont from 'next/font/local';
 import './globals.css';
 import { COPY } from '@/lib/copy';
 import { BRAND_NAME, BRAND_URL } from '@/lib/brand';
-import { siteRobots } from '@/lib/seo';
+import { OG_IMAGE, siteRobots } from '@/lib/seo';
 
 // Plus Jakarta Sans (sous-ensemble latin, licence OFL : app/fonts/LICENSE-OFL.txt),
 // servie depuis le site : plus d'appel à Google Fonts au build ni à l'exécution.
 // Fichiers issus de @fontsource/plus-jakarta-sans 5.3.0 (copiés, pas une dépendance).
+// Seules les graisses utilisées sont déclarées (next/font précharge chacune) ; les .woff 700 et 800 servent à
+// l'image de partage (app/opengraph-image.tsx), qui ne lit pas le woff2.
 const plusJakartaSans = localFont({
   src: [
     { path: './fonts/plus-jakarta-sans-latin-400-normal.woff2', weight: '400', style: 'normal' },
     { path: './fonts/plus-jakarta-sans-latin-500-normal.woff2', weight: '500', style: 'normal' },
-    { path: './fonts/plus-jakarta-sans-latin-600-normal.woff2', weight: '600', style: 'normal' },
     { path: './fonts/plus-jakarta-sans-latin-700-normal.woff2', weight: '700', style: 'normal' },
     { path: './fonts/plus-jakarta-sans-latin-800-normal.woff2', weight: '800', style: 'normal' },
   ],
@@ -23,8 +24,6 @@ const plusJakartaSans = localFont({
 // Titre « <page> — Where is le bien ? » (gabarit) ; l'accueil garde le titre complet (default).
 // Indexation fermée par défaut (lib/seo.ts) : robots noindex hérité par toutes les pages ; les
 // pages privées (parcours, résultats, connexion) ajoutent leur propre noindex en toute circonstance.
-const OG_IMAGE = { url: '/og-image.png', width: 1200, height: 630, alt: `${BRAND_NAME} — ${COPY.home.answer}` };
-
 export const metadata: Metadata = {
   metadataBase: new URL(BRAND_URL),
   title: { default: COPY.meta.title, template: `%s — ${BRAND_NAME}` },
@@ -46,7 +45,7 @@ export const metadata: Metadata = {
     locale: 'fr_FR',
     images: [OG_IMAGE],
   },
-  twitter: { card: 'summary_large_image', title: COPY.meta.title, description: COPY.meta.description, images: [OG_IMAGE.url] },
+  twitter: { card: 'summary_large_image', title: COPY.meta.title, description: COPY.meta.description, images: [OG_IMAGE] },
 };
 
 // Header global délégué à app/(app)/layout.tsx : /recherche (hors du groupe

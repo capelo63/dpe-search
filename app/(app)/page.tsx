@@ -1,9 +1,14 @@
+import type { Metadata } from 'next';
+import { JsonLd } from '@/components/JsonLd';
+import { publicMetadata } from '@/lib/seo';
 import { getCurrentUser } from '@/lib/supabase-server';
 import { HomeHero } from '@/components/HomeHero';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { COPY } from '@/lib/copy';
 import { lireQuotaRecherches } from '@/lib/quota-email';
+
+export const metadata: Metadata = publicMetadata({ path: '/', title: COPY.meta.title, description: COPY.meta.description, titreComplet: true });
 
 // Page publique (cf. lib/supabase-middleware.ts) : un visiteur déconnecté
 // doit pouvoir l'ouvrir sans être redirigé vers /login. Seul le formulaire
@@ -17,6 +22,7 @@ export default async function Home() {
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-12 sm:py-16">
+      <JsonLd />
       <HomeHero isAuthenticated={!!user} quotaEpuise={quota && quota.restantes === 0 ? { limite: quota.limite, renouvellement: quota.renouvellement } : null} />
       {quota && quota.restantes > 0 && (
         <p data-testid="home-quota" className="mt-6 text-center text-sm font-bold text-ink">

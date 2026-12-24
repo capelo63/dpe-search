@@ -2,14 +2,11 @@ import type { Metadata } from 'next';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { COPY } from '@/lib/copy';
+import { publicMetadata } from '@/lib/seo';
 
 // Page publique et indexable (quand l'indexation est ouverte, lib/seo.ts) : mêmes trois étapes que la
 // section « Comment ça marche » de l'accueil (COPY.home.steps, texte inchangé).
-export const metadata: Metadata = {
-  title: COPY.meta.howItWorks.title,
-  description: COPY.meta.howItWorks.description,
-  alternates: { canonical: '/comment-ca-marche' },
-};
+export const metadata: Metadata = publicMetadata({ path: '/comment-ca-marche', ...COPY.meta.howItWorks });
 
 export default function CommentCaMarchePage() {
   return (

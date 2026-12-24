@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 
 test('contact : mailto configuré par variable d’environnement, pages légales indexables', async ({ page, request }) => {
   await page.goto('/');
-  const contact = page.getByRole('navigation', { name: 'Informations légales' }).getByRole('link', { name: 'Contact' });
+  const contact = page.getByRole('navigation', { name: 'Liens du pied de page' }).getByRole('link', { name: 'Contact' });
   await expect(contact).toHaveAttribute('href', 'mailto:contact@example.test');
 
   await page.goto('/contact');

@@ -10,11 +10,12 @@ const LEGAL = [
   ['/contact', 'Contact'],
 ] as const;
 
-test('pied de page : 4 liens, présents sur l’accueil et sur les autres pages du site', async ({ page }) => {
+test('pied de page : 5 liens, présents sur l’accueil et sur les autres pages du site', async ({ page }) => {
   for (const path of ['/', '/login', '/comment-ca-marche']) {
     await page.goto(path);
-    const nav = page.getByRole('navigation', { name: 'Informations légales' });
-    await expect(nav.getByRole('link')).toHaveText(['Mentions légales', 'Politique de confidentialité', 'CGU', 'Contact']);
+    const nav = page.getByRole('navigation', { name: 'Liens du pied de page' });
+    await expect(nav.getByRole('link')).toHaveText(['Comment ça marche', 'Mentions légales', 'Politique de confidentialité', 'CGU', 'Contact']);
+    await expect(nav.getByRole('link', { name: 'Comment ça marche' })).toHaveAttribute('href', '/comment-ca-marche');
     await expect(nav.getByRole('link', { name: 'Mentions légales' })).toHaveAttribute('href', '/mentions-legales');
     await expect(nav.getByRole('link', { name: 'Politique de confidentialité' })).toHaveAttribute('href', '/confidentialite');
     await expect(nav.getByRole('link', { name: 'CGU' })).toHaveAttribute('href', '/cgu');
