@@ -32,9 +32,9 @@ export type ConfidenceLevel = 'tres_probable' | 'possible' | 'peu_probable';
 
 /**
  * Niveau le plus haut qu'un candidat retrouvé par une consommation RECALCULÉE (lib/energie-primaire.ts) peut atteindre.
- * « tres_probable » : aucun plafond ; « possible » : plus prudent.
+ * « possible » (prudent : la valeur affichée n'est pas celle de la base) ; « tres_probable » lèverait le plafond.
  */
-export const NIVEAU_MAX_CONSO_RECALCULEE: ConfidenceLevel = 'tres_probable';
+export const NIVEAU_MAX_CONSO_RECALCULEE: ConfidenceLevel = 'possible';
 
 /**
  * Étage, affiché sur la carte. L'étage ne contredit JAMAIS (le DPE le laisse à 0 par défaut ou le numérote

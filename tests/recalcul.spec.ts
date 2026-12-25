@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { consosAutresCoefficients, correspondApresRecalcul, fenetreRecalcul, type LigneEnergie } from '../lib/energie-primaire';
 import { searchDpeDetailed, type RawAdemeLine } from '../lib/ademe';
-import { compareRelevance, NIVEAU_MAX_CONSO_RECALCULEE, scoreCandidate, type ScorableCandidate, type ScoringQuery } from '../lib/scoring';
+import { compareRelevance, NIVEAU_MAX_CONSO_RECALCULEE, scoreCandidate, type ScorableCandidate, type ScoredCandidate, type ScoringQuery } from '../lib/scoring';
+import { applyUniquenessRule, groupCandidates, rankGroups } from '../lib/group';
 
 // Recalcul de la consommation primaire et recherche élargie. Valeurs entièrement synthétiques.
 
@@ -63,9 +64,41 @@ test('une valeur recalculée compte comme confirmée, jusqu’au plafond ; la va
   expect(recalculee.consoRecalculee).toBe(true);
   expect(directe.consoRecalculee).toBe(false);
   expect(recalculee.confirmed.map((c) => c.key)).toContain('conso');
-  expect(NIVEAU_MAX_CONSO_RECALCULEE).toBe('tres_probable');
-  expect(recalculee.level).toBe('tres_probable');
+  expect(NIVEAU_MAX_CONSO_RECALCULEE).toBe('possible');
+  expect(recalculee.level).toBe('possible');
+  expect(directe.level).toBe('tres_probable');
   expect(compareRelevance(directe, recalculee)).toBeLessThan(0);
+});
+
+/** Une adresse par candidat ; `consoEp` 230 : directe ; 190 : recalculée. */
+function adresses(consos: number[]): ScoredCandidate[] {
+  return consos.map((consoEp, i) => ({
+    ...candidat({ consoEp }), id: `c${i}`, identifiantBan: `k${i}`, adresse: `a${i}`, latitude: 45 + i / 1000, longitude: 5,
+    ...scoreCandidate(requete(), candidat({ consoEp })),
+  }) as unknown as ScoredCandidate);
+}
+const unicite = (l: ScoredCandidate[]) => applyUniquenessRule(rankGroups(groupCandidates(l)));
+const niveaux = (r: ReturnType<typeof unicite>, recalculee: boolean) => r.groups.filter((g) => g.primary.consoRecalculee === recalculee).map((g) => g.primary.level);
+
+test('unicité : les résultats recalculés ne comptent pas, les correspondances directes restent « Très probable »', () => {
+  const r = unicite(adresses([230, 230, 230, 190, 190, 190, 190, 190]));
+  expect(r.demoted).toBe(false);
+  expect(niveaux(r, false)).toEqual(Array(3).fill('tres_probable'));
+  expect(niveaux(r, true)).toEqual(Array(5).fill('possible'));
+});
+
+test('unicité : plus de 3 correspondances directes « Très probable » passent « Possible »', () => {
+  const r = unicite(adresses([230, 230, 230, 230, 190]));
+  expect(r.demoted).toBe(true);
+  expect(niveaux(r, false)).toEqual(Array(4).fill('possible'));
+});
+
+test('unicité : même sans plafond, un résultat recalculé n’est ni compté ni rétrogradé', () => {
+  const sansPlafond = adresses([230, 230, 230, 190, 190]).map((c) => ({ ...c, level: 'tres_probable' as const }));
+  const r = unicite(sansPlafond);
+  expect(r.demoted).toBe(false);
+  const quatre = unicite(adresses([230, 230, 230, 230, 190]).map((c) => ({ ...c, level: 'tres_probable' as const })));
+  expect(niveaux(quatre, true)).toEqual(['tres_probable']);
 });
 
 test('sans émissions saisies, rien n’est tenu pour recalculé', () => {

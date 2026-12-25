@@ -1437,6 +1437,6 @@ for (const affichee of [230, 170]) {
     await expect(page.getByTestId('conso-recalculee')).toHaveText(
       `Consommation recalculée : la base indique 190. Avec le calcul en vigueur à une autre date, ton annonce peut afficher ${affichee}.`
     );
-    await expect(page.getByTestId('confidence-badge')).toHaveText('Très probable');
+    await expect(page.getByTestId('confidence-badge')).toHaveText('Possible');
   });
 }

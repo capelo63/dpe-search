@@ -356,7 +356,7 @@ Légifrance avant d'être citées.
 - `lib/ademe.ts` : seconde lecture, seulement avec les émissions de GES, sur une plage élargie (±35 % environ), surface filtrée
   à la source. Pas de filtre de date : un diagnostic récent peut lui aussi être affiché avec un coefficient ultérieur.
   Si cette lecture échoue, les résultats directs sont rendus et l'échec est journalisé.
-- `lib/scoring.ts` : `NIVEAU_MAX_CONSO_RECALCULEE` plafonne la confiance d'un candidat recalculé ; à preuves égales, la valeur
+- `lib/scoring.ts` : `NIVEAU_MAX_CONSO_RECALCULEE` plafonne à « Possible » un candidat recalculé, hors règle d'unicité (qui ne porte que sur les correspondances directes) ; à preuves égales, la valeur
   directe passe devant.
 - Recherche « maison » sans résultat : « Chercher dans tous les types » (`typeElargi`), au clic seulement ; les DPE d'immeuble
   sont alors filtrés sur leur surface totale.
