@@ -352,6 +352,8 @@ export const COPY = {
     elargir: 'Chercher dans tous les types',
     elargirEnCours: 'Recherche en cours…',
     elargie: 'Recherche élargie à tous les types de bien.',
+    elargieModifier:
+      'Recherche élargie depuis « maison » : tous les types de bien, les immeubles étant filtrés sur leur surface totale. Choisis « Peu importe » pour ne plus les filtrer.',
   },
 
 

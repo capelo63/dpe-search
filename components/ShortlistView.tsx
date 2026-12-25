@@ -89,6 +89,8 @@ export function ShortlistView({
   /** Recherche issue de « Chercher dans tous les types ». */
   elargie?: boolean;
 }) {
+  // « Modifier la recherche » garde l'origine « élargi depuis maison » (filtre de surface totale des immeubles).
+  const editHref = `/recherche?queryId=${query.id}${elargie ? '&elargi=1' : ''}`;
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
@@ -405,7 +407,7 @@ export function ShortlistView({
             <li>{COPY.empty.chiffres}</li>
           </ul>
           {isHouse && <ElargirRecherche query={query} />}
-          <Button href={`/recherche?queryId=${query.id}`}>Modifier la recherche</Button>
+          <Button href={editHref}>Modifier la recherche</Button>
           <Button variant="secondary" href="/">
             Nouvelle annonce
           </Button>
@@ -508,7 +510,7 @@ export function ShortlistView({
       {!tooMany && bestLevel === 'possible' && bestCount >= 2 && surfaceReference == null && (
         <div role="status" data-testid="add-surface-notice" className="flex flex-wrap items-center gap-3 rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
           <p>{COPY.results.addSurfaceToTell}</p>
-          <Button href={`/recherche?queryId=${query.id}`}>{COPY.results.editSearch}</Button>
+          <Button href={editHref}>{COPY.results.editSearch}</Button>
         </div>
       )}
 
@@ -583,7 +585,7 @@ export function ShortlistView({
           title="Aucun candidat ne passe ces filtres"
           description="Essaie d'élargir les filtres ci-dessus, ou modifie la recherche."
         >
-          <Button href={`/recherche?queryId=${query.id}`}>Modifier la recherche</Button>
+          <Button href={editHref}>Modifier la recherche</Button>
         </EmptyState>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_500px]">

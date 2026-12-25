@@ -107,7 +107,7 @@ export default async function ShortlistPage({
         <Chip key={label}>{label}</Chip>
       ))}
       <Link
-        href={`/recherche?queryId=${query.id}`}
+        href={`/recherche?queryId=${query.id}${elargi === '1' ? '&elargi=1' : ''}`}
         className="ml-1 inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
       >
         Modifier la recherche

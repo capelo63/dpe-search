@@ -829,4 +829,9 @@ test('élargissement : la recherche sans résultat est remboursée, l’élargie
   expect(trouve.body.candidateCount).toBeGreaterThan(0);
   expect(trouve.body.decompte).toBe(true);
   expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+  // « Modifier la recherche » d'une recherche élargie (surface changée) : modification gratuite, comme avant.
+  const modifiee = await search(request, { ...maison, typeBien: null, typeElargi: true, surfaceApprox: 90 });
+  expect(modifiee.body.candidateCount).toBeGreaterThan(0);
+  expect(modifiee.body.gratuite).toBe(true);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
 });

@@ -20,7 +20,7 @@ export type ResumeCriteria = {
   /** Toute la ville de Paris ou de Lyon (les 21 ou 9 codes postaux, non listés dans l'adresse). */
   ville?: 'paris' | 'lyon';
   /** Type de bien : maison, appartement ou « peu importe » (aucun filtre). */
-  typeBien?: 'maison' | 'appartement' | 'peu-importe';
+  typeBien?: 'maison' | 'appartement' | 'peu-importe' | 'elargi-maison';
   surface?: number;
   etage?: number;
   annee?: number;
@@ -31,7 +31,7 @@ export type ResumeCriteria = {
 
 /** Paramètres d'URL autorisés (tout le reste est supprimé). */
 const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd', 'rf', 'rn', 'rv'] as const;
-const TYPE_CODE = { maison: 'm', appartement: 'a', 'peu-importe': 'x' } as const;
+const TYPE_CODE = { maison: 'm', appartement: 'a', 'peu-importe': 'x', 'elargi-maison': 'e' } as const;
 
 /** Réponses du parcours (chaînes) — seulement les champs utiles ici. */
 type AnswersLike = {
@@ -40,7 +40,7 @@ type AnswersLike = {
   etage: string;
   codesPostaux: string[];
   chercherToutMarseille: boolean;
-  typeBien?: '' | 'maison' | 'appartement' | 'peu-importe';
+  typeBien?: '' | 'maison' | 'appartement' | 'peu-importe' | 'elargi-maison';
   surfaceApprox: string;
   anneeConstruction: string;
   dateDpe: string;
@@ -71,7 +71,7 @@ export function criteriaQuery(a: AnswersLike, today = new Date()): string {
   put('rc', a.conso, (n) => inRange(n, 1, 1000));
   put('rg', a.ges, (n) => inRange(n, 0, 300));
   put('rs', a.surfaceApprox, (n) => inRange(n, 5, 500));
-  const house = a.typeBien === 'maison'; // une maison n'a ni étage ni niveaux : jamais repris
+  const house = a.typeBien === 'maison' || a.typeBien === 'elargi-maison'; // une maison n'a ni étage ni niveaux : jamais repris
   const et = a.etage.trim();
   if (!house && /^-?\d{1,2}$/.test(et) && inRange(Number(et), -1, 60)) p.set('re', et);
   const an = a.anneeConstruction.trim();

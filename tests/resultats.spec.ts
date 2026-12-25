@@ -1440,3 +1440,53 @@ for (const affichee of [230, 170]) {
     await expect(page.getByTestId('confidence-badge')).toHaveText('Possible');
   });
 }
+
+// « Modifier la recherche » après élargissement : l'origine « élargi depuis maison » est conservée (valeurs synthétiques).
+const IMMEUBLE_GRAND = '3 Rue Synthetique';
+
+async function elargirSansSurface(page: Page): Promise<void> {
+  const { body } = await createQuery(page, { consoEp: 311, emissionGes: 13, codesPostaux: ['13004'], typeBien: 'maison' });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await page.getByTestId('elargir-types').click();
+  await expect(page).toHaveURL(/elargi=1/);
+  // Sans surface saisie, rien n'est filtré : appartement et les deux immeubles.
+  await expect(page.getByTestId('result-card')).toHaveCount(3);
+}
+
+async function modifier(page: Page, surface: string): Promise<void> {
+  await page.getByRole('link', { name: 'Modifier la recherche' }).first().click();
+  await expect(page.getByTestId('edit-search')).toBeVisible();
+  await page.getByLabel('Surface habitable (m²)').fill(surface);
+}
+
+async function relancer(page: Page): Promise<void> {
+  const avant = page.url();
+  await page.getByRole('button', { name: 'Relancer la recherche' }).click();
+  await page.waitForURL((u) => u.pathname.startsWith('/shortlist/') && u.href !== avant);
+}
+
+test('recherche élargie puis modifiée : les immeubles sont filtrés sur leur surface totale, à chaque modification', async ({ page }) => {
+  await elargirSansSurface(page);
+  await modifier(page, '88');
+  await expect(page.getByTestId('edit-elargie')).toBeVisible();
+  for (const nom of ['maison', 'appartement', 'peu-importe'] as const) await expect(page.getByTestId('edit-type-bien').locator('input:checked'), nom).toHaveCount(0);
+  await relancer(page);
+  await expect(page).toHaveURL(/elargi=1/);
+  await expect(page.getByTestId('result-card')).toHaveCount(2);
+  await expect(page.getByTestId('result-card').filter({ hasText: IMMEUBLE_GRAND })).toHaveCount(0);
+  // Seconde modification : l'origine est toujours là.
+  await modifier(page, '90');
+  await expect(page.getByTestId('edit-elargie')).toBeVisible();
+  await relancer(page);
+  await expect(page.getByTestId('result-card')).toHaveCount(2);
+});
+
+test('recherche élargie puis « peu importe » choisi explicitement : les immeubles ne sont plus filtrés', async ({ page }) => {
+  await elargirSansSurface(page);
+  await modifier(page, '88');
+  await page.getByTestId('edit-type-bien').getByText('Peu importe').click();
+  await expect(page.getByTestId('edit-elargie')).toHaveCount(0);
+  await relancer(page);
+  await expect(page).not.toHaveURL(/elargi=1/);
+  await expect(page.getByTestId('result-card').filter({ hasText: IMMEUBLE_GRAND })).toHaveCount(1);
+});
