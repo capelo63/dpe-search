@@ -12,6 +12,7 @@ globalThis.fetch = function patchedFetch(input, init) {
   } catch {
     return realFetch(input, init);
   }
+  if (url.hostname === 'data.ademe.fr' && url.pathname.endsWith('/metric_agg')) return realFetch(`${MOCK}/ademe-metric${url.search}`, init);
   if (url.hostname === 'data.ademe.fr') return realFetch(`${MOCK}/ademe${url.search}`, init);
   if (url.hostname === 'api-adresse.data.gouv.fr') return realFetch(`${MOCK}/ban${url.search}`, init);
   if (url.hostname === 'api.bdnb.io') return realFetch(`${MOCK}/bdnb${url.search}`, init);

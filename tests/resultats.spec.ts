@@ -1401,3 +1401,42 @@ test('liste ADEME tronquée (20 000 lignes annoncées, 6 000 lues) : alerte visi
   await expect(page.getByTestId('result-card').first()).toBeVisible();
   await expect(page.getByTestId('truncated-notice')).toHaveCount(0);
 });
+
+const MAISON_SANS_RESULTAT = { consoEp: 311, emissionGes: 13, codesPostaux: ['13004'], surfaceApprox: 88, surfaceTolerancePct: 15, typeBien: 'maison' };
+
+test('maison sans résultat : trois explications, date de fin de la base, puis élargissement au clic seulement', async ({ page }) => {
+  const { status, body } = await createQuery(page, MAISON_SANS_RESULTAT);
+  expect(status).toBe(201);
+  expect(body.candidateCount).toBe(0);
+  await page.goto(`/shortlist/${body.queryId}`);
+  const explications = page.getByTestId('explications').locator('li');
+  await expect(explications).toHaveCount(3);
+  await expect(explications.first()).toContainText("s'arrête au 09/12/2026");
+  // Rien n'est élargi sans clic.
+  await expect(page.getByTestId('result-card')).toHaveCount(0);
+  await page.getByTestId('elargir-types').click();
+  await expect(page).toHaveURL(/elargi=1/);
+  await expect(page.getByTestId('recherche-elargie')).toBeVisible();
+  // Appartement et immeuble de 90 m² ; l'immeuble de 2 000 m² est écarté par sa surface totale.
+  await expect(page.getByTestId('result-card')).toHaveCount(2);
+  await expect(page.getByTestId('result-card').filter({ hasText: '3 Rue Synthetique' })).toHaveCount(0);
+});
+
+test('appartement sans résultat : ni explication sur le type, ni bouton', async ({ page }) => {
+  const { body } = await createQuery(page, { ...MAISON_SANS_RESULTAT, consoEp: 9999, typeBien: 'appartement' });
+  await page.goto(`/shortlist/${body.queryId}`);
+  await expect(page.getByTestId('explications').locator('li')).toHaveCount(2);
+  await expect(page.getByTestId('elargir-types')).toHaveCount(0);
+});
+
+for (const affichee of [230, 170]) {
+  test(`consommation recalculée : ${affichee} affichée, 190 dans la base, mention sur la carte`, async ({ page }) => {
+    const { body } = await createQuery(page, { consoEp: affichee, emissionGes: 7, codesPostaux: ['13004'], surfaceApprox: 50, surfaceTolerancePct: 15 });
+    expect(body.candidateCount).toBe(1);
+    await page.goto(`/shortlist/${body.queryId}`);
+    await expect(page.getByTestId('conso-recalculee')).toHaveText(
+      `Consommation recalculée : la base indique 190. Avec le calcul en vigueur à une autre date, ton annonce peut afficher ${affichee}.`
+    );
+    await expect(page.getByTestId('confidence-badge')).toHaveText('Très probable');
+  });
+}

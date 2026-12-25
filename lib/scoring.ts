@@ -1,5 +1,6 @@
 import type { Candidate, SearchQuery } from '@/types/dpe';
 import { inReadingWindow } from './reading-window';
+import { estDansFenetreRecalcul } from './energie-primaire';
 import { COPY, etageLabel } from './copy';
 
 /**
@@ -30,6 +31,12 @@ export type Criterion = {
 export type ConfidenceLevel = 'tres_probable' | 'possible' | 'peu_probable';
 
 /**
+ * Niveau le plus haut qu'un candidat retrouvé par une consommation RECALCULÉE (lib/energie-primaire.ts) peut atteindre.
+ * « tres_probable » : aucun plafond ; « possible » : plus prudent.
+ */
+export const NIVEAU_MAX_CONSO_RECALCULEE: ConfidenceLevel = 'tres_probable';
+
+/**
  * Étage, affiché sur la carte. L'étage ne contredit JAMAIS (le DPE le laisse à 0 par défaut ou le numérote
  * autrement) : il ne change ni le niveau de confiance ni la règle d'unicité.
  *  - confirmed / unverified : l'étage devient un critère (`key: 'etage'`, jamais discriminant, sans poids dans
@@ -54,6 +61,8 @@ export type CandidateScore = {
   surfaceGap: number | null;
   /** DPE de l'immeuble entier : classé après les logements, hors règle d'unicité (cf. lib/group.ts). */
   immeuble: boolean;
+  /** La consommation saisie ne correspond qu'après recalcul avec un autre coefficient de l'électricité. */
+  consoRecalculee: boolean;
   /** Date ISO la plus récente du DPE (établissement, visite, réception) ; sert au départage final (cf. compareTieBreak). */
   dpeDate: string | null;
   /** Numéro ADEME du DPE ; dernier départage, pour un classement indépendant de l'ordre d'arrivée. */
@@ -208,6 +217,10 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
   const immeuble = candidate.ademePortee === 'immeuble';
   if (immeuble && level === 'tres_probable' && !confirmed.some((c) => c.key === 'date')) level = 'possible';
 
+  const consoRecalculee = estConsoRecalculee(query, candidate);
+  const rang: ConfidenceLevel[] = ['peu_probable', 'possible', 'tres_probable'];
+  if (consoRecalculee && rang.indexOf(level) > rang.indexOf(NIVEAU_MAX_CONSO_RECALCULEE)) level = NIVEAU_MAX_CONSO_RECALCULEE;
+
   const target = surfaceTarget(query);
   const surfaceGap =
     target != null && candidate.surfaceHabitable != null && !immeuble
@@ -215,7 +228,7 @@ export function scoreCandidate(query: ScoringQuery, candidate: ScorableCandidate
       : null;
 
   const dpeDate = candidateDates(candidate).reduce<string | null>((best, d) => (best == null || d > best ? d : best), null);
-  return { criteria, confirmed, contradicted, unverified, level, etage: etageIndicator(query, candidate), surfaceGap, immeuble, dpeDate, dpeNumero: candidate.ademeNumero ?? null };
+  return { criteria, confirmed, contradicted, unverified, level, etage: etageIndicator(query, candidate), surfaceGap, immeuble, dpeDate, dpeNumero: candidate.ademeNumero ?? null, consoRecalculee };
 }
 
 /**
@@ -256,6 +269,8 @@ export function compareRelevance(a: CandidateScore, b: CandidateScore): number {
     if (b.surfaceGap == null) return -1;
     if (a.surfaceGap !== b.surfaceGap) return a.surfaceGap - b.surfaceGap;
   }
+  // À preuves égales, la consommation lue directement dans la base passe devant une consommation recalculée.
+  if (!!a.consoRecalculee !== !!b.consoRecalculee) return a.consoRecalculee ? 1 : -1;
   // À confiance égale (même niveau), un étage confirmé passe avant les autres ; juste avant le départage par date.
   if (a.level === b.level) {
     const e = compareEtage(a, b);
@@ -336,10 +351,20 @@ export function comparePreRank(a: CandidateScore, b: CandidateScore): number {
 /** Fenêtre de lecture conso / GES [n − 0,5 ; n + 1,0[ : définie dans lib/reading-window.ts (partagée avec la requête ADEME). */
 const within = inReadingWindow;
 
+/**
+ * La recherche n'ajoute hors de la fenêtre de lecture que des lignes recalculées (lib/ademe.ts), et seulement quand les
+ * émissions sont saisies : la valeur stockée hors fenêtre, avec le bon GES, est donc une consommation recalculée.
+ */
+export function estConsoRecalculee(query: ScoringQuery, c: Pick<ScorableCandidate, 'consoEp' | 'emissionGes'>): boolean {
+  if (query.consoEpMin == null || query.emissionGesMin == null || c.consoEp == null || c.emissionGes == null) return false;
+  return !within(c.consoEp, query.consoEpMin) && within(c.emissionGes, query.emissionGesMin) && estDansFenetreRecalcul(c.consoEp, query.consoEpMin);
+}
+
 function consoCriterion(query: ScoringQuery, c: ScorableCandidate): Criterion | null {
   if (query.consoEpMin == null) return null;
   const label = `Conso ${fmt(query.consoEpMin)} kWh/m²/an`;
   if (c.consoEp == null) return { key: 'conso', label, status: 'unverified', discriminating: false };
+  if (estConsoRecalculee(query, c)) return { key: 'conso', label: `${label} (recalculée)`, status: 'confirmed', discriminating: false };
   return {
     key: 'conso',
     label,

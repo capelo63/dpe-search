@@ -344,3 +344,20 @@ Mesure (lecture seule, 20 clés d'adresse de maisons) : 11 clés renvoient 1 bâ
 
 - ADEME : 0,4 à 1,3 s par page de 2 000 lignes ; 3 pages au plus (6 000 lignes).
 - BDNB : médiane 0,9 à 1,3 s par clé (avant le regroupement ; depuis, 0,5 à 0,9 s par requête de lot), queue à 4-5 s (premier appel) et « statement timeout » à ~10 s sur certaines clés. Chaque requête est abandonnée à 15 s ; un appel d'enrichissement (25 clés, 5 en parallèle) a un budget de 40 s (`BDNB_BUDGET_MS`), les clés restantes sont des échecs rejouables. Les routes `POST /api/queries` et `POST /api/queries/[id]/enrich` déclarent `maxDuration = 60` (plafond du plan Hobby de Vercel sans Fluid Compute ; à relever, jusqu'à 300 s, sur un plan qui le permet — non vérifié depuis ce dépôt).
+
+## Consommation recalculée et recherche élargie
+
+Le coefficient d'énergie primaire de l'électricité change (2,3, puis 1,9, puis 1,7 annoncé au 1er janvier 2027) : une annonce
+peut afficher une valeur calculée avec un autre coefficient que la base. Les références officielles restent à vérifier sur
+Légifrance avant d'être citées.
+
+- `lib/energie-primaire.ts` : liste des coefficients, détection de celui de chaque ligne (`(EP − EF) / électricité finale + 1`),
+  recalcul avec les autres. Ligne non reconnue : fenêtre de lecture habituelle seule.
+- `lib/ademe.ts` : seconde lecture, seulement avec les émissions de GES, sur une plage élargie (±35 % environ), surface filtrée
+  à la source. Pas de filtre de date : un diagnostic récent peut lui aussi être affiché avec un coefficient ultérieur.
+  Si cette lecture échoue, les résultats directs sont rendus et l'échec est journalisé.
+- `lib/scoring.ts` : `NIVEAU_MAX_CONSO_RECALCULEE` plafonne la confiance d'un candidat recalculé ; à preuves égales, la valeur
+  directe passe devant.
+- Recherche « maison » sans résultat : « Chercher dans tous les types » (`typeElargi`), au clic seulement ; les DPE d'immeuble
+  sont alors filtrés sur leur surface totale.
+- Date de fin de la base : `metric_agg` (maximum de `date_reception_dpe`), mise en cache 24 h.

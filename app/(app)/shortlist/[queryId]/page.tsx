@@ -11,6 +11,7 @@ import { formatDate, surfaceTarget } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
 import { hasMapPosition } from '@/lib/geo-france';
 import { municipalityCenter } from '@/lib/ban';
+import { dateFinBaseAdeme } from '@/lib/ademe';
 import { communesOfCandidates, placeLabels } from '@/lib/places';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
 import { lireAffinagesRestants } from '@/lib/quota';
@@ -41,10 +42,10 @@ export default async function ShortlistPage({
   searchParams,
 }: {
   params: Promise<{ queryId: string }>;
-  searchParams: Promise<{ total?: string; degraded?: string; truncated?: string }>;
+  searchParams: Promise<{ total?: string; degraded?: string; truncated?: string; elargi?: string }>;
 }) {
   const { queryId } = await params;
-  const { total, degraded, truncated } = await searchParams;
+  const { total, degraded, truncated, elargi } = await searchParams;
   const supabase = await getSupabaseServerClient();
 
   const { data: queryRow, error: queryError } = await supabase
@@ -87,6 +88,9 @@ export default async function ShortlistPage({
   // Aucun candidat localisable (adresses non géocodées) : la carte part du centre de la commune plutôt que de la France entière.
   const communeCenter = candidates.some(hasMapPosition) ? null : await municipalityCenter(query.codesPostaux?.[0] ?? query.codePostal);
 
+  // Aucun résultat : le message cite la date à laquelle la base s'arrête (mise en cache 24 h).
+  const finBase = candidates.length === 0 ? await dateFinBaseAdeme() : null;
+
   const surface = surfaceTarget(query);
   const chips = (
     <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -116,6 +120,8 @@ export default async function ShortlistPage({
       <WelcomeBanner />
       <ShortlistView
         query={query}
+        finBase={finBase ? formatDate(finBase) : null}
+        elargie={elargi === '1'}
         candidates={candidates}
         chips={chips}
         totalAddresses={totalAddresses}

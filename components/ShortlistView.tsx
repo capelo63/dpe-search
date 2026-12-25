@@ -2,6 +2,7 @@
 
 import { isReusedFromPrevious } from '@/lib/building-reuse';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ElargirRecherche } from './ElargirRecherche';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
 import { fmt, scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
 import { planEnrichment, pendingBdnbCriteria, type BdnbCriterion } from '@/lib/enrich-plan';
@@ -56,6 +57,8 @@ export function ShortlistView({
   recherchesRestantes = null,
   affinagesRestantsInit = null,
   affinagesLimite = 3,
+  finBase = null,
+  elargie = false,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -81,6 +84,10 @@ export function ShortlistView({
   affinagesRestantsInit?: number | null;
   /** Affinages permis par recherche (valeur serveur, transmise par la page) : sert aux textes. */
   affinagesLimite?: number;
+  /** Date (JJ/MM/AAAA) à laquelle la base des DPE s'arrête, pour le message sans résultat ; `null` : inconnue. */
+  finBase?: string | null;
+  /** Recherche issue de « Chercher dans tous les types ». */
+  elargie?: boolean;
 }) {
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -392,6 +399,12 @@ export function ShortlistView({
           title={COPY.empty.title}
           description={COPY.empty.text}
         >
+          <ul data-testid="explications" className="w-full max-w-md list-disc space-y-2 pl-5 text-left text-sm text-ink-secondary">
+            <li>{COPY.empty.recent(finBase)}</li>
+            {isHouse && <li>{COPY.empty.type}</li>}
+            <li>{COPY.empty.chiffres}</li>
+          </ul>
+          {isHouse && <ElargirRecherche query={query} />}
           <Button href={`/recherche?queryId=${query.id}`}>Modifier la recherche</Button>
           <Button variant="secondary" href="/">
             Nouvelle annonce
@@ -408,6 +421,9 @@ export function ShortlistView({
 
   return (
     <>
+      {elargie && (
+        <p data-testid="recherche-elargie" role="status" className="mb-2 text-sm text-ink-secondary">{COPY.empty.elargie}</p>
+      )}
       <h1 className="text-2xl font-extrabold text-ink sm:text-3xl">
         {noneFound ? (
           COPY.results.notFoundTitle

@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { toTitleCase, streetOnly, hasStreetNumber } from '@/lib/format-address';
 import { PROBABILITY_LABELS, PROBABILITY_STYLES } from '@/lib/probability';
-import { formatDate, type Criterion } from '@/lib/scoring';
+import { fmt, formatDate, type Criterion } from '@/lib/scoring';
 import type { CandidateGroup } from '@/lib/group';
 import { COPY } from '@/lib/copy';
 import { hasMapPosition } from '@/lib/geo-france';
@@ -108,6 +108,12 @@ export function ResultCard({
           </span>
           {COPY.results.immeubleHelp}
         </div>
+      )}
+
+      {candidate.consoRecalculee && candidate.consoEp != null && consoSaisie != null && (
+        <p data-testid="conso-recalculee" className="mt-3 text-sm text-muted-foreground">
+          {COPY.results.consoRecalculee(fmt(candidate.consoEp), fmt(consoSaisie))}
+        </p>
       )}
 
       {noNumber && (

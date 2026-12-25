@@ -3,7 +3,8 @@ import { validPosition } from './geo-france';
 import { inseeCodesForPostalCode } from './communes';
 import { MARSEILLE_CODES_POSTAUX } from './arrondissements';
 import type { TypeBien } from '@/types/dpe';
-import { readingRangeClause } from './reading-window';
+import { inReadingWindow, readingRangeClause } from './reading-window';
+import { CHAMPS_ENERGIE, correspondApresRecalcul, fenetreRecalcul, type LigneEnergie } from './energie-primaire';
 import { logId } from './log-id';
 
 // Voir docs/api-notes.md pour le détail des pièges (WAF, champ de filtre
@@ -78,7 +79,7 @@ const SELECT_FIELDS = [
   'coordonnee_cartographique_y_ban',
 ].join(',');
 
-export type RawAdemeLine = {
+export type RawAdemeLine = LigneEnergie & {
   numero_dpe: string;
   identifiant_ban?: string | null;
   adresse_ban?: string;
@@ -235,13 +236,18 @@ export type AdemePage = { matches: AdemeMatch[]; total: number; truncated: boole
  * lignes. `truncated` est vrai si l'ADEME annonce plus de lignes que celles lues : la liste est alors incomplète,
  * l'appelant doit le dire à l'utilisateur.
  */
-async function runAdemeQuery(qs: string, maxRows: number = MAX_ADEME_ROWS): Promise<AdemePage> {
+async function runAdemeQuery(
+  qs: string,
+  maxRows: number = MAX_ADEME_ROWS,
+  options: { select?: string; keep?: (line: RawAdemeLine) => boolean } = {}
+): Promise<AdemePage> {
   const first = new URL(ADEME_BASE);
   first.searchParams.set('qs', qs);
   first.searchParams.set('size', String(PAGE_SIZE));
-  first.searchParams.set('select', SELECT_FIELDS);
+  first.searchParams.set('select', options.select ?? SELECT_FIELDS);
 
   const matches: AdemeMatch[] = [];
+  let read = 0;
   let total = 0;
   let url: URL | null = first;
   for (let page = 0; url && page < MAX_PAGES; page++) {
@@ -250,12 +256,15 @@ async function runAdemeQuery(qs: string, maxRows: number = MAX_ADEME_ROWS): Prom
       throw new AdemeHttpError(res.status, `ADEME ${res.status}: ${await res.text()}`);
     }
     const body = (await res.json()) as { total?: number; results: RawAdemeLine[]; next?: string };
-    total = typeof body.total === 'number' ? body.total : Math.max(total, matches.length + body.results.length);
-    for (const line of body.results) matches.push(normalizeAdemeLine(line));
-    url = body.next && body.results.length > 0 && matches.length < maxRows ? new URL(body.next) : null;
+    total = typeof body.total === 'number' ? body.total : Math.max(total, read + body.results.length);
+    for (const line of body.results) {
+      if (read >= maxRows) break;
+      read++;
+      if (!options.keep || options.keep(line)) matches.push(normalizeAdemeLine(line));
+    }
+    url = body.next && body.results.length > 0 && read < maxRows ? new URL(body.next) : null;
   }
-  const kept = matches.slice(0, maxRows);
-  return { matches: kept, total: Math.max(total, kept.length), truncated: total > kept.length };
+  return { matches, total: Math.max(total, read), truncated: total > read };
 }
 
 function buildClauses(geoClause: string, parsed: AdemeSignature, typeBien?: TypeBien | null): string {
@@ -305,6 +314,43 @@ export async function searchDpeBySignature(
   return runAdemeQuery(buildClauses(geoClause, parsed, options.typeBien), options.maxRows);
 }
 
+/** Contrainte de surface de la recherche, appliquée à la source aux seules lignes à recalculer (le post-filtrage fait foi). */
+export function surfaceClause(surfaceMin: number | null | undefined, surfaceMax: number | null | undefined, immeublesFiltres = false): string | null {
+  if (surfaceMin == null && surfaceMax == null) return null;
+  const borne = (v: number | null | undefined) => (v == null ? '*' : String(Math.round(v * 1000) / 1000));
+  const plage = `[${borne(surfaceMin)} TO ${borne(surfaceMax)}]`;
+  // Sans surface de logement, la ligne est gardée (comme après lecture). Immeubles : gardés, sauf recherche élargie.
+  return immeublesFiltres
+    ? `(surface_habitable_logement:${plage} OR surface_habitable_immeuble:${plage} OR (NOT _exists_:surface_habitable_logement AND NOT _exists_:surface_habitable_immeuble))`
+    : `(surface_habitable_logement:${plage} OR type_batiment:immeuble OR (NOT _exists_:surface_habitable_logement))`;
+}
+
+/**
+ * Lignes qui ne sont PAS dans la fenêtre de lecture mais dont la consommation, recalculée avec un autre coefficient de
+ * l'électricité, correspond à la valeur affichée (lib/energie-primaire.ts). Seulement avec les émissions de GES, qui ne
+ * dépendent pas du coefficient et gardent la recherche sélective.
+ */
+async function searchDpeRecalcules(
+  signature: AdemeSignature & { emissionGes: number },
+  geo: { codesPostaux: string[] } | { codesInsee: string[] },
+  options: { typeBien?: TypeBien | null; maxRows?: number; surface: string | null }
+): Promise<AdemePage> {
+  const field = 'codesPostaux' in geo ? 'code_postal_ban' : 'code_insee_ban';
+  const values = 'codesPostaux' in geo ? geo.codesPostaux : geo.codesInsee;
+  const { min, max } = fenetreRecalcul(signature.consoEp);
+  const clauses = [
+    `(${values.map((c) => `${field}:${c}`).join(' OR ')})`,
+    `conso_5_usages_par_m2_ep:[${min} TO ${max}}`,
+    readingRangeClause('emission_ges_5_usages_par_m2', signature.emissionGes),
+    typeClause(options.typeBien),
+    options.surface,
+  ].filter(Boolean);
+  return runAdemeQuery(clauses.join(' AND '), options.maxRows, {
+    select: [SELECT_FIELDS, ...CHAMPS_ENERGIE].join(','),
+    keep: (line) => !inReadingWindow(line.conso_5_usages_par_m2_ep, signature.consoEp) && correspondApresRecalcul(line, signature.consoEp),
+  });
+}
+
 export type SearchDpeParams = {
   /** Codes postaux (5 au plus, cf. MAX_CODES_POSTAUX) ; l'ancien parcours Marseille en passe jusqu'à 16 (arrondissements). */
   codesPostaux: string[];
@@ -324,6 +370,8 @@ export type SearchDpeParams = {
   surfaceMax?: number | null;
   /** Plafond de lignes lues (défaut MAX_ADEME_ROWS) ; injectable pour les tests. */
   maxRows?: number;
+  /** Recherche « maison » élargie à tous les types : les DPE d'immeuble sont alors filtrés sur leur surface totale. */
+  immeublesFiltresParSurface?: boolean;
 };
 
 export type SearchDpeResult = {
@@ -354,23 +402,38 @@ export async function searchDpeDetailed(params: SearchDpeParams): Promise<Search
   const signature = { consoEp: params.consoEp, emissionGes: params.emissionGes };
   const options = { typeBien: params.typeBien, maxRows: params.maxRows };
 
+  const surface = surfaceClause(params.surfaceMin, params.surfaceMax, params.immeublesFiltresParSurface);
+  const run = async (geo: { codesPostaux: string[] } | { codesInsee: string[] }): Promise<AdemePage> => {
+    const directe = searchDpeBySignature(signature, geo, options);
+    if (params.emissionGes == null) return directe;
+    // Recalcul : un échec (hors pare-feu, qui déclenche le repli) laisse les résultats directs, et il est journalisé.
+    const recalcul = searchDpeRecalcules({ consoEp: params.consoEp, emissionGes: params.emissionGes }, geo, { ...options, surface }).catch((err) => {
+      if (err instanceof AdemeHttpError && err.status === 403) throw err;
+      console.warn(`[lib/ademe] recalcul des consommations impossible : ${err instanceof AdemeHttpError ? `HTTP ${err.status}` : 'réseau'}`);
+      return null;
+    });
+    const [a, b] = await Promise.all([directe, recalcul]);
+    if (!b) return a;
+    return { matches: [...a.matches, ...b.matches], total: a.total + (b.truncated ? b.total : b.matches.length), truncated: a.truncated || b.truncated };
+  };
+
   let page: AdemePage;
   let usedInseeFallback = false;
   try {
-    page = await searchDpeBySignature(signature, { codesPostaux }, options);
+    page = await run({ codesPostaux });
   } catch (err) {
     if (!(err instanceof AdemeHttpError) || err.status !== 403) throw err;
     usedInseeFallback = true;
     const codesInsee = [...new Set(codesPostaux.flatMap(inseeCodesForPostalCode))];
     if (codesInsee.length === 0) throw new Error(`Code postal inconnu : ${codesPostaux.join(', ')}`);
-    page = await searchDpeBySignature(signature, { codesInsee }, options);
+    page = await run({ codesInsee });
     const wanted = new Set(codesPostaux);
     page = { ...page, matches: page.matches.filter((m) => m.codePostalBan == null || wanted.has(m.codePostalBan)) };
   }
 
   const matches = page.matches.filter((m) => {
     // Un DPE d'immeuble entier n'est pas écarté par la surface (elle n'est pas celle d'un logement) : il est gardé, non vérifié.
-    if (m.surfaceHabitable != null && m.portee !== 'immeuble') {
+    if (m.surfaceHabitable != null && (m.portee !== 'immeuble' || params.immeublesFiltresParSurface)) {
       if (params.surfaceMin != null && m.surfaceHabitable < params.surfaceMin) return false;
       if (params.surfaceMax != null && m.surfaceHabitable > params.surfaceMax) return false;
     }
@@ -382,4 +445,24 @@ export async function searchDpeDetailed(params: SearchDpeParams): Promise<Search
 /** Variante historique : seulement les lignes (e2e, tests). */
 export async function searchDpe(params: SearchDpeParams): Promise<AdemeMatch[]> {
   return (await searchDpeDetailed(params)).matches;
+}
+
+/** Durée de mise en cache de la date de fin de la base (secondes). */
+export const FIN_BASE_CACHE_S = 24 * 3600;
+
+/**
+ * Date de réception la plus récente présente dans la base ADEME (« la base s'arrête au… »), mise en cache 24 h.
+ * `null` si elle ne peut pas être lue : le message s'affiche alors sans date.
+ */
+export async function dateFinBaseAdeme(): Promise<string | null> {
+  try {
+    const url = new URL(ADEME_BASE.replace(/\/lines$/, '/metric_agg'));
+    url.searchParams.set('metric', 'max');
+    url.searchParams.set('field', 'date_reception_dpe');
+    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, next: { revalidate: FIN_BASE_CACHE_S }, signal: AbortSignal.timeout(3000) } as RequestInit);
+    if (!res.ok) return null;
+    return sanitizeAdemeDate(((await res.json()) as { metric?: unknown }).metric);
+  } catch {
+    return null;
+  }
 }
