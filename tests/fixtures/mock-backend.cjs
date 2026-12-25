@@ -171,6 +171,17 @@ const ADEME_MAISON = [
   ademe({ numero_dpe: '2613EMAI0001A', identifiant_ban: '13204_MAI_00003', adresse_ban: '3 Rue de la maison 13004 Marseille', conso_5_usages_par_m2_ep: 137, emission_ges_5_usages_par_m2: 21, type_batiment: 'maison', surface_habitable_logement: 112, numero_etage_appartement: undefined, _geopoint: '43.3040,5.4010' }),
   ademe({ numero_dpe: '2613EMAI0002B', identifiant_ban: '13204_MAI_00007', adresse_ban: '7 Rue de la maison 13004 Marseille', conso_5_usages_par_m2_ep: 137, emission_ges_5_usages_par_m2: 21, type_batiment: 'maison', surface_habitable_logement: 96, numero_etage_appartement: undefined, _geopoint: '43.3045,5.4015' }),
 ];
+// Recherche élargie et consommation recalculée : valeurs entièrement synthétiques.
+//   311 / 13 : un bien enregistré comme appartement, un DPE d'immeuble de 90 m² et un de 2 000 m² ; aucune « maison ».
+//   230 / 7 ou 170 / 7 : ligne tout électrique stockée à 190 (coefficient 1,9), retrouvée après recalcul (2,3 ou 1,7).
+const elargi = (o) => ademe({ conso_5_usages_par_m2_ep: 311, emission_ges_5_usages_par_m2: 13, ...o });
+const ADEME_ELARGI = [
+  elargi({ numero_dpe: '2600ESYN0001A', identifiant_ban: '13204_SYN_00001', adresse_ban: '1 Rue synthetique 13004 Marseille', type_batiment: 'appartement', surface_habitable_logement: 88, _geopoint: '43.3060,5.4060' }),
+  elargi({ numero_dpe: '2600ESYN0002B', identifiant_ban: '13204_SYN_00002', adresse_ban: '2 Rue synthetique 13004 Marseille', type_batiment: 'immeuble', surface_habitable_logement: undefined, surface_habitable_immeuble: 90, _geopoint: '43.3061,5.4061' }),
+  elargi({ numero_dpe: '2600ESYN0003C', identifiant_ban: '13204_SYN_00003', adresse_ban: '3 Rue synthetique 13004 Marseille', type_batiment: 'immeuble', surface_habitable_logement: undefined, surface_habitable_immeuble: 2000, _geopoint: '43.3062,5.4062' }),
+  ademe({ numero_dpe: '2600ESYN0004D', identifiant_ban: '13204_SYN_00004', adresse_ban: '4 Rue synthetique 13004 Marseille', conso_5_usages_par_m2_ep: 190, emission_ges_5_usages_par_m2: 7, surface_habitable_logement: 50, date_etablissement_dpe: '2026-03-01',
+    conso_5_usages_ep: 9500, conso_5_usages_ef: 5000, type_energie_n1: 'Électricité', conso_5_usages_ef_energie_n1: 5000, _geopoint: '43.3063,5.4063' }),
+];
 const ADEME_BIENICI = [
   // Deux DPE du même logement (Impasse Fissiaux) + 3 autres ; 2 diagnostics Clemenceau (76,9 m²) écartés par la surface.
   ademe({ numero_dpe: '2113E0772401G', identifiant_ban: '13204_4041_00009', adresse_ban: '9 Boulevard Georges Clemenceau 13004 Marseille', surface_habitable_logement: 76.9, date_etablissement_dpe: '2021-11-25', date_visite_diagnostiqueur: '2021-11-24', date_reception_dpe: '2021-11-25', annee_construction: 1947, periode_construction: 'avant 1948', _geopoint: '43.30124,5.39761' }),
@@ -454,6 +465,8 @@ http
       const email = 'email' in claims ? claims.email || '' : 'test@example.com';
       return send(res, 200, { id: claims.sub || 'u1', aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' });
     }
+    // Date de fin de la base ADEME (agrégation « max » de date_reception_dpe).
+    if (p === '/ademe-metric') return send(res, 200, { total: 1, metric: '2026-12-09' });
     if (p === '/ademe') {
       const qs = u.searchParams.get('qs') || '';
       // Panne simulée de l'ADEME : signature à 7777 kWh/m²/an (tests de remboursement du quota).
@@ -476,7 +489,7 @@ http
         const e = new RegExp(field + ':(-?[\\d.]+)').exec(qs);
         return e ? v === Number(e[1]) : true;
       };
-      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_MAISON, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_IMMEUBLE, ...ADEME_ANNEE, ...ADEME_BDNB].filter(
+      let rows = [...ADEME_BOISSON, ...ADEME_38, ...ADEME_3, ...ADEME_SANSNUM, ...ADEME_MIXTE, ...ADEME_79, ...ADEME_REPARTI, ...ADEME_91, ...ADEME_SELOGER, ...ADEME_FIGARO, ...ADEME_BEAUCOUP, ...ADEME_MAISON, ...ADEME_BIENICI, ...ADEME_DUCLAUX, ...ADEME_IMMEUBLE, ...ADEME_ANNEE, ...ADEME_BDNB, ...ADEME_ELARGI].filter(
         (r) => inRange('conso_5_usages_par_m2_ep', r.conso_5_usages_par_m2_ep) && inRange('emission_ges_5_usages_par_m2', r.emission_ges_5_usages_par_m2)
       );
       // Fidèle à l'ADEME réelle : une clause sur l'étage ne renvoie que les DPE qui l'ont, égal.

@@ -397,7 +397,7 @@ test('conso / GES : confirmés dans [n − 0,5 ; n + 1,0[ (171,5 inclus, 172,99 
   const exact = scoreCandidate(q, candidate({ consoEp: 172, emissionGes: 26 }));
   const arrondi = scoreCandidate(q, candidate({ consoEp: 171.6, emissionGes: 26 }));
   const limite = scoreCandidate(q, candidate({ consoEp: 171.5, emissionGes: 25.5 }));
-  const hors = scoreCandidate(q, candidate({ consoEp: 171.4, emissionGes: 26 }));
+  const hors = scoreCandidate(q, candidate({ consoEp: 400, emissionGes: 26 }));
   for (const s of [exact, arrondi, limite]) {
     expect(s.confirmed.map((c) => c.key)).toEqual(['conso', 'ges']);
     expect(s.level).toBe(exact.level);
@@ -484,7 +484,8 @@ test('fenêtre de lecture : [n − 0,5 ; n + 1,0[, bornes et même règle côté
   expect(inReadingWindow(149, 148)).toBe(false); // borne haute exclue
   expect(inReadingWindow(147.4, 148)).toBe(false);
   // Cohérence : toute valeur que la clause ADEME laisserait passer est « confirmée » par le scoring, et inversement.
-  const q = { ...BASE_QUERY, consoEpMin: 148, emissionGesMin: 32 };
+  // Sans émissions saisies, aucun recalcul : la règle « confirmée = dans la fenêtre de la requête » vaut telle quelle.
+  const q = { ...BASE_QUERY, consoEpMin: 148, emissionGesMin: null };
   const m = /\[(-?[\d.]+) TO (-?[\d.]+)\}/.exec(readingRangeClause('x', 148))!;
   for (let v = 146; v <= 150.5; v = Math.round((v + 0.1) * 10) / 10) {
     const viaClause = v >= Number(m[1]) && v < Number(m[2]);

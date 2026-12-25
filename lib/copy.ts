@@ -194,6 +194,8 @@ export const COPY = {
     notFoundTitle: "On n'a pas trouvé le bien.",
     // Annonces dont la date ou la surface saisie ne correspond à aucun
     // logement : dit avant d'afficher d'éventuels candidats « Peu probable ».
+    consoRecalculee: (base: string, saisie: string) =>
+      `Consommation recalculée : la base indique ${base}. Avec le calcul en vigueur à une autre date, ton annonce peut afficher ${saisie}.`,
     degradedPortee: "Le type de DPE (logement ou immeuble entier) n'a pas pu être enregistré pour cette recherche : un DPE d'immeuble peut apparaître avec une surface sans rapport.",
     immeubleBadge: "DPE d'immeuble",
     immeubleHelp: "Ce diagnostic concerne l'immeuble entier : il ne dit pas quel appartement est le bon.",
@@ -340,7 +342,18 @@ export const COPY = {
 
   empty: {
     title: 'Le bien reste introuvable.',
-    text: "Aucune adresse ne correspond à ces critères. Essaie d'élargir la zone (une commune voisine, un autre code postal).",
+    text: 'Aucune adresse ne correspond à ces critères. Voici les explications possibles.',
+    recent: (date: string | null) =>
+      date
+        ? `Le diagnostic est trop récent : la base publique des DPE s'arrête au ${date}.`
+        : "Le diagnostic est trop récent : il n'est pas encore publié dans la base des DPE.",
+    type: 'Le bien est enregistré sous un autre type : une maison peut figurer comme appartement ou comme immeuble.',
+    chiffres: "L'annonce affiche d'autres chiffres : vérifie la consommation, les émissions, la surface et le code postal.",
+    elargir: 'Chercher dans tous les types',
+    elargirEnCours: 'Recherche en cours…',
+    elargie: 'Recherche élargie à tous les types de bien.',
+    elargieModifier:
+      'Recherche élargie depuis « maison » : tous les types de bien, les immeubles étant filtrés sur leur surface totale. Choisis « Peu importe » pour ne plus les filtrer.',
   },
 
 

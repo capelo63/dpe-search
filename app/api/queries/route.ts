@@ -81,8 +81,16 @@ export async function POST(request: Request) {
   }
   // Une maison n'a ni étage, ni niveaux d'immeuble, ni lots : ces critères sont ignorés, même envoyés directement à l'API.
   const input =
-    parsed.data.typeBien === 'maison'
-      ? { ...parsed.data, etage: undefined, nbNiveaux: undefined, nbNiveauMax: undefined, nbLotsMin: undefined, nbLotsMax: undefined }
+    parsed.data.typeElargi || parsed.data.typeBien === 'maison'
+      ? {
+          ...parsed.data,
+          typeBien: parsed.data.typeElargi ? null : parsed.data.typeBien,
+          etage: undefined,
+          nbNiveaux: undefined,
+          nbNiveauMax: undefined,
+          nbLotsMin: undefined,
+          nbLotsMax: undefined,
+        }
       : parsed.data;
 
   // Un code postal doit exister dans la table La Poste (lib/communes.ts : serveur seulement, hors bundle client).
@@ -172,6 +180,7 @@ async function executeSearch(supabase: SupabaseClient, user: User, input: Search
       typeBien: input.typeBien,
       surfaceMin,
       surfaceMax,
+      immeublesFiltresParSurface: input.typeElargi === true,
     });
     ademeMatches = result.matches;
     // Liste incomplète (plafond de lignes atteint) : la réponse le dit, l'interface l'affiche.
