@@ -414,7 +414,9 @@ export async function searchDpeDetailed(params: SearchDpeParams): Promise<Search
     });
     const [a, b] = await Promise.all([directe, recalcul]);
     if (!b) return a;
-    return { matches: [...a.matches, ...b.matches], total: a.total + (b.truncated ? b.total : b.matches.length), truncated: a.truncated || b.truncated };
+    // Total annoncé (liste tronquée) : jamais la somme des deux lectures. Lecture directe tronquée : son total seul, comme avant.
+    const total = a.truncated ? a.total : b.truncated ? b.total : a.total + b.matches.length;
+    return { matches: [...a.matches, ...b.matches], total, truncated: a.truncated || b.truncated };
   };
 
   let page: AdemePage;

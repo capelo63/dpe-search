@@ -70,7 +70,7 @@ test.describe('calcul (pur)', () => {
     expect(othersWithSameConsoGesAndNearSurface(top, g)).toBe(1);
   });
   test('conso ou GES non confirmés : ne compte pas', () => {
-    const g = groupsOf(query(), [75, 77, 78], { 2: { consoEp: 200 }, 3: { emissionGes: 50 } });
+    const g = groupsOf(query(), [75, 77, 78], { 2: { consoEp: 900 }, 3: { emissionGes: 50 } });
     expect(othersWithSameConsoGesAndNearSurface(g.find((x) => x.primary.surfaceHabitable === 75)!, g)).toBe(0);
   });
 });

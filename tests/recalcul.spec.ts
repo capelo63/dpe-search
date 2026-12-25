@@ -122,6 +122,13 @@ test('la lecture élargie échoue : les résultats directs restent', async () =>
   expect(resultat.matches.map((m) => m.numeroDpe)).toEqual(['DIRECT']);
 });
 
+test('liste tronquée : le total annoncé n’additionne pas les deux lectures', async () => {
+  const lignes = Array.from({ length: 3 }, (_, i) => brute({ numero_dpe: `D${i}` }));
+  const { resultat } = await avecAdeme(lignes, lignes, () => searchDpeDetailed({ ...recherche, maxRows: 2 }));
+  expect(resultat.truncated).toBe(true);
+  expect(resultat.total).toBe(3);
+});
+
 test('maison enregistrée comme appartement ou immeuble : gardée par la recherche élargie, immeubles filtrés sur leur surface totale', async () => {
   const lignes = [
     brute({ numero_dpe: 'APPART' }),
