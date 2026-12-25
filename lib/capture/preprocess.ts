@@ -32,6 +32,15 @@ export function workScale(w: number, h: number, maxPixels = MAX_WORK_PIXELS): nu
   return Math.max(capped, 0.25);
 }
 
+/**
+ * Agrandissement d'un nombre avant sa relecture : ×4 sous 40 px de haut, ×3 ensuite, réduit au-delà de 66 px pour ne pas
+ * dépasser REREAD_MAX_PX (jamais sous ×1). Des chiffres déjà grands (capture en double densité) ne sont plus lus agrandis ×3.
+ */
+export const REREAD_MAX_PX = 200;
+export function rereadScale(h: number): number {
+  return Math.min(h < 40 ? 4 : 3, Math.max(1, REREAD_MAX_PX / h));
+}
+
 export type Prepared = { canvas: HTMLCanvasElement; scale: number };
 
 /** Décode, réduit si > 6000 px, agrandit ×2 (avec plafond), niveaux de gris + contraste. */

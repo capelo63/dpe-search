@@ -4,7 +4,7 @@
 // données de langue sont auto-hébergés dans /ocr/v1/ (aucun CDN tiers).
 import { CaptureError } from './file-check';
 import { applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, fillFromRescue, findRereadTargets, isSatisfying, mergeParse, noteMarkerRead, normalizeWords, parseCapture } from './parser';
-import { binarizeAt, prepareBinarized, prepareMain, prepareRescue, rescueFactor, RESCUE_WIDTHS } from './preprocess';
+import { binarizeAt, prepareBinarized, prepareMain, prepareRescue, rescueFactor, RESCUE_WIDTHS, rereadScale } from './preprocess';
 import { scaleRegionPadded } from './resample';
 import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
 
@@ -577,7 +577,7 @@ function cropForReread(src: HTMLCanvasElement, t: { x0: number; y0: number; x1: 
   const sy = Math.max(0, Math.floor(t.y0 - padY));
   const sw = Math.min(src.width - sx, Math.ceil(t.x1 - t.x0 + 2 * padX));
   const sh = Math.min(src.height - sy, Math.ceil(t.y1 - t.y0 + 2 * padY));
-  const scale = forceScale ?? (t.h < 40 ? 4 : 3);
+  const scale = forceScale ?? rereadScale(t.h);
   const margin = 24;
   const c = scaleRegionPadded(src, sx, sy, sw, sh, scale, margin);
   return c;

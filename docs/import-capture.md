@@ -232,3 +232,10 @@ Textes synthétiques (aucune annonce réelle, ni adresse, ni téléphone, ni nom
 ## Lecture de secours (petites captures à cadres)
 
 L'analyse de mise en page de Tesseract peut écarter tout le contenu d'un diagnostic à cadres et barres colorées : ni nombres ni unités. Si la consommation ou le GES manque encore après les deux passes, une lecture de secours blanchit les aplats de couleur et les longs traits (`cleanForRescue`, `lib/capture/preprocess.ts`), lit en « texte épars » à deux largeurs (`RESCUE_WIDTHS`) et ne comble que les champs vides, toujours « à vérifier » (`fillFromRescue`). Refusés : valeur sans unité, contraire à la lettre de classe, ou couple consommation ≤ GES.
+
+## Format compact (deux cases et flèche de classe, sans échelle A–G)
+
+Affiché par certaines annonces au clic sur le diagnostic. Il passe par la lecture ordinaire. Trois points protègent les grandes captures (double densité) :
+la relecture d'un nombre réduit l'agrandissement au-delà de 66 px de haut (`rereadScale`) ; un dernier chiffre collé au trait du cadre (« 27 » + « 0| ») est recollé ;
+à la fusion des deux passes, une valeur sans unité lue et incohérente (consommation ≤ GES) est laissée vide. La ligne « énergie finale » n'est jamais la consommation.
+Limite connue : à partir d'environ 1 800 px de large, la lecture peut dépasser le délai de 25 s. Tests : `tests/capture-compact.spec.ts` (images synthétiques).
