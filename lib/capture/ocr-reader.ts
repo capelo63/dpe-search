@@ -117,6 +117,14 @@ export class OcrReader implements CaptureReader {
               const { data } = await w.recognize(v.c);
               votes.push({ variant: v.name, digits: (data.text ?? '').replace(/\D/g, ''), conf: Math.round(data.confidence ?? 0) });
             }
+            // Grands chiffres (capture en double densité) : agrandis ×3 ils peuvent ne plus être lus du tout, et la bonne valeur
+            // serait refusée. Un essai réduit ne peut que CONFIRMER les chiffres déjà lus, jamais en proposer d'autres.
+            if (rereadScale(t.h) < 3 && t.h >= 40 && !votes.some((v) => v.digits)) {
+              stop();
+              const { data } = await w.recognize(cropForReread(canvas, t, rereadScale(t.h)));
+              const vote = { variant: 'agrandissement réduit', digits: (data.text ?? '').replace(/\D/g, ''), conf: Math.round(data.confidence ?? 0) };
+              if (vote.digits === t.text.replace(/\D/g, '') && vote.conf >= 50) votes.splice(0, votes.length, vote);
+            }
             const readableVotes = votes.filter((v) => v.digits.length >= 1 && v.digits.length <= 4 && v.conf >= 50);
             // Vote : la lecture la plus fréquente (égalité : confiance cumulée la plus haute).
             const tally = new Map<string, { n: number; conf: number }>();
@@ -577,7 +585,7 @@ function cropForReread(src: HTMLCanvasElement, t: { x0: number; y0: number; x1: 
   const sy = Math.max(0, Math.floor(t.y0 - padY));
   const sw = Math.min(src.width - sx, Math.ceil(t.x1 - t.x0 + 2 * padX));
   const sh = Math.min(src.height - sy, Math.ceil(t.y1 - t.y0 + 2 * padY));
-  const scale = forceScale ?? rereadScale(t.h);
+  const scale = forceScale ?? (t.h < 40 ? 4 : 3);
   const margin = 24;
   const c = scaleRegionPadded(src, sx, sy, sw, sh, scale, margin);
   return c;

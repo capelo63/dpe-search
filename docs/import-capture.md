@@ -236,6 +236,6 @@ L'analyse de mise en page de Tesseract peut écarter tout le contenu d'un diagno
 ## Format compact (deux cases et flèche de classe, sans échelle A–G)
 
 Affiché par certaines annonces au clic sur le diagnostic. Il passe par la lecture ordinaire. Trois points protègent les grandes captures (double densité) :
-la relecture d'un nombre réduit l'agrandissement au-delà de 66 px de haut (`rereadScale`) ; un dernier chiffre collé au trait du cadre (« 27 » + « 0| ») est recollé ;
+si la relecture ×3 d'un grand nombre ne lit rien, un essai réduit (`rereadScale`) peut confirmer les chiffres déjà lus, jamais en proposer d'autres ; un dernier chiffre collé au trait du cadre (« 27 » + « 0| ») est recollé ;
 à la fusion des deux passes, une valeur sans unité lue et incohérente (consommation ≤ GES) est laissée vide. La ligne « énergie finale » n'est jamais la consommation.
 Limite connue : à partir d'environ 1 800 px de large, la lecture peut dépasser le délai de 25 s. Tests : `tests/capture-compact.spec.ts` (images synthétiques).

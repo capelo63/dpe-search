@@ -32,7 +32,7 @@ test.describe('unitaire', () => {
     expect(out.extracted.reliability.consoKwh).toBe('absent');
   });
 
-  test('relecture : agrandissement inchangé jusqu’à 66 px, réduit pour les grands chiffres', () => {
+  test('relecture de secours : ×3 jusqu’à 66 px, réduit pour les grands chiffres', () => {
     expect([rereadScale(20), rereadScale(39), rereadScale(40), rereadScale(66)]).toEqual([4, 4, 3, 3]);
     expect(rereadScale(100)).toBe(2);
     expect(rereadScale(400)).toBe(1);
