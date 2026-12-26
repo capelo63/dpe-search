@@ -135,7 +135,7 @@ const json = (body: unknown, status = 200) => new Response(typeof body === 'stri
 
 test('ADEME : filtre principal sur code_postal_ban (un OR par code postal), jamais sur l’INSEE', async () => {
   const { urls, result } = await withFetch(() => json({ total: 1, results: [line(1)] }), () => searchDpeDetailed({ codesPostaux: ['77700', '75015'], consoEp: 148, emissionGes: 32 }));
-  expect(urls).toHaveLength(1);
+  expect(urls).toHaveLength(2); // lecture directe, puis consommations à recalculer
   const qs = urls[0].searchParams.get('qs') ?? '';
   expect(qs).toContain('(code_postal_ban:77700 OR code_postal_ban:75015)');
   expect(qs).not.toContain('code_insee_ban');
@@ -159,8 +159,9 @@ test('ADEME : pare-feu 403 sur code_postal_ban → repli sur code_insee_ban (com
     },
     () => searchDpeDetailed({ codesPostaux: ['77700'], consoEp: 148, emissionGes: 32 })
   );
-  expect(urls).toHaveLength(2);
-  const qs2 = urls[1].searchParams.get('qs') ?? '';
+  expect(urls).toHaveLength(4); // deux lectures sur code_postal_ban, puis les deux sur code_insee_ban
+  expect(urls[3].searchParams.get('qs')).toContain('code_insee_ban:');
+  const qs2 = urls[2].searchParams.get('qs') ?? '';
   expect(qs2).not.toContain('code_postal_ban');
   for (const insee of ['77018', '77111', '77132', '77268', '77449']) expect(qs2).toContain(`code_insee_ban:${insee}`);
   expect(result.usedInseeFallback).toBe(true);
@@ -198,7 +199,7 @@ test('ADEME : pagination par next au-delà de 2 000 lignes — toutes les pages 
       const after = Number(url.searchParams.get('after') ?? 0);
       return after === 0 ? page(0, 2000, 4500, true) : after === 2000 ? page(2000, 2000, 4500, true) : page(4000, 500, 4500, false);
     },
-    () => searchDpeDetailed({ codesPostaux: ['77700'], consoEp: 148, emissionGes: 32 })
+    () => searchDpeDetailed({ codesPostaux: ['77700'], consoEp: 148 })
   );
   expect(urls).toHaveLength(3);
   expect(urls[0].searchParams.get('size')).toBe('2000');
@@ -214,7 +215,7 @@ test('ADEME : au-delà du plafond de lecture, la liste est tronquée et le signa
       const after = Number(url.searchParams.get('after') ?? 0);
       return json({ total: 20000, results: Array.from({ length: 2000 }, (_, i) => line(after + i)), next: `https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines?after=${after + 2000}` });
     },
-    () => searchDpeDetailed({ codesPostaux: ['77700'], consoEp: 148, emissionGes: 32 })
+    () => searchDpeDetailed({ codesPostaux: ['77700'], consoEp: 148 })
   );
   expect(urls).toHaveLength(3); // pas une page de plus que le plafond
   expect(result.matches).toHaveLength(6000);

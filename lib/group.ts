@@ -87,16 +87,14 @@ export const MAX_TOP_ADDRESSES = 3;
  * date de l'annonce réduit la liste.
  */
 export function applyUniquenessRule(groups: CandidateGroup[]): { groups: CandidateGroup[]; demoted: boolean } {
-  // Les DPE d'immeuble sont hors règle : ni comptés, ni rétrogradés (ils ne disent pas quel appartement est le bon).
-  const top = groups.filter((g) => g.primary.level === 'tres_probable' && !g.primary.immeuble).length;
+  // Seules les correspondances DIRECTES de logements entrent dans la règle. Hors règle, ni comptés ni rétrogradés : les DPE
+  // d'immeuble (ils ne disent pas quel appartement est le bon) et les résultats obtenus par consommation recalculée.
+  const concerne = (g: CandidateGroup) => g.primary.level === 'tres_probable' && !g.primary.immeuble && !g.primary.consoRecalculee;
+  const top = groups.filter(concerne).length;
   if (top <= MAX_TOP_ADDRESSES) return { groups, demoted: false };
   const demote = (c: ScoredCandidate): ScoredCandidate => (c.level === 'tres_probable' ? { ...c, level: 'possible' } : c);
   return {
     demoted: true,
-    groups: groups.map((g) =>
-      g.primary.level === 'tres_probable' && !g.primary.immeuble
-        ? { ...g, primary: demote(g.primary), members: g.members.map(demote) }
-        : g
-    ),
+    groups: groups.map((g) => (concerne(g) ? { ...g, primary: demote(g.primary), members: g.members.map(demote) } : g)),
   };
 }

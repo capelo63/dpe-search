@@ -192,6 +192,9 @@ export const newSearchQuerySchema = z
     chercherToutMarseille: z.boolean().default(false),
     // Type de bien (facultatif) : maison ou appartement ; `null` / absent = peu importe (aucun filtre, comportement historique).
     typeBien: typeBienSchema.nullish().transform((v) => v ?? null),
+    // « Chercher dans tous les types », après une recherche « maison » sans résultat : aucun filtre de type, et les DPE
+    // d'immeuble filtrés sur leur surface totale.
+    typeElargi: z.boolean().optional(),
 
     // (c) Contraintes contexte — optionnelles, repliables dans le formulaire
     surfaceApprox: noisy(z.number().positive().optional()),

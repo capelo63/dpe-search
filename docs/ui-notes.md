@@ -186,6 +186,8 @@ Ouvre `?step=edition` : un seul écran avec tous les critères préremplis (cons
 
 ## Règle d'unicité et finitions (résultats trop optimistes)
 
+La règle ne porte que sur les correspondances **directes** : les résultats obtenus par consommation recalculée sont plafonnés à « Possible » (`NIVEAU_MAX_CONSO_RECALCULEE`), ni comptés ni rétrogradés. Ils comptent en revanche dans les « Possible » du titre (plus de 3 sans « Très probable » : « N adresses possibles »).
+
 - **« Très probable » seulement si au plus 3 adresses l'atteignent** (`applyUniquenessRule`, `lib/group.ts`, adresses distinctes, évaluée sur la liste affichée donc recalculée avec les filtres / la date). Au-delà, toutes passent « Possible » (ordre inchangé). Si plus de 3 adresses au meilleur niveau « Possible » : titre neutre « N adresses possibles » + bandeau « N adresses correspondent à tes critères. Ajoute l'arrondissement, la date du DPE, l'année ou l'étage pour les départager. » ; sous-titre limité à l'arrondissement.
 - Tous « Peu probable » : le sous-titre nomme les critères ; le bandeau « Aucun logement ne correspond à cette date / surface » n'est plus affiché.
 - Adresse sans numéro de voie : titre « Avenue Rampal (numéro non précisé) », phrase d'aide, marqueur de carte en pointillés (`data-approx`) et popup « Position approximative ».

@@ -61,7 +61,7 @@ export function readAndClearRechercheDraft(): RechercheDraft | null {
     const a = draft.resume?.answers;
     if (a) {
       // Brouillon non contrôlé : type de bien, codes postaux et libellés sont revalidés (valeur inconnue : écartée).
-      if ('typeBien' in a && !['', 'maison', 'appartement', 'peu-importe'].includes(String(a.typeBien))) delete a.typeBien;
+      if ('typeBien' in a && !['', 'maison', 'appartement', 'peu-importe', 'elargi-maison'].includes(String(a.typeBien))) delete a.typeBien;
       if ('codesPostaux' in a) {
         const c = a.codesPostaux;
         a.codesPostaux = Array.isArray(c) ? c.filter((x): x is string => typeof x === 'string' && /^\d{5}$/.test(x)).slice(0, 25) : [];

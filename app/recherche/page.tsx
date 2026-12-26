@@ -35,8 +35,12 @@ type StepId = 'recap' | 'edition' | 'typebien' | 'conso' | 'ges' | 'etage' | 'li
 const QUESTION_STEPS: StepId[] = ['typebien', 'conso', 'ges', 'etage', 'lieu', 'surface'];
 const stepIndexOf = (id: StepId) => QUESTION_STEPS.indexOf(id);
 
-/** Réponse à « Maison ou appartement ? » : '' = pas encore répondu ; « peu importe » = aucun filtre de type. */
-type TypeBienAnswer = '' | 'maison' | 'appartement' | 'peu-importe';
+/**
+ * Réponse à « Maison ou appartement ? » : '' = pas encore répondu ; « peu importe » = aucun filtre de type.
+ * « elargi-maison » : modification d'une recherche élargie depuis « maison » (tous les types, immeubles filtrés sur leur surface
+ * totale) ; aucun choix proposé ne le donne, et tout choix explicite le remplace.
+ */
+type TypeBienAnswer = '' | 'maison' | 'appartement' | 'peu-importe' | 'elargi-maison';
 
 type Answers = {
   conso: string;
@@ -88,7 +92,7 @@ function placeText(cp: string, lieux: Record<string, string>): string {
 }
 
 /** Une maison n'a ni étage, ni niveaux d'immeuble, ni lots : ces questions et champs n'existent pas. */
-const isHouse = (a: Pick<Answers, 'typeBien'>) => a.typeBien === 'maison';
+const isHouse = (a: Pick<Answers, 'typeBien'>) => a.typeBien === 'maison' || a.typeBien === 'elargi-maison';
 
 /**
  * Pré-remplissage "Modifier la recherche" (?queryId=xxx) : reconstruit l'état
@@ -96,7 +100,7 @@ const isHouse = (a: Pick<Answers, 'typeBien'>) => a.typeBien === 'maison';
  * (jamais d'UPDATE), l'historique garde donc trace de chaque tentative — même
  * principe que l'ancien formulaire une-page.
  */
-function answersFromQuery(query: SearchQuery): Answers {
+function answersFromQuery(query: SearchQuery, elargie = false): Answers {
   let surfaceApprox = '';
   let surfaceTolerancePct = '15';
   if (query.surfaceMin != null && query.surfaceMax != null) {
@@ -113,7 +117,7 @@ function answersFromQuery(query: SearchQuery): Answers {
     chercherToutMarseille: query.chercherToutMarseille,
     lieux: {},
     // Recherche d'avant le choix du type de bien : aucun filtre n'avait été appliqué.
-    typeBien: query.typeBien ?? 'peu-importe',
+    typeBien: query.typeBien ?? (elargie ? 'elargi-maison' : 'peu-importe'),
     surfaceApprox,
     surfaceTolerancePct,
     nbLotsMin: query.nbLotsMin != null ? String(query.nbLotsMin) : '',
@@ -176,6 +180,9 @@ function RechercheWizard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryIdParam = searchParams.get('queryId');
+  // « Modifier la recherche » depuis une recherche élargie : l'origine voyage dans l'adresse (elle n'est pas enregistrée en base).
+  const elargiParam = searchParams.get('elargi') === '1';
+  const queryString = queryIdParam ? `&queryId=${queryIdParam}${elargiParam ? '&elargi=1' : ''}` : '';
   const rawStep = searchParams.get('step');
   // Ancien nom de l'étape « Où est le bien ? » : les liens enregistrés continuent de fonctionner.
   const stepParam = (rawStep === 'quartier' ? 'lieu' : rawStep) as StepId | null;
@@ -213,7 +220,7 @@ function RechercheWizard() {
           return body as SearchQuery;
         })
         .then((query) => {
-          if (!cancelled) setAnswers(answersFromQuery(query));
+          if (!cancelled) setAnswers(answersFromQuery(query, elargiParam));
         })
         .catch((err: Error) => {
           if (!cancelled) setSubmitError(`Recherche introuvable : ${messageAffichable(err)}`);
@@ -311,7 +318,7 @@ function RechercheWizard() {
     if (stepParam || !initialized || initialStepPinned.current) return;
     initialStepPinned.current = true;
     const initialStep = initialStepFor();
-    router.replace(`/recherche?step=${initialStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
+    router.replace(`/recherche?step=${initialStep}${queryString}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepParam, initialized, hasDraft, answers, queryIdParam, router]);
 
@@ -331,7 +338,7 @@ function RechercheWizard() {
   const realQuestionSteps = QUESTION_STEPS.filter((s) => !preAnsweredStepsRef.current?.has(s) && !(s === 'etage' && isHouse(answers)));
 
   function goTo(nextStep: StepId) {
-    router.push(`/recherche?step=${nextStep}${queryIdParam ? `&queryId=${queryIdParam}` : ''}`);
+    router.push(`/recherche?step=${nextStep}${queryString}`);
   }
 
   /** `override` : réponses à jour quand l'appel suit immédiatement un changement (le rendu n'a pas encore eu lieu). */
@@ -387,6 +394,7 @@ function RechercheWizard() {
       typeBien: answers.typeBien === 'maison' || answers.typeBien === 'appartement' ? answers.typeBien : null,
       surfaceApprox: answers.surfaceApprox,
       surfaceTolerancePct: answers.surfaceTolerancePct,
+      typeElargi: answers.typeBien === 'elargi-maison' ? true : undefined,
       nbLotsMin: isHouse(answers) ? '' : answers.nbLotsMin,
       nbLotsMax: isHouse(answers) ? '' : answers.nbLotsMax,
       anneeConstruction: answers.anneeConstruction,
@@ -479,6 +487,7 @@ function RechercheWizard() {
         }
       }
       const shortlistParams = new URLSearchParams();
+      if (parsed.data.typeElargi) shortlistParams.set('elargi', '1');
       if (Number.isFinite(total) && total > MAX_ADDRESSES) shortlistParams.set('total', String(total));
       if (Array.isArray(body.degraded)) {
         const lost = [body.degraded.includes('energieFinale') && 'energie', body.degraded.includes('nbNiveaux') && 'niveaux', body.degraded.includes('portee') && 'portee'].filter(Boolean);
@@ -1425,6 +1434,11 @@ function EditStep({
               />
             ))}
           </div>
+          {answers.typeBien === 'elargi-maison' && (
+            <p data-testid="edit-elargie" className="mt-2 text-sm text-muted-foreground">
+              {COPY.empty.elargieModifier}
+            </p>
+          )}
           {fieldErrors.typeBien && <p className="mt-2 text-sm text-destructive">{fieldErrors.typeBien}</p>}
         </fieldset>
 

@@ -92,7 +92,7 @@ test('requête ADEME : une seule requête en fenêtre de lecture [n − 0,5 ; n 
   }) as typeof fetch;
   try {
     await searchDpe({ codesPostaux: [], chercherToutMarseille: true, consoEp: 172, emissionGes: 26 });
-    expect(urls).toHaveLength(1); // aucun repli conditionnel
+    expect(urls).toHaveLength(2); // la lecture directe et celle des consommations à recalculer, aucun repli conditionnel
     const qs = new URL(urls[0]).searchParams.get('qs') ?? '';
     expect(qs).toContain('conso_5_usages_par_m2_ep:[171.499 TO 173}');
     expect(qs).toContain('emission_ges_5_usages_par_m2:[25.499 TO 27}');

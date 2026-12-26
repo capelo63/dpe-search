@@ -148,3 +148,10 @@ test('rn : nombre de niveaux — aller-retour, bornes 1..60, falsification rejet
   for (const v of ['0', '61', 'x', '5.5', '100']) expect(parseCriteria(P(`rc=177&rn=${v}`), TODAY), v).toBeNull();
   expect(cleanRechercheNext('/recherche?rc=177&rn=6&evil=1')).toBe('/recherche?rc=177&rn=6');
 });
+
+test('recherche élargie depuis « maison » : l’origine survit à la reprise après connexion', () => {
+  const q = criteriaQuery({ conso: '311', ges: '13', etage: '2', codesPostaux: ['13004'], chercherToutMarseille: false, typeBien: 'elargi-maison', surfaceApprox: '88', anneeConstruction: '', dateDpe: '' });
+  const c = parseCriteria(new URLSearchParams(q));
+  expect(c?.typeBien).toBe('elargi-maison');
+  expect(c?.etage).toBeUndefined();
+});

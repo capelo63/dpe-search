@@ -813,3 +813,25 @@ test('recherche : corps trop gros refusé (413) et liste de codes trop longue (4
   const statut = await request.patch('/api/candidates/abc/status', { data: { status: 'ecarte', bourrage: 'x'.repeat(5000) } });
   expect(statut.status()).toBe(413);
 });
+
+test('élargissement : la recherche sans résultat est remboursée, l’élargie ne compte que si elle trouve un candidat', async ({ request, context }) => {
+  const u = await sub(context);
+  const maison = { consoEp: 311, emissionGes: 13, codesPostaux: ['13004'], surfaceApprox: 88, surfaceTolerancePct: 15, typeBien: 'maison' };
+  const vide = await search(request, maison);
+  expect(vide.body.candidateCount).toBe(0);
+  expect(vide.body.decompte).toBe(false);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+  // Élargie mais toujours sans résultat : non décomptée.
+  const rien = await search(request, { ...maison, typeBien: null, typeElargi: true, consoEp: 9999 });
+  expect(rien.body.candidateCount).toBe(0);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(0);
+  const trouve = await search(request, { ...maison, typeBien: null, typeElargi: true });
+  expect(trouve.body.candidateCount).toBeGreaterThan(0);
+  expect(trouve.body.decompte).toBe(true);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+  // « Modifier la recherche » d'une recherche élargie (surface changée) : modification gratuite, comme avant.
+  const modifiee = await search(request, { ...maison, typeBien: null, typeElargi: true, surfaceApprox: 90 });
+  expect(modifiee.body.candidateCount).toBeGreaterThan(0);
+  expect(modifiee.body.gratuite).toBe(true);
+  expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+});
