@@ -11,6 +11,7 @@ import { setCapturePreview } from '@/lib/capture/session';
 import { extractedToDraft } from '@/lib/capture/to-draft';
 import { hasAnyField } from '@/lib/capture/types';
 import { CaptureHelp } from '@/components/CaptureHelp';
+import { QuotaEpuise } from '@/components/QuotaEpuise';
 import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { COPY } from '@/lib/copy';
@@ -44,9 +45,20 @@ function imageFromClipboard(e: { clipboardData: DataTransfer | null }): File | n
  * Interaction « champ de collage » : zone → aperçu (miniature locale) → pause → analyse
  * automatique → récap. « Changer d'image » annule proprement la lecture à tout moment.
  */
-export function HomeHero({ quotaEpuise = null }: { isAuthenticated?: boolean; quotaEpuise?: { limite: number; renouvellement: string | null } | null }) {
-  // Quota épuisé (compte connecté, calculé par le serveur) : la zone de dépôt est grisée et inactive, le message prend sa place.
-  const inactif = quotaEpuise !== null;
+/** Attente maximale de la vérification du quota avant de lire une image : au-delà, on lit (le serveur reste seul juge). */
+const ATTENTE_QUOTA_MS = 2000;
+
+type Epuisement = { limite: number; renouvellement: string | null };
+
+export function HomeHero({ isAuthenticated = false, quotaEpuise = null }: { isAuthenticated?: boolean; quotaEpuise?: Epuisement | null }) {
+  // Quota épuisé (compte connecté) : la zone de dépôt est grisée et inactive, le message prend sa place. Calculé par le serveur au
+  // chargement, puis revérifié dans le navigateur : un accueil resté ouvert ou revu par « retour » peut être périmé.
+  const [verifie, setVerifie] = useState<Epuisement | null | undefined>(undefined);
+  const epuisement = verifie === undefined ? quotaEpuise : verifie;
+  const inactif = epuisement !== null;
+  const verification = useRef<Promise<boolean>>(Promise.resolve(false));
+  const serveurEpuise = useRef(quotaEpuise !== null);
+  serveurEpuise.current = quotaEpuise !== null;
   const router = useRouter();
   const [showHelp, setShowHelp] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -76,6 +88,37 @@ export function HomeHero({ quotaEpuise = null }: { isAuthenticated?: boolean; qu
       window.history.replaceState(null, '', '/');
     }
   }, []);
+
+  /** Relit le quota (compte connecté seulement). `true` : épuisé. Lecture impossible : `false`, rien ne change. */
+  const verifierQuota = useCallback(async (): Promise<boolean> => {
+    if (!isAuthenticated) return false;
+    try {
+      const r = await fetch('/api/quota', { cache: 'no-store', signal: AbortSignal.timeout(ATTENTE_QUOTA_MS) });
+      const q = r.ok ? (await r.json())?.recherches : null;
+      if (!q || typeof q.restantes !== 'number') return false;
+      const epuise = q.restantes === 0;
+      setVerifie(epuise ? { limite: q.limite, renouvellement: q.renouvellement } : null);
+      // Le reste de la page (« Il te reste … ») vient du serveur : on la rafraîchit si elle dit le contraire.
+      if (epuise !== serveurEpuise.current) router.refresh();
+      return epuise;
+    } catch {
+      return false;
+    }
+  }, [isAuthenticated, router]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const relire = () => {
+      if (document.visibilityState === 'visible') verification.current = verifierQuota();
+    };
+    relire();
+    document.addEventListener('visibilitychange', relire);
+    window.addEventListener('focus', relire);
+    return () => {
+      document.removeEventListener('visibilitychange', relire);
+      window.removeEventListener('focus', relire);
+    };
+  }, [isAuthenticated, verifierQuota]);
 
   /** Annule tout travail en cours : minuteur, lecture OCR (worker terminé), résultats tardifs ignorés. */
   const cancelWork = useCallback(() => {
@@ -144,12 +187,13 @@ export function HomeHero({ quotaEpuise = null }: { isAuthenticated?: boolean; qu
       releaseUrl();
       setNoClipboardImage(false);
       fileRef.current = file;
+      verification.current = verifierQuota(); // en parallèle de l'aperçu : aucune lecture si le quota vient de s'épuiser
       urlRef.current = URL.createObjectURL(file);
       setThumb(urlRef.current);
       setPhase({ kind: 'loading' });
       setAnnounce(COPY.capture.liveReceived);
     },
-    [cancelWork, releaseUrl]
+    [cancelWork, releaseUrl, verifierQuota]
   );
 
   /** La miniature est décodée (ou illisible : l'analyse produira alors l'erreur de format) : pause, puis analyse. */
@@ -159,8 +203,10 @@ export function HomeHero({ quotaEpuise = null }: { isAuthenticated?: boolean; qu
     setPhase((p) => (p.kind === 'loading' ? { kind: 'ready' } : p));
     const myJob = job.current;
     if (pauseTimer.current) clearTimeout(pauseTimer.current);
-    pauseTimer.current = setTimeout(() => {
+    pauseTimer.current = setTimeout(async () => {
       pauseTimer.current = null;
+      if (job.current !== myJob) return;
+      if (await verification.current) return; // quota épuisé : l'image n'est pas lue
       if (job.current !== myJob) return;
       if (debug) {
         setDebugFile(file);
@@ -181,6 +227,17 @@ export function HomeHero({ quotaEpuise = null }: { isAuthenticated?: boolean; qu
     setDebugFile(null);
     requestAnimationFrame(() => zoneRef.current?.focus());
   }
+
+  // Quota épuisé alors qu'une image est en cours : lecture annulée, aperçu retiré.
+  useEffect(() => {
+    if (!inactif) return;
+    cancelWork();
+    releaseUrl();
+    fileRef.current = null;
+    setThumb(null);
+    setDebugFile(null);
+    setPhase({ kind: 'idle' });
+  }, [inactif, cancelWork, releaseUrl]);
 
   // Collage hors de la zone (Ctrl/Cmd+V n'importe où sur la page) : on n'intercepte que les images.
   useEffect(() => {
@@ -275,7 +332,7 @@ export function HomeHero({ quotaEpuise = null }: { isAuthenticated?: boolean; qu
         />
         )}
 
-        {inactif && quotaEpuise ? (
+        {epuisement ? (
           <>
             <div
               data-testid="capture-dropzone"
@@ -286,14 +343,7 @@ export function HomeHero({ quotaEpuise = null }: { isAuthenticated?: boolean; qu
             >
               <p className="text-base font-bold text-ink">{COPY.capture.zoneText}</p>
             </div>
-            <p data-testid="home-quota-epuise" role="status" className="mt-4 rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
-              {COPY.quota.epuisees(quotaEpuise.limite, quotaEpuise.renouvellement)}
-            </p>
-            <div className="mt-3">
-              <Button href="/historique" className="w-full">
-                {COPY.quota.voirMesRecherches}
-              </Button>
-            </div>
+            <QuotaEpuise testId="home-quota-epuise" limite={epuisement.limite} renouvellement={epuisement.renouvellement} />
           </>
         ) : !hasImage ? (
           <>

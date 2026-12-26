@@ -126,3 +126,9 @@ Alertes (une fois par jour) : lignes `portee = 'bdnb_alerte'` (`cle = 'seuil'` �
 - `tests/quotas-schema.spec.ts` : contenu de la migration, lecture de la clé service, limites ; et, si `QUOTAS_PG_URL` pointe vers
   un PostgreSQL **jetable** (rôles `anon`, `authenticated`, `service_role` créés, migration appliquée), les fonctions SQL réelles :
   concurrence, remboursement, bascule de mois à Paris, droits.
+
+## Quota épuisé : annoncé dès le début
+
+- Accueil : zone de dépôt inactive et message (date de retour, modifications gratuites). Calculé au chargement par le serveur, puis revérifié dans le navigateur (retour sur l'onglet, « précédent », et avant de lire une image).
+- `/recherche` : bandeau dès l'arrivée, sans bloquer le formulaire (une relance peut être gratuite). « Modifier la recherche » garde son propre message.
+- Le serveur reste seul juge (`POST /api/queries`).
