@@ -86,6 +86,8 @@ zone (communes / codes postaux), la consommation, les émissions de GES ou le ty
 collage), le message de renouvellement la remplace dans la carte avec un bouton « Voir mes recherches », et le lien de saisie
 manuelle disparaît. « Mes recherches » : « Nouvelle recherche » est grisé, avec la même explication.
 
+Annoncé dès le début : sur l'accueil, l'état calculé par le serveur est revérifié dans le navigateur (retour sur l'onglet, « précédent », et avant de lire une image) ; sur `/recherche`, un bandeau s'affiche dès l'arrivée sans bloquer le formulaire (une relance peut être gratuite). Le serveur reste seul juge (`POST /api/queries`).
+
 ## Conception
 
 - `dpe_compteur(portee, cle, periode, valeur, mis_a_jour)`, clé primaire `(portee, cle, periode)`. RLS activée, **aucune policy**,
@@ -126,9 +128,3 @@ Alertes (une fois par jour) : lignes `portee = 'bdnb_alerte'` (`cle = 'seuil'` �
 - `tests/quotas-schema.spec.ts` : contenu de la migration, lecture de la clé service, limites ; et, si `QUOTAS_PG_URL` pointe vers
   un PostgreSQL **jetable** (rôles `anon`, `authenticated`, `service_role` créés, migration appliquée), les fonctions SQL réelles :
   concurrence, remboursement, bascule de mois à Paris, droits.
-
-## Quota épuisé : annoncé dès le début
-
-- Accueil : zone de dépôt inactive et message (date de retour, modifications gratuites). Calculé au chargement par le serveur, puis revérifié dans le navigateur (retour sur l'onglet, « précédent », et avant de lire une image).
-- `/recherche` : bandeau dès l'arrivée, sans bloquer le formulaire (une relance peut être gratuite). « Modifier la recherche » garde son propre message.
-- Le serveur reste seul juge (`POST /api/queries`).
