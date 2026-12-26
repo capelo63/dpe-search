@@ -64,6 +64,8 @@ function splitBars(words: OcrWord[]): OcrWord[] {
       t = t.slice(0, -1) + '|';
       glued = true;
     }
+    // « 0| » : le dernier chiffre de « 310 » détaché et collé au trait du cadre (boîte à la hauteur du trait) : même cas.
+    if (/^\d[|¦]$/.test(t)) glued = true;
     if (t.length > 1 && /\d[|¦]\d|[|¦]$|^[|¦]/.test(t)) {
       const total = t.length;
       let i = 0;
@@ -1162,7 +1164,16 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
     out.lieuCandidats = [...byCp.entries()].slice(0, 6).map(([codePostal, noms]) => ({ codePostal, noms: [...noms].slice(0, 8) }));
   }
   if (out.consoKwh != null && out.gesKg != null && out.consoKwh <= out.gesKg) {
-    out.reliability.consoKwh = out.reliability.gesKg = 'repli';
+    // Chaque passe peut être cohérente seule et la paire fusionnée ne plus l'être : une valeur sans aucune unité lue est alors
+    // refusée (« non lu » vaut mieux qu'une fausse valeur).
+    for (const f of ['consoKwh', 'gesKg'] as const) {
+      const i = decisions.findIndex((d) => d.field === f);
+      if (!/aucune lecture ancrée/.test(decisions[i].why)) continue;
+      out[f] = null;
+      out.reliability[f] = 'absent';
+      decisions[i] = { ...decisions[i], value: null, reliability: 'absent', why: `${decisions[i].why} ; refusé : sans unité lue, et consommation ≤ GES` };
+    }
+    if (out.consoKwh != null && out.gesKg != null) out.reliability.consoKwh = out.reliability.gesKg = 'repli';
   }
   const pass = used.size === 2 ? '1+2' : used.has(2) ? '2' : '1';
   return { extracted: ExtractedDpeSchema.parse(out), decisions, pass };
