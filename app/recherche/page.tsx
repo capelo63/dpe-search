@@ -21,6 +21,7 @@ import { COPY, districtLabel, dpeDateWarning } from '@/lib/copy';
 import { erreursSaisie, messageAffichable } from '@/lib/erreurs-saisie';
 import { WELCOME_FLAG } from '@/lib/welcome';
 import { critereCout, useCoutRecherche, useQuota } from '@/lib/use-quota';
+import { QuotaEpuise } from '@/components/QuotaEpuise';
 import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-criteria';
 
 // Ordre des questions du parcours (brief refonte UI) — "typebien" (maison ou
@@ -206,6 +207,8 @@ function RechercheWizard() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [initialized, setInitialized] = useState(false);
+  // Quota du mois (compte connecté ; `null` pour un visiteur) : épuisé, il est annoncé dès l'arrivée, avant toute saisie.
+  const quotaArrivee = useQuota();
 
   // Montage : soit pré-remplissage depuis ?queryId (modifier une recherche),
   // soit depuis le brouillon collé sur / (lib/recherche-draft.ts), soit
@@ -556,6 +559,13 @@ function RechercheWizard() {
       {step === 'details' && (
         <div className="mt-6">
           <ProgressBar step={totalQuestions} total={totalQuestions} label="Dernière étape" />
+        </div>
+      )}
+
+      {/* « Modifier la recherche » a son propre message, selon que la relance est gratuite ou non. */}
+      {quotaArrivee && quotaArrivee.restantes === 0 && step !== 'edition' && step !== 'reprise' && (
+        <div className="mt-4">
+          <QuotaEpuise testId="recherche-quota-epuise" limite={quotaArrivee.limite} renouvellement={quotaArrivee.renouvellement} />
         </div>
       )}
 

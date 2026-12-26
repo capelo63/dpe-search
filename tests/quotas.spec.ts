@@ -144,7 +144,7 @@ test('passage au mois suivant (horloge simulée, fuseau de Paris) : le quota est
   expect(refus.body.code).toBe('quota_epuise');
   expect(refus.body.renouvellement).toBe('2026-12-31T23:00:00.000Z'); // 1er janvier 00:00, heure de Paris
   await page.goto('/');
-  await expect(page.getByTestId('home-quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er janvier.');
+  await expect(page.getByTestId('home-quota-epuise')).toContainText('Tu as utilisé tes 5 recherches gratuites de ce mois-ci. Elles reviennent le 1er janvier.');
 
   // 31 décembre 23 h 59 à Paris vs 1er janvier 00 h 00 : trente secondes plus tard, nouveau mois
   await cmd(request, { clock: '2026-12-31T23:00:30Z' });
@@ -361,7 +361,7 @@ test('écran « On a lu ça sur ta capture » : message sous le bouton ; derniè
   await cmd(request, { clock: '2026-12-10T12:00:00Z' });
   await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
   await seedRecap(page);
-  await expect(page.getByTestId('quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er janvier.');
+  await expect(page.getByTestId('quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites de ce mois-ci. Elles reviennent le 1er janvier.');
   await expect(page.getByTestId('quota-recap')).toHaveCount(0);
   await expect(page.getByRole('button', { name: "C'est bon" })).toHaveCount(0);
 });
@@ -638,7 +638,7 @@ test('accueil à 0 : zone de dépôt grisée et inactive, message dans la carte,
   const zone = page.getByTestId('capture-dropzone');
   await expect(zone).toHaveAttribute('aria-disabled', 'true');
   await expect(zone).not.toHaveAttribute('tabindex', /.*/);
-  await expect(page.getByTestId('home-quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er janvier.');
+  await expect(page.getByTestId('home-quota-epuise')).toContainText('Tu as utilisé tes 5 recherches gratuites de ce mois-ci. Elles reviennent le 1er janvier.');
   await expect(page.getByRole('link', { name: 'Voir mes recherches' })).toHaveAttribute('href', '/historique');
   await expect(page.getByTestId('capture-file')).toHaveCount(0);
   await expect(page.getByTestId('capture-pick')).toHaveCount(0);
@@ -661,7 +661,7 @@ test('« Mes recherches » à 0 : « Nouvelle recherche » grisé avec l’expli
   await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: 5 } });
   await page.goto('/historique');
   await expect(page.getByRole('heading', { name: 'Mes recherches' })).toBeVisible();
-  await expect(page.getByTestId('historique-quota-epuise')).toContainText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er ');
+  await expect(page.getByTestId('historique-quota-epuise')).toContainText('Tu as utilisé tes 5 recherches gratuites de ce mois-ci. Elles reviennent le 1er ');
   await expect(page.getByRole('button', { name: 'Nouvelle recherche' })).toBeDisabled();
   await expect(page.getByRole('link', { name: 'Nouvelle recherche' })).toHaveCount(0);
   expect((await request.get('/api/queries/history?limit=10')).status()).toBe(200); // l'historique reste accessible
@@ -695,7 +695,7 @@ test('écran de confirmation : « modification gratuite » (bouton actif même �
 
   // Modifier la consommation (autre signature) : retour au message de renouvellement, bouton remplacé.
   await page.getByTestId('recap-conso').getByRole('textbox').fill('162');
-  await expect(page.getByTestId('quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites. Elles reviennent le 1er janvier.');
+  await expect(page.getByTestId('quota-epuise')).toHaveText('Tu as utilisé tes 5 recherches gratuites de ce mois-ci. Elles reviennent le 1er janvier.');
   await expect(page.getByRole('button', { name: "C'est bon" })).toHaveCount(0);
   await expect(page.getByTestId('quota-gratuit')).toHaveCount(0);
   // Retour à la valeur d'origine : de nouveau gratuit.
@@ -834,4 +834,157 @@ test('élargissement : la recherche sans résultat est remboursée, l’élargie
   expect(modifiee.body.candidateCount).toBeGreaterThan(0);
   expect(modifiee.body.gratuite).toBe(true);
   expect(await valeur(request, 'recherche_mois', u)).toBe(1);
+});
+
+// ------------------------------------------------------------------------------------------------ Quota épuisé annoncé dès le début
+
+const MESSAGE_EPUISE = 'Tu as utilisé tes 5 recherches gratuites de ce mois-ci. Elles reviennent le 1er janvier.';
+const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** Recherches du mois : `n` utilisées, à une date fixe (retour le 1er janvier). */
+async function utilisees(request: APIRequestContext, u: string, n: number) {
+  await cmd(request, { clock: '2026-12-10T12:00:00Z' });
+  await cmd(request, { set: { portee: 'recherche_mois', cle: u, valeur: n } });
+}
+const collerHorsZone = (page: Page) =>
+  page.evaluate((b64png) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64png), (c) => c.charCodeAt(0))], 'a.png', { type: 'image/png' }));
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, cancelable: true }));
+  }, PNG_1PX.toString('base64'));
+const pret = (page: Page) =>
+  page.waitForFunction(() => {
+    const z = document.querySelector('[data-testid=capture-dropzone]');
+    return !!z && Object.keys(z).some((k) => k.startsWith('__reactProps'));
+  });
+/** Le moteur de lecture n'est chargé que si une image est lue. */
+function lectures(page: Page): string[] {
+  const vues: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/ocr/')) vues.push(r.url());
+  });
+  return vues;
+}
+
+async function accueilInactif(page: Page) {
+  await expect(page.getByTestId('home-quota-epuise')).toContainText(MESSAGE_EPUISE);
+  await expect(page.getByTestId('home-quota-epuise')).toContainText('modifier gratuitement une recherche déjà décomptée');
+  await expect(page.getByTestId('capture-dropzone')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('capture-file')).toHaveCount(0);
+  await expect(page.getByTestId('capture-pick')).toHaveCount(0);
+  await expect(page.getByText('Je saisis les valeurs moi-même')).toHaveCount(0);
+  await expect(page.getByTestId('home-quota')).toHaveCount(0);
+}
+
+test('quota non épuisé : accueil actif, aucun message sur l’accueil ni sur /recherche', async ({ page, request, context }) => {
+  await utilisees(request, await sub(context), 4);
+  await page.goto('/');
+  await expect(page.getByTestId('capture-file')).toHaveCount(1);
+  await expect(page.getByText('Je saisis les valeurs moi-même')).toBeVisible();
+  await expect(page.getByTestId('home-quota-epuise')).toHaveCount(0);
+  const quota = page.waitForResponse('**/api/quota');
+  await page.goto('/recherche');
+  await quota;
+  await expect(page.getByTestId('type-maison')).toBeVisible();
+  await expect(page.getByTestId('recherche-quota-epuise')).toHaveCount(0);
+});
+
+for (const [nom, chemin] of [
+  ['accès direct', async (page: Page) => void (await page.goto('/recherche'))],
+  ['« Essayer maintenant » de l’accueil', async (page: Page) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Essayer maintenant' }).click();
+  }],
+  ['bouton de « Comment ça marche »', async (page: Page) => {
+    await page.goto('/comment-ca-marche');
+    await page.locator('main a[href="/recherche"]').click();
+  }],
+] as const) {
+  test(`quota épuisé, /recherche (${nom}) : annoncé avant toute saisie`, async ({ page, request, context }) => {
+    await utilisees(request, await sub(context), 5);
+    await chemin(page);
+    await expect(page.getByTestId('recherche-quota-epuise')).toContainText(MESSAGE_EPUISE);
+    await expect(page.getByTestId('recherche-quota-epuise').getByRole('link', { name: 'Voir mes recherches' })).toHaveAttribute('href', '/historique');
+    await expect(page.getByTestId('type-maison')).toBeVisible();
+  });
+}
+
+test('quota épuisé, accueil : « Nouvelle annonce » depuis les résultats arrive sur la zone inactive', async ({ page, request, context }) => {
+  const u = await sub(context);
+  const vide = await search(request, SANS_RESULTAT);
+  await utilisees(request, u, 5);
+  await page.goto(`/shortlist/${vide.body.queryId}`);
+  await page.getByRole('link', { name: 'Nouvelle annonce' }).or(page.getByRole('button', { name: 'Nouvelle annonce' })).click();
+  await accueilInactif(page);
+});
+
+for (const [nom, deposer] of [
+  ['collage hors de la zone', collerHorsZone],
+  ['collage dans la zone', async (page: Page) => {
+    await page.getByTestId('capture-dropzone').evaluate((z, b64png) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([Uint8Array.from(atob(b64png), (c) => c.charCodeAt(0))], 'a.png', { type: 'image/png' }));
+      z.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, PNG_1PX.toString('base64'));
+  }],
+  ['dépôt', async (page: Page) => {
+    await page.getByTestId('capture-dropzone').evaluate((z, b64png) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([Uint8Array.from(atob(b64png), (c) => c.charCodeAt(0))], 'a.png', { type: 'image/png' }));
+      z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, PNG_1PX.toString('base64'));
+  }],
+  ['« ou choisis un fichier »', async (page: Page) => {
+    await page.getByTestId('capture-file').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG_1PX });
+  }],
+] as const) {
+  test(`quota épuisé pendant que l’accueil est affiché (${nom}) : l’image n’est pas lue, la zone devient inactive`, async ({ page, request, context }) => {
+    const u = await sub(context);
+    await utilisees(request, u, 4);
+    const vues = lectures(page);
+    await page.goto('/');
+    await pret(page);
+    await expect(page.getByTestId('home-quota')).toBeVisible();
+    await utilisees(request, u, 5);
+    await deposer(page);
+    await accueilInactif(page);
+    await page.waitForTimeout(1000);
+    expect(vues).toEqual([]);
+    await expect(page).toHaveURL(/\/$/);
+  });
+}
+
+test('quota épuisé après coup : le retour sur l’onglet ou par « précédent » met l’accueil à jour', async ({ page, request, context }) => {
+  const u = await sub(context);
+  await utilisees(request, u, 4);
+  await page.goto('/');
+  await pret(page);
+  await utilisees(request, u, 5);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await accueilInactif(page);
+
+  await utilisees(request, u, 4);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Mes recherches' }).first().click();
+  await page.waitForURL(/historique/);
+  await utilisees(request, u, 5);
+  await page.goBack();
+  await accueilInactif(page);
+});
+
+test('quota épuisé : modification gratuite possible ; résultats, « Garder », « Écarter » et affinage restent utilisables', async ({ page, request, context }) => {
+  const u = await sub(context);
+  const a = await search(request, FIGARO);
+  await utilisees(request, u, 5);
+  await page.goto(`/recherche?queryId=${a.body.queryId}`);
+  await expect(page.getByTestId('quota-gratuit')).toBeVisible();
+  await expect(page.getByTestId('recherche-quota-epuise')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Relancer la recherche' }).click();
+  await page.waitForURL(/\/shortlist\//);
+  await expect(page.getByTestId('result-card').first()).toBeVisible();
+  expect(await valeur(request, 'recherche_mois', u)).toBe(5);
+  const carte = page.getByTestId('result-card').first();
+  await expect(carte.getByRole('button', { name: 'Garder' })).toBeEnabled();
+  await expect(carte.getByRole('button', { name: 'Écarter' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /Affiner avec les données du bâtiment/ })).toBeEnabled();
 });

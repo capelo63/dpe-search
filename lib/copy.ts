@@ -6,7 +6,7 @@
 // propose des adresses probables.
 
 import { BIG_CITIES, bigCityOf } from './arrondissements';
-import { formatRenouvellement } from './quota-format';
+import { formatRenouvellement, premierDuMoisSuivant } from './quota-format';
 
 export const COPY = {
   // Adresse e-mail temporaire (lib/domaines-jetables.ts) : connexion et lancement d'une recherche.
@@ -15,8 +15,10 @@ export const COPY = {
   // Quotas : recherches gratuites du mois civil (Europe/Paris) et affinages (lib/limites.ts, docs/quotas.md).
   quota: {
     restantes: (n: number) => `Il te reste ${n} recherche${n > 1 ? 's' : ''} gratuite${n > 1 ? 's' : ''} ce mois-ci.`,
+    // Date de retour : 1er du mois suivant, mois civil de Paris (fournie par la base ; repli d'affichage si elle manque).
     epuisees: (limite: number, renouvellement: string | null) =>
-      `Tu as utilisé tes ${limite} recherches gratuites.${renouvellement ? ` Elles reviennent le ${formatRenouvellement(renouvellement)}.` : ''}`,
+      `Tu as utilisé tes ${limite} recherches gratuites de ce mois-ci. Elles reviennent le ${formatRenouvellement(renouvellement ?? premierDuMoisSuivant())}.`,
+    modificationsPossibles: 'Tu peux toujours modifier gratuitement une recherche déjà décomptée ce mois-ci.',
     recapUtilise: (n: number) =>
       `Cette recherche utilisera 1 de tes ${n} recherches gratuites restantes. Elle n'est décomptée que si on trouve au moins une adresse.`,
     modificationGratuite: (n: number) =>

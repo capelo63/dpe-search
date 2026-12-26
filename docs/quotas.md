@@ -83,8 +83,10 @@ zone (communes / codes postaux), la consommation, les émissions de GES ou le ty
 
 À 0, la nouvelle recherche est refusée, mais l'historique, les cartes, les statuts et « Modifier la recherche » (quand le coût est
 0) restent pleinement utilisables. Accueil : la zone de dépôt est grisée et inactive (`aria-disabled`, ni clic, ni dépôt, ni
-collage), le message de renouvellement la remplace dans la carte avec un bouton « Voir mes recherches », et le lien de saisie
+collage), le message de renouvellement la remplace dans la carte avec un lien « Voir mes recherches », et le lien de saisie
 manuelle disparaît. « Mes recherches » : « Nouvelle recherche » est grisé, avec la même explication.
+
+Annoncé dès le début : sur l'accueil, l'état calculé par le serveur est revérifié dans le navigateur (retour sur l'onglet, « précédent », et avant de lire une image) ; sur `/recherche`, un bandeau s'affiche dès l'arrivée sans bloquer le formulaire (une relance peut être gratuite). Le serveur reste seul juge (`POST /api/queries`).
 
 ## Conception
 
