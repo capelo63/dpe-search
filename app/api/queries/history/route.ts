@@ -6,6 +6,7 @@ import { placeLabels } from '@/lib/places';
 import type { CandidateStatus, SearchQuery } from '@/types/dpe';
 import { HISTORIQUE_DECALAGE_MAX } from '@/lib/bornes';
 import { apiError, logServerError } from '@/lib/api-error';
+import { compterParAdresse, type LigneStatut } from '@/lib/historique-compte';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -19,6 +20,7 @@ const querySchema = z
 
 export type HistoryEntry = {
   query: SearchQuery;
+  /** Nombre d'adresses (et non de diagnostics) ; `statusCounts` les répartit par statut. */
   candidateCount: number;
   statusCounts: Partial<Record<CandidateStatus, number>>;
   /** Libellé du lieu (« Tout Marseille », « 75015 Paris 15e »…), d'après la table des communes ; absent : codes postaux bruts. */
@@ -86,11 +88,11 @@ export async function GET(request: Request) {
   }
 
   const ids = (queryRows ?? []).map((r) => r.id as string);
-  const statusByQuery = new Map<string, Partial<Record<CandidateStatus, number>>>();
+  let statusByQuery = new Map<string, Partial<Record<CandidateStatus, number>>>();
   if (ids.length > 0) {
     const { data: candidateRows, error: candidatesError } = await supabase
       .from('dpe_candidate')
-      .select('query_id, status')
+      .select('query_id, status, identifiant_ban, adresse, latitude, longitude')
       .in('query_id', ids);
 
     if (candidatesError) {
@@ -98,12 +100,8 @@ export async function GET(request: Request) {
       return apiError('indisponible', 500);
     }
 
-    for (const row of candidateRows ?? []) {
-      const counts = statusByQuery.get(row.query_id) ?? {};
-      const status = row.status as CandidateStatus;
-      counts[status] = (counts[status] ?? 0) + 1;
-      statusByQuery.set(row.query_id, counts);
-    }
+    // Comptes par adresse, pas par diagnostic (lib/historique-compte.ts).
+    statusByQuery = compterParAdresse((candidateRows ?? []) as LigneStatut[]);
   }
 
   const entries: HistoryEntry[] = (queryRows ?? []).map((row) => {

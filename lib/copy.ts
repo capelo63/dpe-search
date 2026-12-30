@@ -13,6 +13,16 @@ export const COPY = {
   adresseNonAcceptee: 'Les adresses e-mail temporaires ne sont pas acceptées. Utilise une adresse durable : ta boîte habituelle ou un service de redirection convient.',
 
   // Quotas : recherches gratuites du mois civil (Europe/Paris) et affinages (lib/limites.ts, docs/quotas.md).
+  /** « Mes recherches » : ligne de comptes d'une recherche, par adresse. */
+  historique: {
+    adresses: (n: number) => `${n} adresse${n !== 1 ? 's' : ''}`,
+    statut: {
+      a_verifier: (n: number) => `${n} à vérifier`,
+      visite: (n: number) => `${n} à visiter`,
+      confirme: (n: number) => `${n} gardée${n > 1 ? 's' : ''}`,
+      ecarte: (n: number) => `${n} écartée${n > 1 ? 's' : ''}`,
+    },
+  },
   quota: {
     restantes: (n: number) => `Il te reste ${n} recherche${n > 1 ? 's' : ''} gratuite${n > 1 ? 's' : ''} ce mois-ci.`,
     // Date de retour : 1er du mois suivant, mois civil de Paris (fournie par la base ; repli d'affichage si elle manque).
