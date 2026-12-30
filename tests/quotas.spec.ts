@@ -413,6 +413,10 @@ test('quota épuisé : historique, cartes et statuts restent pleinement utilisab
   expect(statut.status()).toBe(200);
   const hist = await request.get('/api/queries/history?limit=10');
   expect(hist.status()).toBe(200);
+  // Comptes par adresse : ici une adresse par diagnostic (le regroupement est testé dans historique-compte.spec.ts).
+  const [entree] = (await hist.json()).entries;
+  expect(entree.candidateCount).toBe(2);
+  expect(entree.statusCounts).toEqual({ confirme: 1, a_verifier: 1 });
   expect((await search(request, { ...FIGARO, consoEp: 178 })).status).toBe(429); // nouvelle signature : refusée (une relance de la même signature serait gratuite)
 });
 

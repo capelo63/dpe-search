@@ -25,19 +25,6 @@ const PAGE_SIZE = 20;
 
 const STATUS_ORDER: CandidateStatus[] = ['a_verifier', 'visite', 'confirme', 'ecarte'];
 
-function statusLabel(status: CandidateStatus, count: number): string {
-  switch (status) {
-    case 'a_verifier':
-      return 'à vérifier';
-    case 'visite':
-      return 'à visiter';
-    case 'confirme':
-      return count > 1 ? 'confirmés' : 'confirmé';
-    case 'ecarte':
-      return count > 1 ? 'écartés' : 'écarté';
-  }
-}
-
 function formatRelativeDate(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   const diffMin = Math.floor(diffMs / 60000);
@@ -200,7 +187,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
       ? `${etiquettes} · ${query.consoEpMin ?? '–'} · ${query.emissionGesMin}`
       : `${etiquettes} · ${query.consoEpMin ?? '–'}`;
   const statusParts = STATUS_ORDER.filter((s) => (statusCounts[s] ?? 0) > 0).map(
-    (s) => `${statusCounts[s]} ${statusLabel(s, statusCounts[s] ?? 0)}`
+    (s) => COPY.historique.statut[s](statusCounts[s] ?? 0)
   );
   const listingRef = query.listingAgence || query.listingUrl;
   const absoluteDate = new Date(query.createdAt).toLocaleString('fr-FR', {
@@ -225,7 +212,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
           <Chip variant="outline">{signature}</Chip>
         </div>
         <div className="mt-2 text-sm text-ink-secondary">
-          {candidateCount} candidat{candidateCount !== 1 ? 's' : ''}
+          {COPY.historique.adresses(candidateCount)}
           {statusParts.length > 0 && (
             <span className="text-muted-foreground"> · {statusParts.join(' · ')}</span>
           )}

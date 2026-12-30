@@ -144,3 +144,16 @@ test('lieu et type de bien : libellé de la table des communes, « Tout Marseill
   await expect(rows.nth(1)).toContainText('Tout Marseille');
   await expect(rows.nth(2)).toContainText('13004, 13005');
 });
+
+test('ligne de comptes : « adresses », « gardée(s) » et « écartée(s) », plus de « confirmé »', async ({ page }) => {
+  const entry = (id: string, candidateCount: number, statusCounts: Partial<Record<CandidateStatus, number>>) => ({ query: { ...mockQuery(0), id }, candidateCount, statusCounts });
+  await page.route('**/api/queries/history**', async (route) => {
+    const entries = [entry('a', 1, { confirme: 1 }), entry('b', 5, { a_verifier: 1, confirme: 2, ecarte: 2 })];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entries, total: 2, hasMore: false }) });
+  });
+  await page.goto('/historique');
+  const rows = page.locator('main li');
+  await expect(rows.nth(0)).toContainText('1 adresse · 1 gardée');
+  await expect(rows.nth(1)).toContainText('5 adresses · 1 à vérifier · 2 gardées · 2 écartées');
+  await expect(page.locator('main')).not.toContainText(/confirmé|candidat/i);
+});

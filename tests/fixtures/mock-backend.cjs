@@ -637,6 +637,14 @@ http
         store.dpe_search_query.set(id, { ...query(id), created_at: new Date().toISOString(), ...row, id });
         return send(res, 201, { id });
       }
+      // « Mes recherches » (liste triée, sans id) : les recherches créées par l'utilisateur du jeton, comme la RLS.
+      if (req.method === 'GET' && !u.searchParams.get('id') && u.searchParams.get('order')) {
+        let sub = 'u1';
+        try { sub = JSON.parse(Buffer.from((req.headers.authorization || '').split('.')[1] || '', 'base64url').toString()).sub || 'u1'; } catch {}
+        const mine = [...store.dpe_search_query.values()].filter((q) => q.user_id === sub).reverse();
+        res.setHeader('Content-Range', mine.length ? `0-${mine.length - 1}/${mine.length}` : '*/0');
+        return send(res, 200, mine);
+      }
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
       if (id === 'q-erreur-serveur') return send(res, 200, query(id)); // la lecture des candidats échoue (500) : page d'erreur
       const found = fixtures[id]?.q ?? store.dpe_search_query.get(id) ?? null;
@@ -677,6 +685,11 @@ http
           .filter((c) => mine(c) && keys.includes(c.identifiant_ban) && c.bdnb_enriched_at && (!since || c.bdnb_enriched_at >= since))
           .sort((a, b) => String(b.bdnb_enriched_at).localeCompare(String(a.bdnb_enriched_at)));
         return send(res, 200, rows);
+      }
+      const dans = u.searchParams.get('query_id') || '';
+      if (dans.startsWith('in.(')) {
+        const ids = dans.slice(4, -1).split(',').map((k) => k.replace(/^"|"$/g, ''));
+        return send(res, 200, store.dpe_candidate.filter((c) => ids.includes(c.query_id)));
       }
       const qid = (u.searchParams.get('query_id') || '').replace('eq.', '');
       if (qid === 'q-erreur-serveur') return send(res, 500, { message: 'detail-interne-secret' });
