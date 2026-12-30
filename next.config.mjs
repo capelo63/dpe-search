@@ -34,7 +34,7 @@ const nextConfig = {
       },
       // Routes d'authentification, API et zones privées : jamais indexées, quel que soit le drapeau (les pages
       // ont aussi leur balise robots ; cet en-tête couvre les routes et redirections, qui n'en ont pas).
-      ...['/api', '/auth', '/logout', '/login', '/historique', '/shortlist', '/recherche'].map((base) => ({
+      ...['/api', '/auth', '/logout', '/login', '/historique', '/biens', '/shortlist', '/recherche'].map((base) => ({
         source: `${base}/:path*`,
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
       })),

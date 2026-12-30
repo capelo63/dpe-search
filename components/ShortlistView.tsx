@@ -495,8 +495,8 @@ export function ShortlistView({
           className="inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"
         >
           {showDiscarded
-            ? 'Masquer les candidats écartés'
-            : `Voir les candidats écartés (${discardedCount})`}
+            ? 'Masquer les adresses écartées'
+            : `Voir les adresses écartées (${discardedCount})`}
         </button>
       )}
 
@@ -582,7 +582,7 @@ export function ShortlistView({
 
       {ranked.length === 0 ? (
         <EmptyState
-          title="Aucun candidat ne passe ces filtres"
+          title="Aucune adresse ne passe ces filtres"
           description="Essaie d'élargir les filtres ci-dessus, ou modifie la recherche."
         >
           <Button href={editHref}>Modifier la recherche</Button>

@@ -13,6 +13,15 @@ export const COPY = {
   adresseNonAcceptee: 'Les adresses e-mail temporaires ne sont pas acceptées. Utilise une adresse durable : ta boîte habituelle ou un service de redirection convient.',
 
   // Quotas : recherches gratuites du mois civil (Europe/Paris) et affinages (lib/limites.ts, docs/quotas.md).
+  /** « Mes biens » : les adresses gardées, toutes recherches confondues. */
+  biens: {
+    titre: 'Mes biens',
+    nombre: (n: number) => `${n} adresse${n !== 1 ? 's' : ''} gardée${n !== 1 ? 's' : ''}`,
+    videTitre: 'Aucune adresse gardée pour l\'instant',
+    videTexte: 'Dans les résultats d\'une recherche, clique sur « Garder » : l\'adresse apparaîtra ici.',
+    recherche: (date: string) => `Recherche du ${date}`,
+    immeuble: 'Immeuble',
+  },
   /** « Mes recherches » : ligne de comptes d'une recherche, par adresse. */
   historique: {
     adresses: (n: number) => `${n} adresse${n !== 1 ? 's' : ''}`,
@@ -483,6 +492,10 @@ export const COPY = {
     login: {
       title: 'Connexion',
       description: 'Connecte-toi avec ton adresse e-mail : un lien (ou un code) te sera envoyé, sans mot de passe.',
+    },
+    biens: {
+      title: 'Mes biens',
+      description: 'Retrouve les adresses que tu as gardées.',
     },
     history: {
       title: 'Mes recherches',

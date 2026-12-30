@@ -154,7 +154,12 @@ export const CONFIDENTIALITE = {
               </Tr>
               <Tr>
                 <Td label="Données">Adresses gardées ou écartées</Td>
-                <Td label="Pourquoi">Conserver tes choix dans une recherche</Td>
+                <Td label="Pourquoi">Conserver tes choix dans une recherche et afficher la liste de tes adresses gardées (« Mes biens »)</Td>
+                <Td label="Base légale">Exécution du service demandé</Td>
+              </Tr>
+              <Tr>
+                <Td label="Données">Lien de l'annonce, agence et notes que tu saisis avec une recherche (facultatifs)</Td>
+                <Td label="Pourquoi">Les enregistrer avec la recherche : les retrouver quand tu la modifies, et repérer l'agence ou le lien dans « Mes recherches »</Td>
                 <Td label="Base légale">Exécution du service demandé</Td>
               </Tr>
               <Tr>
