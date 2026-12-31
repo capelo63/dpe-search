@@ -10,6 +10,7 @@ import { BRAND_DOMAIN } from '@/lib/brand';
 import { COPY } from '@/lib/copy';
 import { messageAffichable } from '@/lib/erreurs-saisie';
 import { useQuota } from '@/lib/use-quota';
+import { attendreEnregistrements } from '@/lib/statuts-en-cours';
 
 type HistoryEntry = {
   query: SearchQuery;
@@ -60,6 +61,7 @@ export default function HistoriquePage() {
       setLoadingMore(true);
     }
     try {
+      await attendreEnregistrements(); // un « Gardée » encore en route doit être compté
       const res = await fetch(`/api/queries/history?offset=${offset}&limit=${PAGE_SIZE}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Erreur ${res.status}`);

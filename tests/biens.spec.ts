@@ -131,3 +131,102 @@ test('regroupement : identifiant BAN, sinon adresse et code postal ; type inconn
   expect(biens).toHaveLength(2);
   expect(biens.map((b) => b.type)).toEqual([null, null]);
 });
+
+// ------------------------------------------------------------------------------- Liste à jour sans rechargement
+
+const lienEntete = (page: Page, nom: string) => page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: nom });
+const boutonGarder = (page: Page) => page.getByRole('button', { name: /^Gardée?$|^Garder$/ });
+
+/** Retient les enregistrements de statut jusqu'à `liberer()` : la page suivante est demandée avant leur réponse. */
+async function retenirEnregistrements(page: Page) {
+  let liberer = () => {};
+  let porte = new Promise<void>((r) => (liberer = r));
+  await page.route('**/api/candidates/*/status', async (route) => {
+    await porte;
+    await route.continue();
+  });
+  return {
+    liberer: () => {
+      liberer();
+      porte = new Promise<void>((r) => (liberer = r));
+    },
+  };
+}
+
+/** Une recherche à une adresse, « Mes biens » déjà visitée (vide), puis les résultats ; tout par les liens, sans rechargement. */
+async function preparer(page: Page) {
+  const sub = `u-biens-${randomUUID()}`;
+  await signIn(page, sub);
+  const id = await recherche(page, sub, '2026-12-05T10:00:00Z');
+  await enregistrer(page, [ligne(id, 1, 'a_verifier')]);
+  await page.goto('/historique');
+  await page.evaluate(() => ((window as unknown as { sansRechargement: boolean }).sansRechargement = true));
+  await lienEntete(page, 'Mes biens').click();
+  await expect(page.getByText('Aucune adresse gardée pour l\'instant')).toBeVisible();
+  await lienEntete(page, 'Mes recherches').click();
+  await page.locator(`a[href="/shortlist/${id}"]`).click();
+  await expect(boutonGarder(page)).toHaveText('Garder');
+  return id;
+}
+const sansRechargement = (page: Page) => page.evaluate(() => (window as unknown as { sansRechargement?: boolean }).sansRechargement);
+
+test('« Mes biens » déjà visitée, ouverte pendant l’enregistrement : à jour sans rechargement, après « Garder » puis après l’avoir décoché', async ({ page }) => {
+  const retenue = await retenirEnregistrements(page);
+  const id = await preparer(page);
+
+  await boutonGarder(page).click();
+  await lienEntete(page, 'Mes biens').click();
+  await expect(page.getByRole('heading', { name: 'Mes biens' })).toBeVisible();
+  retenue.liberer();
+  await expect(page.getByTestId('bien')).toHaveCount(1);
+
+  await page.locator(`main a[href="/shortlist/${id}"]`).click();
+  await expect(boutonGarder(page)).toHaveText('Gardée');
+  await boutonGarder(page).click();
+  await lienEntete(page, 'Mes biens').click();
+  await expect(page.getByRole('heading', { name: 'Mes biens' })).toBeVisible();
+  retenue.liberer();
+  await expect(page.getByTestId('bien')).toHaveCount(0);
+  await expect(page.getByText('Aucune adresse gardée pour l\'instant')).toBeVisible();
+  expect(await sansRechargement(page)).toBe(true);
+});
+
+test('bouton « Retour » : les résultats et « Mes biens » reviennent avec l’état enregistré', async ({ page }) => {
+  await preparer(page);
+  const enregistre = () => page.waitForResponse((r) => r.url().includes('/status') && r.ok());
+
+  let reponse = enregistre();
+  await boutonGarder(page).click();
+  await reponse;
+  await lienEntete(page, 'Mes biens').click();
+  await expect(page.getByTestId('bien')).toHaveCount(1);
+  await page.goBack();
+  await expect(boutonGarder(page)).toHaveText('Gardée');
+
+  reponse = enregistre();
+  await boutonGarder(page).click();
+  await reponse;
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Mes biens' })).toBeVisible();
+  await expect(page.getByTestId('bien')).toHaveCount(0);
+  await page.goBack();
+  await expect(boutonGarder(page)).toHaveText('Garder');
+  expect(await sansRechargement(page)).toBe(true);
+});
+
+test('« Mes recherches » ouverte pendant l’enregistrement : le compteur est à jour, après « Garder » puis après l’avoir décoché', async ({ page }) => {
+  const retenue = await retenirEnregistrements(page);
+  const id = await preparer(page);
+
+  for (const [avant, apres] of [['Garder', '1 adresse · 1 gardée'], ['Gardée', '1 adresse · 1 à vérifier']]) {
+    await expect(boutonGarder(page)).toHaveText(avant);
+    await boutonGarder(page).click();
+    await lienEntete(page, 'Mes recherches').click();
+    await expect(page.getByRole('heading', { name: 'Mes recherches' })).toBeVisible();
+    await page.waitForTimeout(500); // l'historique aurait le temps d'être lu avec l'ancien état
+    retenue.liberer();
+    await expect(page.locator('main li')).toContainText(apres);
+    await page.locator(`a[href="/shortlist/${id}"]`).click();
+  }
+  expect(await sansRechargement(page)).toBe(true);
+});

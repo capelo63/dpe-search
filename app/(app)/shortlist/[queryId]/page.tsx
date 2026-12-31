@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type CandidateRow } from '@/lib/db';
 import { ShortlistView } from '@/components/ShortlistView';
+import { RelireStatuts } from '@/components/RelireStatuts';
 import { WelcomeBanner } from '@/components/WelcomeBanner';
 import { Chip } from '@/components/ui/Chip';
 import { COPY, etageLabel } from '@/lib/copy';
@@ -118,6 +119,7 @@ export default async function ShortlistPage({
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">
       <WelcomeBanner />
+      <RelireStatuts />
       <ShortlistView
         query={query}
         finBase={finBase ? formatDate(finBase) : null}

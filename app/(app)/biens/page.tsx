@@ -6,6 +6,7 @@ import { COPY } from '@/lib/copy';
 import { streetOnly, toTitleCase } from '@/lib/format-address';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { RelireStatuts } from '@/components/RelireStatuts';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -24,6 +25,7 @@ export default async function BiensPage() {
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-12">
+      <RelireStatuts />
       <h1 className="text-2xl font-extrabold text-ink">{COPY.biens.titre}</h1>
       {biens.length === 0 ? (
         <div className="mt-8">

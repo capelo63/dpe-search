@@ -2,6 +2,8 @@
 
 import { isReusedFromPrevious } from '@/lib/building-reuse';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { aucunEnregistrementEnCours, suivreEnregistrement } from '@/lib/statuts-en-cours';
 import { ElargirRecherche } from './ElargirRecherche';
 import type { Candidate, CandidateStatus, SearchQuery } from '@/types/dpe';
 import { fmt, scoreCandidate, surfaceTarget, type ScoredCandidate } from '@/lib/scoring';
@@ -92,6 +94,12 @@ export function ShortlistView({
   // « Modifier la recherche » garde l'origine « élargi depuis maison » (filtre de surface totale des immeubles).
   const editHref = `/recherche?queryId=${query.id}${elargie ? '&elargi=1' : ''}`;
   const [candidates, setCandidates] = useState(initialCandidates);
+  const router = useRouter();
+  // Page relue par le serveur (après un enregistrement, ou à son ouverture : RelireStatuts) : ses données remplacent l'état
+  // local, sauf tant qu'un enregistrement est en route (la lecture pourrait le précéder).
+  useEffect(() => {
+    if (aucunEnregistrementEnCours()) setCandidates(initialCandidates);
+  }, [initialCandidates]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
   const [showDiscarded, setShowDiscarded] = useState(false);
@@ -361,18 +369,24 @@ export function ShortlistView({
     const previous = candidates;
     setCandidates((cs) => cs.map((c) => (ids.includes(c.id) ? { ...c, status: nextStatus } : c)));
     try {
-      await Promise.all(
-        ids.map(async (id) => {
-          const res = await fetch(`/api/candidates/${id}/status`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: nextStatus }),
-          });
-          if (!res.ok) throw new Error(await res.text());
-        })
+      await suivreEnregistrement(
+        Promise.all(
+          ids.map(async (id) => {
+            const res = await fetch(`/api/candidates/${id}/status`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: nextStatus }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+          })
+        )
       );
     } catch {
       setCandidates(previous); // rollback si un PATCH échoue
+    } finally {
+      // La page affichée (« Mes biens », si on y est déjà passé) est relue et la mémoire de Next invalidée. Une navigation
+      // peut faire abandonner cette relecture : les pages concernées relisent aussi à leur ouverture (RelireStatuts).
+      if (aucunEnregistrementEnCours()) router.refresh();
     }
   }
 
