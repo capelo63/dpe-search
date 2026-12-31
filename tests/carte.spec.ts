@@ -38,6 +38,10 @@ for (const [nom, taille] of [['360 px', { width: 360, height: 780 }], ['ordinate
     await expect(carte.locator('.maplibregl-canvas')).toBeVisible();
     await expect(carte.getByRole('button', { name: 'Repère 1 : 21 Avenue du Prado' })).toBeVisible();
     await expect(carte.getByRole('button', { name: 'Repère 2 : 8 Rue Paradis' })).toBeVisible();
+    for (const repere of await carte.locator('.maplibregl-marker').all()) {
+      const b = (await repere.boundingBox())!;
+      expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(43.5);
+    }
     await expect(carte.locator('.maplibregl-ctrl-attrib-inner')).toContainText('IGN');
     await expect(carte.getByRole('link', { name: 'IGN' })).toHaveAttribute('rel', 'noopener noreferrer');
 

@@ -30,6 +30,8 @@ const IGN_ATTRIBUTION = '© <a href="https://www.ign.fr/" target="_blank" rel="n
  */
 function createMarkerElement(rank: number, isTop: boolean, approx: boolean): HTMLDivElement {
   const outer = document.createElement('div');
+  // Zone de clic de 44 px au moins (cible tactile) ; le repère dessiné reste au centre, à sa taille.
+  outer.className = 'flex h-11 w-11 items-center justify-center';
   const pin = document.createElement('div');
   pin.className = [
     'dpe-pin flex items-center justify-center rounded-full font-extrabold',
