@@ -23,7 +23,7 @@ async function ouvrir(page: Page) {
   return erreurs;
 }
 
-test('version de MapLibre : au moins celle qui corrige le nettoyage des mentions (GHSA-jrc7-96c5-q579)', () => {
+test('version minimale de MapLibre', () => {
   const [majeure, mineure, correctif] = (JSON.parse(readFileSync('node_modules/maplibre-gl/package.json', 'utf8')) as { version: string }).version.split('.').map(Number);
   const v = majeure * 1e6 + mineure * 1e3 + correctif;
   expect(v >= 5_024_001 && (majeure !== 6 || v >= 6_004_001)).toBe(true);
