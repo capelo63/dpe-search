@@ -5,7 +5,8 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { ScoredCandidate } from '@/lib/scoring';
 import { popupHtml } from '@/lib/carte-popup';
-import { hasStreetNumber } from '@/lib/format-address';
+import { hasStreetNumber, streetOnly, toTitleCase } from '@/lib/format-address';
+import { COPY } from '@/lib/copy';
 import { hasMapPosition } from '@/lib/geo-france';
 import { initialMapCenter } from '@/lib/map-center';
 
@@ -128,6 +129,8 @@ export function CarteCandidats({
 
       for (const { c, rank } of withCoords) {
         const element = createMarkerElement(rank, rank === 1, !hasStreetNumber(c.adresse));
+        // MapLibre présente le repère comme un bouton et le nomme « Map marker » s'il n'a pas de nom.
+        element.setAttribute('aria-label', COPY.results.repere(rank, toTitleCase(streetOnly(c.adresse))));
         const marker = new maplibregl.Marker({ element })
           .setLngLat([c.longitude, c.latitude])
           .setPopup(new maplibregl.Popup({ offset: 24 }).setHTML(popupHtml(c, rank)))

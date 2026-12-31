@@ -19,7 +19,7 @@ jobs:
       - run: npm ci --ignore-scripts
       # Non bloquant pour l'instant : des alertes connues restent ouvertes (dépendances qui demandent une mise à jour
       # majeure). Le job reste vert, mais les alertes sont rendues visibles (avertissement + résumé du job).
-      # On repassera en mode bloquant (npm audit --omit=dev --audit-level=high, sans « || true ») quand maplibre-gl,
+      # On repassera en mode bloquant (npm audit --omit=dev --audit-level=high, sans « || true ») quand
       # zod et le postcss embarqué par Next auront été traités.
       - name: npm audit (production)
         shell: bash
