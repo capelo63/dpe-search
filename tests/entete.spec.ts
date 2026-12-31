@@ -25,7 +25,7 @@ async function uneRangee(page: Page) {
   expect(Math.abs(logo.y + logo.height / 2 - (menu.y + menu.height / 2))).toBeLessThan(4);
   expect((await entete(page).boundingBox())!.height).toBeLessThan(90);
   expect(menu.height).toBeGreaterThanOrEqual(44);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
 test.describe('à 360 px', () => {
@@ -91,20 +91,39 @@ test.describe('à 360 px', () => {
     await nav(page).getByRole('button', { name: 'Se déconnecter' }).click();
     await envoi;
   });
+});
 
-  test('visiteur : une seule rangée ; « Comment ça marche » et « Connexion » dans le menu', async ({ page }) => {
+for (const width of [360, 320]) {
+  test(`visiteur à ${width} px : « Connexion » à côté de « Menu », une seule rangée, sans défilement`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
     await aller(page, '/mentions-legales');
     await uneRangee(page);
+    const connexion = entete(page).getByRole('link', { name: 'Connexion' });
+    await expect(connexion).toBeVisible();
+    const [c, m] = [(await connexion.boundingBox())!, (await bouton(page).boundingBox())!];
+    expect(Math.abs(c.y + c.height / 2 - (m.y + m.height / 2))).toBeLessThan(4);
+    expect(c.x + c.width).toBeLessThanOrEqual(m.x); // à sa gauche, sans chevauchement
+    expect(m.x + m.width).toBeLessThanOrEqual(width);
+    expect(c.height).toBeGreaterThanOrEqual(44);
+
     await bouton(page).click();
-    await expect(nav(page).getByRole('link')).toHaveText(['Comment ça marche', 'Connexion']);
+    await expect(nav(page).getByRole('link')).toHaveText(['Comment ça marche']); // « Connexion » n'est pas en double
     await expect(nav(page).getByRole('button')).toHaveCount(0);
-    await nav(page).getByRole('link', { name: 'Connexion' }).click();
+    await connexion.click(); // toucher à côté ferme le menu, et le lien fonctionne
     await expect(page).toHaveURL(/\/login/);
     await expect(nav(page)).toHaveCount(0);
-    // Sur la page de connexion, pas de second « Connexion ».
-    await bouton(page).click();
-    await expect(nav(page).getByRole('link')).toHaveText(['Comment ça marche']);
+    await expect(connexion).toHaveCount(0); // pas sur la page de connexion
+    await uneRangee(page);
   });
+}
+
+test('connecté à 320 px : une seule rangée, menu sans défilement', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await aller(page, '/historique');
+  await uneRangee(page);
+  await bouton(page).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('ordinateur : pas de bouton « Menu », la barre habituelle avec l’adresse', async ({ page }) => {

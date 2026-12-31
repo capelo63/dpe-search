@@ -21,8 +21,9 @@ export async function AppHeader() {
 
   return (
     <header className="relative border-b border-border">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-4">
-        <Logo href="/" className="text-lg" />
+      {/* Sous 400 px, marges réduites (et logo plus petit sous 360 px) : logo, « Connexion » et « Menu » sur une rangée. */}
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-6 py-4 max-[399px]:px-4 max-[359px]:px-3 sm:gap-x-4">
+        <Logo href="/" className="text-lg max-[359px]:text-[15px]" />
         <nav aria-label="Navigation principale" className="hidden flex-wrap items-center justify-end gap-x-4 gap-y-2 text-sm font-bold sm:flex">
           {user && (
             <Link href="/historique" className="inline-flex min-h-[44px] items-center text-ink-secondary hover:text-ink">
