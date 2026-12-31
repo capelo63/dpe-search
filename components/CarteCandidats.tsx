@@ -107,8 +107,24 @@ export function CarteCandidats({
     mapRef.current.on('moveend', sync);
     sync();
 
+    // « Copier l'adresse » : les bulles sont du HTML inséré par MapLibre dans le conteneur, on écoute le clic ici.
+    const copier = async (e: MouseEvent) => {
+      const bouton = (e.target as HTMLElement).closest<HTMLElement>('[data-copier-adresse]');
+      const statut = bouton?.closest('.maplibregl-popup')?.querySelector('[data-copie-statut]');
+      if (!bouton || !statut) return;
+      const adresse = bouton.dataset.copierAdresse ?? '';
+      statut.textContent = ''; // vidé puis rempli : un second clic est annoncé lui aussi
+      const message = await navigator.clipboard.writeText(adresse).then(
+        () => COPY.results.addressCopied,
+        () => COPY.results.addressNotCopied(adresse)
+      );
+      statut.textContent = message;
+    };
+    el.addEventListener('click', copier);
+
     const map = mapRef.current;
     return () => {
+      el.removeEventListener('click', copier);
       map.remove();
       mapRef.current = null;
     };
@@ -135,7 +151,7 @@ export function CarteCandidats({
         element.setAttribute('aria-label', COPY.results.repere(rank, toTitleCase(streetOnly(c.adresse))));
         const marker = new maplibregl.Marker({ element })
           .setLngLat([c.longitude, c.latitude])
-          .setPopup(new maplibregl.Popup({ offset: 24 }).setHTML(popupHtml(c, rank)))
+          .setPopup(new maplibregl.Popup({ offset: 24, maxWidth: '290px' }).setHTML(popupHtml(c, rank)))
           .addTo(map);
 
         element.style.cursor = 'pointer';
@@ -171,6 +187,9 @@ export function CarteCandidats({
     const marker = markersRef.current.get(selectedId);
     if (!marker) return;
     const lngLat = marker.getLngLat();
+    // Sur mobile, la carte vient d'être affichée : elle prend sa taille réelle avant de se centrer, sinon le repère
+    // et sa bulle sont placés pour l'ancienne taille et la bulle sort du cadre.
+    map.resize();
     map.easeTo({ center: lngLat, zoom: Math.max(map.getZoom(), 15), duration: 500 });
     if (!marker.getPopup()?.isOpen()) marker.togglePopup();
   }, [selectedId]);

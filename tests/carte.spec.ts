@@ -64,3 +64,36 @@ for (const [nom, taille] of [['360 px', { width: 360, height: 780 }], ['ordinate
     expect(erreurs).toEqual([]);
   });
 }
+
+test('à 360 px : « Copier l\'adresse » copie l\'adresse complète, confirme, et le lien Pappers vise la position', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 360, height: 780 });
+  const erreurs = await ouvrir(page);
+  await page.getByRole('button', { name: 'Voir sur la carte' }).first().click();
+  const carte = page.getByTestId('map');
+  const bulle = carte.locator('.maplibregl-popup');
+  await expect(carte).toHaveAttribute('data-zoom', '15.00');
+  await expect(bulle.getByRole('link', { name: 'Pappers' })).toHaveAttribute('href', /^https:\/\/immobilier\.pappers\.fr\/\?lat=[\d.]+&lon=[\d.]+&z=19&parcelles=true$/);
+
+  const bouton = bulle.getByRole('button', { name: "Copier l'adresse" });
+  for (const cible of [bouton, bulle.getByRole('link', { name: 'Pappers' })]) expect((await cible.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  await expect(bulle.getByRole('status')).toHaveText('');
+  await bouton.click();
+  await expect(bulle.getByRole('status')).toHaveText('Adresse copiée');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('21 Avenue du Prado, 13006 Marseille');
+
+  // La bulle entière, confirmation comprise, tient dans la carte.
+  const [b, c] = [(await bulle.boundingBox())!, (await carte.boundingBox())!];
+  expect(b.x).toBeGreaterThanOrEqual(c.x);
+  expect(b.x + b.width).toBeLessThanOrEqual(c.x + c.width + 0.5);
+  expect(b.y).toBeGreaterThanOrEqual(c.y);
+  expect(b.y + b.height).toBeLessThanOrEqual(c.y + c.height + 0.5);
+  await expect(carte).toHaveAttribute('data-center', '5.3900,43.2800'); // venue de la liste : le repère est bien centré
+  if (process.env.CARTE_SHOT) await carte.screenshot({ path: process.env.CARTE_SHOT });
+
+  // Presse-papiers refusé : le message le dit et donne l'adresse à recopier.
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('refus')); });
+  await bouton.click();
+  await expect(bulle.getByRole('status')).toHaveText('Copie impossible. Adresse : 21 Avenue du Prado, 13006 Marseille');
+  expect(erreurs).toEqual([]);
+});
