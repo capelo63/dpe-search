@@ -76,6 +76,8 @@ export const COPY = {
       'Dépose une capture du diagnostic énergétique, vérifie les valeurs lues, et vois les logements qui correspondent, sur une carte.',
     // Couverture (page « Comment ça marche »).
     couverture: "Couverture actuelle : France hexagonale. L'outre-mer est en cours de test.",
+    // Affirmation vérifiable : aucune régie ni traceur, aucune recherche cédée à un tiers. À relire avant d'ajouter un service.
+    sansPublicite: 'Ni publicité ni revente de tes recherches.',
     // « Comment ça marche » (accueil).
     steps: [
       "Tu déposes une capture du diagnostic énergétique de l'annonce.",

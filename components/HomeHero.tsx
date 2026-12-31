@@ -439,6 +439,9 @@ export function HomeHero({ isAuthenticated = false, quotaEpuise = null }: { isAu
         </div>
 
         {!inactif && <p className="mt-3 text-xs text-muted-foreground">{COPY.capture.privacy}</p>}
+        <p data-testid="home-sans-publicite" className="mt-2 text-xs font-bold text-ink">
+          {COPY.home.sansPublicite}
+        </p>
 
         <button
           type="button"
