@@ -43,6 +43,7 @@ const SCREENS: Screen[] = [
   { name: 'reprise', auth: true, open: async (p) => { await p.route('**/api/queries', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); await new Promise((x) => setTimeout(x, 20_000)); await r.fallback(); }); await seed(p, RESUME_DRAFT); await p.goto('/recherche?connecte=1'); await p.getByTestId('reprise-screen').waitFor(); } },
   { name: 'resultats-liste', auth: true, open: async (p) => { await p.goto('/shortlist/q-ancien-prix'); await p.locator('[data-testid="result-card"]').first().waitFor(); } },
   { name: 'resultats-carte', auth: true, open: async (p) => { await p.goto('/shortlist/q-ancien-prix'); await p.getByRole('button', { name: 'Voir la carte' }).click(); await p.locator('.maplibregl-canvas').waitFor(); await p.getByTestId('map-legend').waitFor(); } },
+  { name: 'menu-entete', auth: true, open: async (p) => { await p.goto('/historique'); const m = p.getByRole('button', { name: 'Menu' }); await expect(async () => { await m.click(); await expect(m).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 }); }).toPass(); } },
   { name: 'connexion', open: async (p) => { await p.goto('/login'); await p.locator('#email').waitFor(); } },
   { name: 'confirmation', open: async (p) => { await p.goto('/auth/confirm?token_hash=valide-abcdefghijklmnop&type=email&next=%2F'); await p.getByTestId('confirm-page').waitFor(); } },
 ];

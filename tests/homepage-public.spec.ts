@@ -19,7 +19,7 @@ test('visiteur déconnecté sur / : pas de redirection, la page s\'affiche', asy
   await expect(page.locator('body')).toContainText('Le bien is in the quartier !');
   await expect(page).toHaveTitle('Where is le bien ? — retrouve les adresses probables d\u2019une annonce');
   // En-tête : "Comment ça marche" + "Connexion", jamais "Mes recherches".
-  await expect(page.locator('header a[href="/login"]')).toBeVisible();
+  await expect(page.locator('header a[href="/login"]').filter({ visible: true })).toBeVisible();
   await expect(page.locator('header a[href="/historique"]')).toHaveCount(0);
 });
 

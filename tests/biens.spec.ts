@@ -71,6 +71,10 @@ test('liste vide : message clair et lien vers « Mes recherches » ; lien « Mes
   await signIn(page, `u-biens-${randomUUID()}`);
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto('/');
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Menu' }).click(); // sous 640 px, le lien est dans le menu de l'en-tête
+    await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 });
+  }).toPass();
   await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Mes biens' }).click();
   await expect(page).toHaveURL(/\/biens$/);
   await expect(page.getByText('Aucune adresse gardée pour l\'instant')).toBeVisible();
