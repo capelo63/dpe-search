@@ -173,6 +173,12 @@ function firstUnansweredFrom(from: number, answers: Answers, etageInRecap = fals
   return 'details';
 }
 
+/**
+ * Refus définitif pour aujourd'hui (recherche sans compte déjà utilisée, ou trop d'essais) : gardé en mémoire tant que la page n'est
+ * pas rechargée, y compris après un passage par l'accueil. Rien n'est écrit dans le navigateur.
+ */
+let refusVisiteur: string | null = null;
+
 export default function RecherchePage() {
   return (
     <Suspense>
@@ -218,6 +224,7 @@ function RechercheWizard() {
   const [resultats, setResultats] = useState<ResultatVisiteur | null>(null);
   const [verification, setVerification] = useState<TurnstileStatus>('verifying');
   const [proposerCompte, setProposerCompte] = useState(false);
+  const [refus, setRefus] = useState(refusVisiteur);
   const jetonRef = useRef<(() => string | undefined) | null>(null);
 
   // Montage : soit pré-remplissage depuis ?queryId (modifier une recherche),
@@ -426,6 +433,7 @@ function RechercheWizard() {
 
   /** Recherche sans compte : rien n'est enregistré ; lien d'annonce, agence et notes ne sont pas envoyés. */
   async function chercherSansCompte(criteres: NewSearchQueryInput) {
+    if (refusVisiteur) return; // un nouvel envoi serait refusé à coup sûr, et compterait comme un essai
     const jeton = jetonRef.current?.();
     if (!jeton) return setSubmitError(COPY.visiteur.enCours);
     setLoading(true);
@@ -441,7 +449,11 @@ function RechercheWizard() {
       if (res.status === 404) return demanderConnexion();
       const body = await res.json();
       if (!res.ok) {
-        if (body.code === 'visiteur_limite' || body.code === 'plafond_global') setProposerCompte(true);
+        if (body.code === 'visiteur_limite') {
+          refusVisiteur = String(body.error);
+          return setRefus(refusVisiteur);
+        }
+        if (body.code === 'plafond_global') setProposerCompte(true);
         if (body.code === 'trop_rapide') throw new Error(COPY.quota.rechercheTropRapide(Number(body.reessayerDans) || 60));
         throw new Error(body.error ?? `Erreur ${res.status}`);
       }
@@ -884,8 +896,21 @@ function RechercheWizard() {
             loading={loading}
             onSubmit={handleFinalSubmit}
             attente={sansCompte && verification !== 'ready'}
+            verificationEnCours={verification === 'verifying'}
+            refus={
+              sansCompte && refus ? (
+                <>
+                  <p role="alert" data-testid="visiteur-refus" className="rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
+                    {refus}
+                  </p>
+                  <Button type="button" className="mt-4 w-full" onClick={demanderConnexion}>
+                    {COPY.visiteur.creerCompte}
+                  </Button>
+                </>
+              ) : null
+            }
             apresFormulaire={
-              sansCompte && (
+              sansCompte && !refus && (
                 <>
                   <VerificationRecherche jetonRef={jetonRef} onStatus={setVerification} />
                   {proposerCompte && (
@@ -1250,12 +1275,17 @@ function DetailsStep({
   onSubmit,
   resumeFailed = false,
   attente = false,
+  verificationEnCours = false,
   apresFormulaire = null,
+  refus = null,
 }: {
   resumeFailed?: boolean;
   /** Visiteur : la vérification anti-robots n'a pas encore donné de jeton. */
   attente?: boolean;
+  verificationEnCours?: boolean;
   apresFormulaire?: React.ReactNode;
+  /** Visiteur refusé pour aujourd'hui : prend la place du bouton de recherche. */
+  refus?: React.ReactNode;
   answers: Answers;
   set: SetAnswer;
   computedLabels: ReturnType<typeof computeDpeLabels> | null;
@@ -1297,9 +1327,11 @@ function DetailsStep({
       {submitError && <p className="mt-6 text-sm text-destructive">{submitError}</p>}
 
       <div className="mt-8">
-        <Button type="submit" className="w-full" disabled={loading || attente}>
-          {loading ? 'Recherche en cours…' : attente ? COPY.visiteur.enCours : resumeFailed ? COPY.reprise.retry : 'Voir les résultats'}
-        </Button>
+        {refus ?? (
+          <Button type="submit" className="w-full" disabled={loading || attente}>
+            {loading ? 'Recherche en cours…' : attente && verificationEnCours ? COPY.visiteur.enCours : resumeFailed ? COPY.reprise.retry : 'Voir les résultats'}
+          </Button>
+        )}
         {apresFormulaire}
       </div>
     </form>

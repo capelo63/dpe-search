@@ -1148,16 +1148,90 @@ test('vue visiteur : résultats en lecture seule, rien d’enregistré, puis « 
   expect(brouillon.resume.answers).toMatchObject({ conso: '177', notes: 'note fictive' });
 });
 
-test('vue visiteur : « Modifier la recherche » revient aux réponses ; la 2e recherche du jour est refusée et propose un compte', async ({ page, context }) => {
+const boutonResultats = (page: Page) => page.getByRole('button', { name: 'Voir les résultats' });
+
+/** Refus pour aujourd'hui : message, plus de bouton de recherche, « Créer un compte » en bouton principal. */
+async function refusAffiche(page: Page, message: string) {
+  await expect(page.getByTestId('visiteur-refus')).toContainText(message);
+  await expect(boutonResultats(page)).toHaveCount(0);
+  await expect(page.locator('button[type="submit"]')).toHaveCount(0);
+  await expect(page.getByTestId('captcha-widget')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Créer un compte' })).toHaveClass(/bg-primary/);
+}
+
+function envoisVisiteur(page: Page) {
+  const envois: string[] = [];
+  page.on('request', (r) => new URL(r.url()).pathname === '/api/visiteur/recherche' && envois.push(r.url()));
+  return envois;
+}
+
+test('vue visiteur : recherche déjà utilisée : plus de bouton, et le refus reste après modification ou passage par l’accueil, sans nouvel envoi', async ({ page, context, request }) => {
   await context.clearCookies();
   await preparerVisiteur(page);
-  await page.goto('/recherche');
-  await page.getByRole('button', { name: 'Voir les résultats' }).click();
+  const envois = envoisVisiteur(page);
+  await page.goto('/');
+  await page.locator('a[href="/recherche"]').last().click();
+  await boutonResultats(page).click();
   await expect(page.getByTestId('result-card').first()).toBeVisible();
   await page.getByRole('button', { name: 'Modifier la recherche' }).first().click();
-  await page.getByRole('button', { name: 'Voir les résultats' }).click();
-  await expect(page.getByText("Tu as utilisé ta recherche sans compte d'aujourd'hui.")).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Créer un compte' })).toBeVisible();
+  await boutonResultats(page).click();
+  await refusAffiche(page, "Tu as utilisé ta recherche sans compte d'aujourd'hui.");
+  expect(envois).toHaveLength(2);
+  const essais = await total(request, 'visiteur_essai');
+
+  // Modification de la recherche et « Entrée » : le refus reste, rien ne part.
+  await page.locator('summary').click();
+  const champ = page.locator('details input').first();
+  await champ.fill('70');
+  await champ.press('Enter');
+  await refusAffiche(page, "Tu as utilisé ta recherche sans compte d'aujourd'hui.");
+  // Passage par l’accueil puis retour au dernier écran (parcours remonté) : toujours refusé.
+  await page.goBack(); // accueil
+  await expect(page.getByTestId('capture-dropzone')).toBeVisible();
+  await page.goForward();
+  await refusAffiche(page, "Tu as utilisé ta recherche sans compte d'aujourd'hui.");
+
+  expect(envois).toHaveLength(2);
+  expect(await total(request, 'visiteur_essai')).toBe(essais);
+  await page.getByRole('button', { name: 'Créer un compte' }).click();
+  await page.waitForURL(/\/login\?/);
+});
+
+test('vue visiteur : trop d’essais : plus de bouton, « Créer un compte »', async ({ page, context }) => {
+  await context.clearCookies();
+  await preparerVisiteur(page);
+  await page.route('**/api/visiteur/recherche', (route) =>
+    route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ code: 'visiteur_limite', error: "Trop d'essais aujourd'hui sans compte. Crée un compte pour continuer." }) })
+  );
+  await page.goto('/recherche');
+  await boutonResultats(page).click();
+  await refusAffiche(page, "Trop d'essais aujourd'hui");
+});
+
+test('vue visiteur : erreur passagère (vérification, réseau, service) : le bouton reste et un nouvel essai aboutit', async ({ page, context }) => {
+  await context.clearCookies();
+  await preparerVisiteur(page);
+  const reponses = [
+    { status: 403, body: { code: 'verification', error: 'Vérification refusée.' } },
+    null, // réseau coupé
+    { status: 502, body: { code: 'indisponible', error: 'Recherche momentanément indisponible.' } },
+  ];
+  await page.route('**/api/visiteur/recherche', (route) => {
+    if (reponses.length === 0) return route.continue();
+    const r = reponses.shift();
+    return r ? route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) }) : route.abort('failed');
+  });
+  await page.goto('/recherche');
+  for (let i = 0; i < 3; i++) {
+    const fin = (url: string) => url.endsWith('/api/visiteur/recherche');
+    const reponse = i === 1 ? page.waitForEvent('requestfailed', (r) => fin(r.url())) : page.waitForResponse((r) => fin(r.url()));
+    await boutonResultats(page).click();
+    await reponse;
+    await expect(boutonResultats(page)).toBeEnabled();
+    await expect(page.getByTestId('visiteur-refus')).toHaveCount(0);
+  }
+  await boutonResultats(page).click();
+  await expect(page.getByTestId('result-card').first()).toBeVisible();
 });
 
 test('vue visiteur : un compte connecté garde le parcours habituel (pas de vérification, recherche enregistrée)', async ({ page }) => {
