@@ -11,7 +11,7 @@ import { COPY } from '@/lib/copy';
 export const INDEXING_ENABLED = process.env.NEXT_PUBLIC_INDEXING_ENABLED === 'true';
 
 /** Pages jamais indexées, même indexation ouverte (parcours, données de l'utilisateur, connexion). */
-export const NEVER_INDEXED_PATHS = ['/recherche', '/shortlist', '/historique', '/login', '/auth', '/logout', '/api'];
+export const NEVER_INDEXED_PATHS = ['/recherche', '/shortlist', '/historique', '/biens', '/login', '/auth', '/logout', '/api'];
 
 /**
  * Pages publiques du plan du site, avec la date du dernier changement de leur contenu visible.
@@ -21,7 +21,7 @@ export const SITEMAP_PAGES = [
   { path: '/', modifie: '2026-12-22' },
   { path: '/comment-ca-marche', modifie: '2026-12-22' },
   { path: '/mentions-legales', modifie: '2026-12-17' },
-  { path: '/confidentialite', modifie: '2026-12-23' },
+  { path: '/confidentialite', modifie: '2026-12-30' },
   { path: '/cgu', modifie: '2026-12-19' },
   { path: '/contact', modifie: '2026-12-18' },
 ] as const;

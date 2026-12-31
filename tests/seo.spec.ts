@@ -34,7 +34,7 @@ test('image de partage générée : PNG 1200x630, lisible sans session', async (
 });
 
 test('routes d’authentification, API et zones privées : en-tête X-Robots-Tag, absent des pages publiques', async ({ request }) => {
-  for (const p of ['/login', '/recherche', '/historique', '/shortlist/x', '/auth/confirm', '/auth/callback', '/logout', '/api/quota']) {
+  for (const p of ['/login', '/recherche', '/historique', '/biens', '/shortlist/x', '/auth/confirm', '/auth/callback', '/logout', '/api/quota']) {
     const r = await request.get(p, { maxRedirects: 0 });
     expect(r.headers()['x-robots-tag'], p).toBe('noindex, nofollow');
   }

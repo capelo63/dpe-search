@@ -645,7 +645,14 @@ http
         res.setHeader('Content-Range', mine.length ? `0-${mine.length - 1}/${mine.length}` : '*/0');
         return send(res, 200, mine);
       }
-      const id = (u.searchParams.get('id') || '').replace('eq.', '');
+      const parmi = u.searchParams.get('id') || '';
+      if (req.method === 'GET' && parmi.startsWith('in.(')) {
+        const ids = parmi.slice(4, -1).split(',').map((k) => k.replace(/^"|"$/g, ''));
+        let sub = 'u1';
+        try { sub = JSON.parse(Buffer.from((req.headers.authorization || '').split('.')[1] || '', 'base64url').toString()).sub || 'u1'; } catch {}
+        return send(res, 200, ids.map((k) => store.dpe_search_query.get(k)).filter((q) => q && q.user_id === sub));
+      }
+      const id = parmi.replace('eq.', '');
       if (id === 'q-erreur-serveur') return send(res, 200, query(id)); // la lecture des candidats échoue (500) : page d'erreur
       const found = fixtures[id]?.q ?? store.dpe_search_query.get(id) ?? null;
       return send(res, 200, found);
@@ -685,6 +692,16 @@ http
           .filter((c) => mine(c) && keys.includes(c.identifiant_ban) && c.bdnb_enriched_at && (!since || c.bdnb_enriched_at >= since))
           .sort((a, b) => String(b.bdnb_enriched_at).localeCompare(String(a.bdnb_enriched_at)));
         return send(res, 200, rows);
+      }
+      // « Mes biens » : les lignes gardées de l'utilisateur du jeton (comme la RLS), lues par pages (offset / limit).
+      if (u.searchParams.get('status') === 'eq.confirme' && !u.searchParams.get('query_id')) {
+        let sub = 'u1';
+        try { sub = JSON.parse(Buffer.from((req.headers.authorization || '').split('.')[1] || '', 'base64url').toString()).sub || 'u1'; } catch {}
+        const toutes = store.dpe_candidate.filter((c) => c.status === 'confirme' && store.dpe_search_query.get(c.query_id)?.user_id === sub);
+        const debut = Number(u.searchParams.get('offset') || 0);
+        const page = toutes.slice(debut, debut + Math.min(Number(u.searchParams.get('limit') || 1000), 1000));
+        res.setHeader('Content-Range', page.length ? `${debut}-${debut + page.length - 1}/${toutes.length}` : `*/${toutes.length}`);
+        return send(res, 200, page);
       }
       const dans = u.searchParams.get('query_id') || '';
       if (dans.startsWith('in.(')) {

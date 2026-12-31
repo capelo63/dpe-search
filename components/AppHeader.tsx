@@ -28,6 +28,11 @@ export async function AppHeader() {
               Mes recherches
             </Link>
           )}
+          {user && (
+            <Link href="/biens" className="inline-flex min-h-[44px] items-center text-ink-secondary hover:text-ink">
+              Mes biens
+            </Link>
+          )}
           <Link href="/#comment-ca-marche" className="hidden min-h-[44px] items-center text-ink-secondary hover:text-ink sm:inline-flex">
             Comment ça marche
           </Link>
