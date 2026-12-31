@@ -293,6 +293,7 @@ export const COPY = {
     buildingNoNumber: 'Numéro non précisé : bâtiment non identifiable.',
     diagnostics: (n: number) => `${n} diagnostics`,
     // Plus d'adresses trouvées que la limite : seules les meilleures sont gardées.
+    repere: (rang: number, adresse: string) => `Repère ${rang} : ${adresse}`,
     bestAddresses: (shown: number, total: number) => `${shown} meilleures adresses sur ${total}`,
     // Valeurs du DPE : seulement celles qui diffèrent de la valeur saisie.
     inDpe: (conso: string | null, ges: string | null, energieFinale: string | null = null) =>
