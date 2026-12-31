@@ -128,3 +128,18 @@ Alertes (une fois par jour) : lignes `portee = 'bdnb_alerte'` (`cle = 'seuil'` �
 - `tests/quotas-schema.spec.ts` : contenu de la migration, lecture de la clé service, limites ; et, si `QUOTAS_PG_URL` pointe vers
   un PostgreSQL **jetable** (rôles `anon`, `authenticated`, `service_role` créés, migration appliquée), les fonctions SQL réelles :
   concurrence, remboursement, bascule de mois à Paris, droits.
+
+## Recherche sans compte (pas encore active)
+
+`lib/quota-visiteur.ts` : aucune route ne l'appelle pour l'instant.
+
+| Limite | Valeur | Portée | Période |
+|---|---|---|---|
+| Essais | 5 | par connexion | jour, heure de Paris |
+| Recherches avec résultats | 1 | par connexion | jour, heure de Paris |
+| Recherches lancées | 100 | tous visiteurs | jour, heure de Paris |
+
+- « Connexion » : HMAC-SHA256 de l'adresse IPv4, ou du préfixe /64 en IPv6, avec `VISITEUR_IP_SECRET`. L'adresse n'est ni
+  enregistrée ni journalisée. Secret absent ou compteur illisible : refus.
+- Purge au bout de 2 jours : migration `supabase/migrations/20261231_visiteurs_purge.sql` (tâche horaire pg_cron).
+  Vérifier : `select jobname, schedule, active from cron.job where jobname = 'dpe-compteur-purge';`

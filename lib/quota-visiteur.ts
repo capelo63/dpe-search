@@ -1,0 +1,65 @@
+import { createHmac } from 'node:crypto';
+import { isIP } from 'node:net';
+import { liberer, reserver } from '@/lib/quota';
+import { VISITEUR_ESSAIS_PAR_JOUR, VISITEUR_PLAFOND_JOURNALIER, VISITEUR_RECHERCHES_PAR_JOUR } from '@/lib/limites';
+
+// Limites de la recherche sans compte. SERVEUR uniquement (node:crypto). Aucune route ne l'appelle encore.
+// L'adresse IP n'est jamais enregistrée ni journalisée : la clé des compteurs est son HMAC avec VISITEUR_IP_SECRET,
+// purgée au bout de 2 jours (supabase/migrations/20261231_visiteurs_purge.sql).
+
+/** IPv6 ramenée à son préfixe /64 (une connexion en change librement la suite) ; IPv4 « mappée » ramenée à l'IPv4. `null` : illisible. */
+export function reseauIp(ip: string): string | null {
+  const brute = ip.trim().toLowerCase().replace(/%.*$/, '');
+  const mappee = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(brute)?.[1];
+  if (mappee && isIP(mappee) === 4) return mappee;
+  if (isIP(brute) === 4) return brute;
+  if (isIP(brute) !== 6) return null;
+  const [tete, queue] = brute.split('::');
+  const debut = tete ? tete.split(':') : [];
+  const fin = queue ? queue.split(':') : [];
+  const groupes = queue === undefined ? debut : [...debut, ...Array(Math.max(0, 8 - debut.length - fin.length)).fill('0'), ...fin];
+  return `${groupes.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
+/** Clé de compteur d'une connexion. `null` : secret absent (ou trop court) ou adresse illisible : l'appelant refuse. */
+export function empreinteIp(ip: string, env: Record<string, string | undefined> = process.env): string | null {
+  const secret = env.VISITEUR_IP_SECRET?.trim();
+  const reseau = reseauIp(ip);
+  return secret && secret.length >= 32 && reseau ? `ip:${createHmac('sha256', secret).update(reseau).digest('hex')}` : null;
+}
+
+export type ReservationVisiteur =
+  | { ok: true; rendreResultat: () => Promise<boolean> }
+  | { ok: false; raison: 'essais' | 'recherche' | 'plafond' | 'illisible'; renouvellement: string | null };
+
+const refus = (raison: 'essais' | 'recherche' | 'plafond' | 'illisible', renouvellement: string | null = null): ReservationVisiteur => ({
+  ok: false,
+  raison,
+  renouvellement,
+});
+
+/**
+ * Réserve une recherche visiteur : essai de la connexion, recherche de la connexion, puis plafond global.
+ * `rendreResultat` rend la seule recherche de la connexion (aucune adresse trouvée, ou panne) ; l'essai et le plafond global restent comptés.
+ * Compteur illisible : refus (échec fermé).
+ */
+export async function reserverRechercheVisiteur(cle: string): Promise<ReservationVisiteur> {
+  const essai = await reserver('visiteur_essai', cle, 'jour', VISITEUR_ESSAIS_PAR_JOUR);
+  if (!essai) return refus('illisible');
+  if (!essai.ok) return refus('essais', essai.renouvellement);
+
+  const resultat = await reserver('visiteur_resultat', cle, 'jour', VISITEUR_RECHERCHES_PAR_JOUR);
+  if (!resultat) return refus('illisible');
+  if (!resultat.ok) return refus('recherche', resultat.renouvellement);
+  const rendreResultat = () => liberer('visiteur_resultat', cle, resultat.periode);
+
+  const global = await reserver('visiteur_global', 'all', 'jour', VISITEUR_PLAFOND_JOURNALIER);
+  if (!global?.ok) {
+    await rendreResultat();
+    if (!global) return refus('illisible');
+    const premiere = await reserver('visiteur_alerte', 'ferme', 'jour', 1, 1);
+    if (premiere?.ok) console.warn(`[quota] recherche sans compte : plafond du jour atteint (${global.valeur} recherches)`);
+    return refus('plafond', global.renouvellement);
+  }
+  return { ok: true, rendreResultat };
+}

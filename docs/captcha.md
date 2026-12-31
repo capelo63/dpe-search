@@ -5,7 +5,9 @@ Cloudflare Turnstile (mode Managed) protège la demande d'e-mail de connexion (`
 ## Fonctionnement
 
 - Le site obtient un jeton auprès de Cloudflare et l'envoie à Supabase (`signInWithOtp({ options: { captchaToken } })`).
-  **La vérification du jeton est faite par Supabase Auth**, pas par le site : il n'y a aucune clé secrète dans ce dépôt.
+  **Pour la connexion, la vérification du jeton est faite par Supabase Auth**, pas par le site. Aucune clé secrète n'est dans ce dépôt.
+- **Recherche sans compte** (pas encore active) : son jeton sera vérifié par notre serveur (`lib/turnstile-serveur.ts`, action
+  `recherche`), avec `TURNSTILE_SECRET_KEY`, variable serveur de l'hébergeur, jamais dans le dépôt. La connexion ne change pas.
 - La clé de **site** (publique) est `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, lue à la compilation. **Vide : rien n'est affiché ni chargé**, la
   connexion marche comme avant.
 - Le widget (`lib/turnstile.ts`, `lib/use-turnstile.ts`) est en `appearance: 'interaction-only'` (invisible tant que Cloudflare n'a pas
