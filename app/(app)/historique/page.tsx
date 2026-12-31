@@ -89,12 +89,12 @@ export default function HistoriquePage() {
       <p data-testid="historique-quota-epuise" role="status" className="max-w-xs text-right text-sm text-muted-foreground">
         {COPY.quota.epuisees(quota.limite, quota.renouvellement)}
       </p>
-      <Button type="button" disabled aria-disabled="true">
+      <Button type="button" disabled aria-disabled="true" className="whitespace-nowrap">
         Nouvelle recherche
       </Button>
     </div>
   ) : (
-    <Button href="/recherche">Nouvelle recherche</Button>
+    <Button href="/recherche" className="whitespace-nowrap">Nouvelle recherche</Button>
   );
 
   function handleExport() {
@@ -109,9 +109,10 @@ export default function HistoriquePage() {
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-12">
-      <div className="flex items-center justify-between">
+      {/* Étroit (360 px) : le bouton passe sous le titre plutôt que de couper l'un et l'autre en deux lignes. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-ink">Mes recherches</h1>
+          <h1 className="whitespace-nowrap text-2xl font-extrabold text-ink">Mes recherches</h1>
           {state === 'loaded' && (
             <p className="mt-1 text-sm text-muted-foreground">
               {total} recherche{total !== 1 ? 's' : ''}
