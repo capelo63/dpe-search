@@ -37,3 +37,7 @@ export const VISITEUR_ESSAIS_PAR_JOUR = 5;
 export const VISITEUR_RECHERCHES_PAR_JOUR = 1;
 /** Tous visiteurs confondus : recherches lancées par jour (jamais rendues : elles ont sollicité l'ADEME). */
 export const VISITEUR_PLAFOND_JOURNALIER = 100;
+/** Tous visiteurs confondus, par minute : tient la recherche sans compte loin de la limite de l'ADEME (docs/quotas.md). */
+export const VISITEUR_PLAFOND_PAR_MINUTE = 5;
+/** Adresses renvoyées à un visiteur (100 avec un compte). */
+export const VISITEUR_ADRESSES_MAX = 10;

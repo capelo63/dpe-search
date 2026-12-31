@@ -320,7 +320,7 @@ Conséquence en prod : insert Supabase en échec (`invalid input syntax for type
 | Endpoint BDNB par adresse | Table `batiment_groupe_complet`, filtrer par `code_commune_insee` + `cle_interop_adr_principale_ban` (pas par adresse texte) |
 | Matching adresse ADEME ↔ BDNB par normalisation texte | Un identifiant commun existe (`identifiant_ban` / `cle_interop_adr_principale_ban`), pas besoin de matching flou pour la majorité des cas |
 
-## Collision de préfixe `dpe_*` dans Supabase Teriis
+## Collision de préfixe `dpe_*` dans Supabase
 
 Vérifié manuellement par l'utilisateur dans le SQL Editor Supabase (aucune credential Supabase n'étant disponible dans cet environnement Claude Code online) :
 

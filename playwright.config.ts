@@ -107,6 +107,10 @@ export default defineConfig({
         NEXT_DIST_DIR: '.next-quotas',
         BDNB_RETRY_DELAY_MS: '40',
         QUOTA_EMAIL_PEPPER: 'test-pepper-not-a-real-secret',
+        // Recherche sans compte ACTIVÉE sur ce serveur seulement (tests/quotas.spec.ts) ; valeurs factices.
+        RECHERCHE_VISITEUR_ACTIVE: 'true',
+        TURNSTILE_SECRET_KEY: ['faux', 'secret', 'de', 'test'].join('-'),
+        VISITEUR_IP_SECRET: 'x'.repeat(40),
         SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
       },
     },

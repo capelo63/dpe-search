@@ -1,4 +1,4 @@
--- dpe-search V0 — greffé sur le projet Supabase Teriis, tables préfixées dpe_*
+-- dpe-search V0 — projet Supabase de l'application, tables préfixées dpe_*
 -- À jouer manuellement dans le SQL Editor de Supabase Studio (pas de Supabase CLI en session Claude Code online).
 --
 -- Prérequis : vérifier qu'aucune table dpe_* n'existe déjà dans ce projet, ex.
@@ -59,7 +59,7 @@ create index dpe_candidate_status_idx on dpe_candidate(status);
 
 -- V0 solo : RLS activée avec policies grand ouvertes.
 -- Justification : la clé anon est utilisée depuis Claude Code online + Vercel, pas la service_role
--- (évite d'exposer une clé qui bypass toutes les RLS des autres tables Teriis).
+-- (évite d'exposer une clé qui bypass toutes les RLS).
 -- En V1 avec auth : remplacer ces policies par du "auth.uid() = user_id" classique.
 alter table dpe_search_query enable row level security;
 create policy "dpe_v0_open_query" on dpe_search_query for all using (true) with check (true);

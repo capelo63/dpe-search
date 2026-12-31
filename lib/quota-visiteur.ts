@@ -1,11 +1,14 @@
 import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
 import { liberer, reserver } from '@/lib/quota';
-import { VISITEUR_ESSAIS_PAR_JOUR, VISITEUR_PLAFOND_JOURNALIER, VISITEUR_RECHERCHES_PAR_JOUR } from '@/lib/limites';
+import { VISITEUR_ESSAIS_PAR_JOUR, VISITEUR_PLAFOND_JOURNALIER, VISITEUR_PLAFOND_PAR_MINUTE, VISITEUR_RECHERCHES_PAR_JOUR } from '@/lib/limites';
 
-// Limites de la recherche sans compte. SERVEUR uniquement (node:crypto). Aucune route ne l'appelle encore.
+// Limites de la recherche sans compte. SERVEUR uniquement (node:crypto). Appelé par POST /api/visiteur/recherche.
 // L'adresse IP n'est jamais enregistrée ni journalisée : la clé des compteurs est son HMAC avec VISITEUR_IP_SECRET,
 // purgée au bout de 2 jours (supabase/migrations/20261231_visiteurs_purge.sql).
+
+/** La recherche sans compte est désactivée tant que RECHERCHE_VISITEUR_ACTIVE ne vaut pas exactement « true ». */
+export const rechercheVisiteurActive = (env: Record<string, string | undefined> = process.env): boolean => env.RECHERCHE_VISITEUR_ACTIVE === 'true';
 
 /** IPv6 ramenée à son préfixe /64 (une connexion en change librement la suite) ; IPv4 « mappée » ramenée à l'IPv4. `null` : illisible. */
 export function reseauIp(ip: string): string | null {
@@ -28,38 +31,48 @@ export function empreinteIp(ip: string, env: Record<string, string | undefined> 
   return secret && secret.length >= 32 && reseau ? `ip:${createHmac('sha256', secret).update(reseau).digest('hex')}` : null;
 }
 
+export type RaisonRefus = 'essais' | 'recherche' | 'affluence' | 'plafond' | 'illisible';
+
 export type ReservationVisiteur =
   | { ok: true; rendreResultat: () => Promise<boolean> }
-  | { ok: false; raison: 'essais' | 'recherche' | 'plafond' | 'illisible'; renouvellement: string | null };
+  | { ok: false; raison: RaisonRefus; renouvellement: string | null; reessayerDans: number | null };
 
-const refus = (raison: 'essais' | 'recherche' | 'plafond' | 'illisible', renouvellement: string | null = null): ReservationVisiteur => ({
+const refus = (raison: RaisonRefus, r?: { renouvellement: string | null; reessayerDans: number | null }): ReservationVisiteur => ({
   ok: false,
   raison,
-  renouvellement,
+  renouvellement: r?.renouvellement ?? null,
+  reessayerDans: r?.reessayerDans ?? null,
 });
 
 /**
- * Réserve une recherche visiteur : essai de la connexion, recherche de la connexion, puis plafond global.
- * `rendreResultat` rend la seule recherche de la connexion (aucune adresse trouvée, ou panne) ; l'essai et le plafond global restent comptés.
- * Compteur illisible : refus (échec fermé).
+ * Réserve une recherche visiteur : essai de la connexion, recherche de la connexion, puis plafonds de tous les visiteurs
+ * (minute, jour). `rendreResultat` rend la seule recherche de la connexion (aucune adresse trouvée, ou panne) ; l'essai et les
+ * plafonds restent comptés. Refus dû à l'affluence : l'essai et la recherche sont rendus. Compteur illisible : refus (échec fermé).
  */
 export async function reserverRechercheVisiteur(cle: string): Promise<ReservationVisiteur> {
   const essai = await reserver('visiteur_essai', cle, 'jour', VISITEUR_ESSAIS_PAR_JOUR);
   if (!essai) return refus('illisible');
-  if (!essai.ok) return refus('essais', essai.renouvellement);
+  if (!essai.ok) return refus('essais', essai);
 
   const resultat = await reserver('visiteur_resultat', cle, 'jour', VISITEUR_RECHERCHES_PAR_JOUR);
   if (!resultat) return refus('illisible');
-  if (!resultat.ok) return refus('recherche', resultat.renouvellement);
+  if (!resultat.ok) return refus('recherche', resultat);
   const rendreResultat = () => liberer('visiteur_resultat', cle, resultat.periode);
+  const rendreTout = () => Promise.all([rendreResultat(), liberer('visiteur_essai', cle, essai.periode)]);
 
+  // Même portée pour les deux plafonds (périodes différentes) : purgés tous les deux au bout de 2 jours.
+  const minute = await reserver('visiteur_global', 'minute', 'minute', VISITEUR_PLAFOND_PAR_MINUTE);
+  if (!minute?.ok) {
+    await rendreTout();
+    return minute ? refus('affluence', minute) : refus('illisible');
+  }
   const global = await reserver('visiteur_global', 'all', 'jour', VISITEUR_PLAFOND_JOURNALIER);
   if (!global?.ok) {
-    await rendreResultat();
+    await rendreTout();
     if (!global) return refus('illisible');
     const premiere = await reserver('visiteur_alerte', 'ferme', 'jour', 1, 1);
     if (premiere?.ok) console.warn(`[quota] recherche sans compte : plafond du jour atteint (${global.valeur} recherches)`);
-    return refus('plafond', global.renouvellement);
+    return refus('plafond', global);
   }
   return { ok: true, rendreResultat };
 }

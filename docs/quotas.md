@@ -129,16 +129,26 @@ Alertes (une fois par jour) : lignes `portee = 'bdnb_alerte'` (`cle = 'seuil'` �
   un PostgreSQL **jetable** (rôles `anon`, `authenticated`, `service_role` créés, migration appliquée), les fonctions SQL réelles :
   concurrence, remboursement, bascule de mois à Paris, droits.
 
-## Recherche sans compte (pas encore active)
+## Recherche sans compte (désactivée par défaut)
 
-`lib/quota-visiteur.ts` : aucune route ne l'appelle pour l'instant.
+`POST /api/visiteur/recherche` répond 404 tant que la variable serveur `RECHERCHE_VISITEUR_ACTIVE` ne vaut pas `true`.
+Corps : les critères d'une recherche et `jeton` (Turnstile, action `recherche`). Réponse : `query`, au plus 10 adresses dans
+`candidates`, `totalAddresses`. Rien n'est enregistré, aucun appel BDNB.
 
 | Limite | Valeur | Portée | Période |
 |---|---|---|---|
 | Essais | 5 | par connexion | jour, heure de Paris |
 | Recherches avec résultats | 1 | par connexion | jour, heure de Paris |
 | Recherches lancées | 100 | tous visiteurs | jour, heure de Paris |
+| Recherches lancées | 5 | tous visiteurs | minute |
 
+### Limite de l'API ADEME (relevée le 31 décembre 2026)
+
+Appelant anonyme : **600 requêtes par 60 secondes** (10 par seconde et par IP) et, d'après la documentation de l'API du jeu de
+données seulement, **20 secondes de temps de traitement cumulé par 60 secondes** ; au-delà, 429. Sources :
+<https://data.ademe.fr/pages/faq>, <https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/api-docs.json>,
+<https://www.data.gouv.fr/dataservices/api-dpe-logements>. Une recherche envoie en général 1 à 2 requêtes (6 au plus) : le
+plafond de 5 recherches de visiteurs par minute en laisse l'essentiel aux comptes.
 - « Connexion » : HMAC-SHA256 de l'adresse IPv4, ou du préfixe /64 en IPv6, avec `VISITEUR_IP_SECRET`. L'adresse n'est ni
   enregistrée ni journalisée. Secret absent ou compteur illisible : refus.
 - Purge au bout de 2 jours : migration `supabase/migrations/20261231_visiteurs_purge.sql` (tâche horaire pg_cron).
