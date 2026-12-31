@@ -51,12 +51,12 @@ test('une entrée par adresse : commune, type, date et lien vers chaque recherch
   await expect(biens.nth(0)).toContainText('75015 Paris 15e');
   await expect(biens.nth(0).locator('p').first()).toHaveText('1 Rue Fictive'); // comme sur les cartes de résultats : voie seule
   await expect(biens.nth(0)).toContainText('Appartement');
-  await expect(biens.nth(0).getByRole('link')).toHaveText(['Recherche du 5 décembre 2026', 'Recherche du 3 novembre 2026']);
+  await expect(biens.nth(0).getByRole('link')).toHaveText(['Recherche du 5 décembre 2026 à 11:00', 'Recherche du 3 novembre 2026 à 11:00']);
   expect(await biens.nth(0).getByRole('link').evaluateAll((a) => a.map((l) => l.getAttribute('href')))).toEqual([`/shortlist/${recente}`, `/shortlist/${ancienne}`]);
 
   await expect(biens.nth(1)).toContainText('2 Rue Fictive');
   await expect(biens.nth(1)).toContainText('Immeuble');
-  await expect(biens.nth(1).getByRole('link')).toHaveText(['Recherche du 3 novembre 2026']);
+  await expect(biens.nth(1).getByRole('link')).toHaveText(['Recherche du 3 novembre 2026 à 11:00']);
 
   await expect(page.locator('main')).not.toContainText(/3 rue|4 rue|5 rue|candidat|confirmé/i);
   await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
@@ -233,4 +233,37 @@ test('« Mes recherches » ouverte pendant l’enregistrement : le compteur est 
     await page.locator(`a[href="/shortlist/${id}"]`).click();
   }
   expect(await sansRechargement(page)).toBe(true);
+});
+
+// ------------------------------------------------------------------------------- Recherches d'un même jour
+
+test.describe('navigateur hors fuseau de Paris', () => {
+  test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 360, height: 780 } });
+
+  test('« Mes biens » et « Mes recherches » : heure de Paris, surface, critère distinctif, noms de liens distincts à 360 px', async ({ page }) => {
+    const sub = `u-biens-${randomUUID()}`;
+    await signIn(page, sub);
+    const criteres = { code_postal: '75015', codes_postaux: ['75015'], surface_min: 54.4, surface_max: 73.6 };
+    const jumelle1 = await recherche(page, sub, '2026-12-31T23:30:00Z', { ...criteres, etage_min: 1 });
+    const jumelle2 = await recherche(page, sub, '2026-12-31T23:30:20Z', { ...criteres, etage_min: 4 });
+    const veille = await recherche(page, sub, '2026-12-31T22:45:00Z', { ...criteres, surface_min: null, surface_max: null });
+    await enregistrer(page, [ligne(jumelle1, 1), ligne(jumelle2, 1), ligne(veille, 1)]);
+
+    const attendus = ['1er janvier 2027 à 00:30 · 64 m² · Étage 4', '1er janvier 2027 à 00:30 · 64 m² · Étage 1', '31 décembre 2026 à 23:45'];
+    await page.goto('/biens');
+    const liens = page.getByTestId('bien').getByRole('link');
+    await expect(liens).toHaveCount(3);
+    for (const [i, attendu] of attendus.entries()) {
+      await expect(page.getByRole('link', { name: `Recherche du ${attendu}, 1 Rue Fictive, 75015`, exact: true })).toHaveCount(1);
+      await expect(liens.nth(i)).toContainText(attendu);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+    await page.goto('/historique');
+    const dates = page.getByTestId('historique-date');
+    await expect(dates).toHaveCount(3);
+    // Le faux backend ne trie pas : l'ordre est celui de la base (testé à part), ici seuls les libellés comptent.
+    expect((await dates.allTextContents()).sort()).toEqual([...attendus].sort());
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
 });

@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { BRAND_DOMAIN } from '@/lib/brand';
 import { COPY } from '@/lib/copy';
 import { messageAffichable } from '@/lib/erreurs-saisie';
+import { libellesRecherches } from '@/lib/libelle-recherche';
 import { useQuota } from '@/lib/use-quota';
 import { attendreEnregistrements } from '@/lib/statuts-en-cours';
 
@@ -25,22 +26,6 @@ type LoadState = 'loading' | 'empty' | 'loaded' | 'error';
 const PAGE_SIZE = 20;
 
 const STATUS_ORDER: CandidateStatus[] = ['a_verifier', 'visite', 'confirme', 'ecarte'];
-
-function formatRelativeDate(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const diffMin = Math.floor(diffMs / 60000);
-  if (diffMin < 1) return "à l'instant";
-  if (diffMin < 60) return `il y a ${diffMin} min`;
-  const diffH = Math.floor(diffMin / 60);
-  if (diffH < 24) return `il y a ${diffH}h`;
-  const diffDays = Math.floor(diffH / 24);
-  if (diffDays === 1) return 'hier';
-  if (diffDays < 30) return `il y a ${diffDays} jours`;
-  const diffMonths = Math.floor(diffDays / 30);
-  if (diffMonths < 12) return `il y a ${diffMonths} mois`;
-  const diffYears = Math.floor(diffDays / 365);
-  return `il y a ${diffYears} an${diffYears > 1 ? 's' : ''}`;
-}
 
 export default function HistoriquePage() {
   const [state, setState] = useState<LoadState>('loading');
@@ -89,6 +74,12 @@ export default function HistoriquePage() {
   function handleLoadMore() {
     fetchPage(entries.length, false);
   }
+
+  // Recalculés à chaque page chargée : deux recherches identiques se distinguent même à cheval sur deux pages.
+  const libelles = libellesRecherches(
+    entries.map((e) => e.query),
+    (q) => `${entries.find((e) => e.query.id === q.id)?.place ?? q.codePostal}|${q.typeBien ?? ''}`
+  );
 
   const quota = useQuota();
   const epuise = !!quota && quota.restantes === 0;
@@ -152,7 +143,7 @@ export default function HistoriquePage() {
           <>
             <ul className="space-y-3">
               {entries.map((entry) => (
-                <HistoryRow key={entry.query.id} entry={entry} />
+                <HistoryRow key={entry.query.id} entry={entry} libelle={libelles.get(entry.query.id)!} />
               ))}
             </ul>
 
@@ -178,7 +169,7 @@ export default function HistoriquePage() {
   );
 }
 
-function HistoryRow({ entry }: { entry: HistoryEntry }) {
+function HistoryRow({ entry, libelle }: { entry: HistoryEntry; libelle: string }) {
   const { query, candidateCount, statusCounts } = entry;
   const cpLabel =
     entry.place ||
@@ -192,10 +183,6 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
     (s) => COPY.historique.statut[s](statusCounts[s] ?? 0)
   );
   const listingRef = query.listingAgence || query.listingUrl;
-  const absoluteDate = new Date(query.createdAt).toLocaleString('fr-FR', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
 
   return (
     <li>
@@ -203,10 +190,10 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
         href={`/shortlist/${query.id}`}
         className="block rounded-card border border-border bg-card p-5 transition-colors hover:border-primary"
       >
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <span className="font-extrabold text-ink">{cpLabel}</span>
-          <span className="shrink-0 text-xs text-muted-foreground" title={absoluteDate}>
-            {formatRelativeDate(query.createdAt)}
+          <span data-testid="historique-date" className="text-xs text-muted-foreground">
+            {libelle}
           </span>
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
