@@ -205,3 +205,27 @@ test('confidentialité : rubrique « Formulaire de contact » (données, finalit
   expect(all).toContain('Messages du formulaire de contact : jusqu\'à 12 mois après la dernière réponse.');
   await expect(page.getByRole('navigation', { name: 'Sommaire' }).getByRole('link', { name: 'Formulaire de contact' })).toHaveAttribute('href', '#formulaire-contact');
 });
+
+test('confidentialité : les services qui reçoivent une partie de la recherche, avec les données et le moment', async ({ page }) => {
+  await page.goto('/confidentialite');
+  const section = page.locator('#destinataires');
+  for (const [nom, recu, quand] of [
+    ['ADEME', 'les codes postaux ou les codes des communes', 'à chaque recherche que tu lances'],
+    ['CSTB', 'les identifiants des adresses et des bâtiments trouvés', '« Voir le bâtiment »'],
+    ['Base Adresse Nationale', 'un code postal', 'aucune adresse n\'a de position connue'],
+    ['Google', 'la position de l\'adresse et l\'adresse IP de ton navigateur', 'seulement si tu cliques sur « Street View »'],
+    ['Pappers Immobilier', 'la rue et, quand il est connu, le numéro', 'seulement si tu cliques sur « Pappers »'],
+  ]) {
+    const entree = section.getByRole('listitem').filter({ hasText: nom });
+    await expect(entree).toContainText(`Reçoit : ${recu}`);
+    await expect(entree).toContainText('Quand :');
+    await expect(entree).toContainText(quand);
+  }
+});
+
+test('aucune offre payante annoncée sur les pages publiques', async ({ page }) => {
+  for (const chemin of ['/', '/comment-ca-marche', '/cgu', '/confidentialite', '/mentions-legales']) {
+    await page.goto(chemin);
+    await expect(page.locator('body'), chemin).not.toContainText(/9,90|résiliable|sans limite|abonnement/i);
+  }
+});

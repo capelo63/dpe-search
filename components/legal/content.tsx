@@ -253,6 +253,18 @@ export const CONFIDENTIALITE = {
             {LEGAL.offrePayante && <Dt>Stripe : paiement des abonnements.</Dt>}
           </UL>
           <P>
+            Pour trouver et situer les adresses, les services suivants reçoivent une partie de ce que tu cherches. Ton adresse e-mail et
+            ton identifiant de compte ne leur sont pas transmis. Pour les trois premiers, l'envoi part de notre serveur : ton adresse IP
+            ne leur est pas transmise.
+          </P>
+          <UL>
+            <Dt><B>ADEME</B> (base des DPE, data.ademe.fr). Reçoit : les codes postaux ou les codes des communes, la consommation, les émissions de gaz à effet de serre, le type de bien et, selon la recherche, la surface approximative. Quand : à chaque recherche que tu lances.</Dt>
+            <Dt><B>CSTB</B> (Base de Données Nationale des Bâtiments, api.bdnb.io). Reçoit : les identifiants des adresses et des bâtiments trouvés. Quand : seulement si tu cliques sur « Affiner avec les données du bâtiment » ou « Voir le bâtiment ».</Dt>
+            <Dt><B>Base Adresse Nationale</B> (api-adresse.data.gouv.fr). Reçoit : un code postal. Quand : à l'affichage de résultats dont aucune adresse n'a de position connue, pour centrer la carte.</Dt>
+            <Dt><B>Google</B> (Street View, société américaine). Reçoit : la position de l'adresse et l'adresse IP de ton navigateur. Quand : seulement si tu cliques sur « Street View » dans la bulle d'un repère de la carte.</Dt>
+            <Dt><B>Pappers Immobilier</B> (immobilier.pappers.fr). Reçoit : la rue et, quand il est connu, le numéro de l'adresse, ainsi que l'adresse IP de ton navigateur. Quand : seulement si tu cliques sur « Pappers » dans la bulle d'un repère de la carte.</Dt>
+          </UL>
+          <P>
             Les transferts hors Union européenne (notamment vers les États-Unis) s'appuient sur les mécanismes prévus par le RGPD : clauses
             contractuelles types ou cadre de protection des données UE–États-Unis.
           </P>
