@@ -52,7 +52,7 @@ export default async function Home() {
       <section className="mt-16 rounded-card bg-ink px-6 py-10 text-center text-white sm:mt-20 sm:px-10">
         <p className="text-xl font-extrabold">5 recherches gratuites par mois</p>
         <p className="mx-auto mt-2 max-w-md text-sm text-white/80">
-          Sans carte bancaire. Pour chercher sans limite : 9,90&nbsp;€ par mois, résiliable en un clic.
+          Sans carte bancaire.
         </p>
         <div className="mt-6 flex justify-center">
           <Button variant="highlight" href="/recherche">
