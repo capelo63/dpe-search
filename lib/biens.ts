@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { searchQueryFromRow, type SearchQueryRow } from '@/lib/db';
+import type { CriteresRecherche } from '@/lib/libelle-recherche';
 import type { TypeBien } from '@/types/dpe';
 
 /**
@@ -13,11 +15,11 @@ export type Bien = {
   /** Type de la recherche d'origine, « immeuble » pour un DPE d'immeuble entier ; `null` si inconnu. */
   type: TypeBien | 'immeuble' | null;
   /** Recherches où l'adresse est gardée, de la plus récente à la plus ancienne. */
-  recherches: { id: string; date: string }[];
+  recherches: CriteresRecherche[];
 };
 
 export type LigneGardee = { query_id: string; identifiant_ban: string | null; adresse: string; code_postal: string; ademe_portee?: string | null };
-export type RechercheOrigine = { id: string; created_at: string; type_bien?: string | null };
+export type RechercheOrigine = Pick<SearchQueryRow, 'id' | 'created_at'> & Partial<SearchQueryRow>;
 
 export function grouperBiens(lignes: LigneGardee[], recherches: RechercheOrigine[]): Bien[] {
   const parId = new Map(recherches.map((r) => [r.id, r]));
@@ -37,9 +39,9 @@ export function grouperBiens(lignes: LigneGardee[], recherches: RechercheOrigine
       ? 'immeuble'
       : (origines.map((r) => r.type_bien).find((t): t is TypeBien => t === 'maison' || t === 'appartement') ?? null);
     const { adresse, code_postal, identifiant_ban } = groupe[0];
-    return { cle, adresse, codePostal: code_postal, identifiantBan: identifiant_ban, type, recherches: origines.map((r) => ({ id: r.id, date: r.created_at })) };
+    return { cle, adresse, codePostal: code_postal, identifiantBan: identifiant_ban, type, recherches: origines.map((r) => searchQueryFromRow(r as SearchQueryRow)) };
   });
-  return biens.sort((a, b) => b.recherches[0].date.localeCompare(a.recherches[0].date) || a.adresse.localeCompare(b.adresse, 'fr'));
+  return biens.sort((a, b) => b.recherches[0].createdAt.localeCompare(a.recherches[0].createdAt) || a.adresse.localeCompare(b.adresse, 'fr'));
 }
 
 /** Lignes demandées par lecture : l'API en rend au plus 1 000 (ou moins, selon le réglage du projet). */

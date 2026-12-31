@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { lireBiensGardes } from '@/lib/biens';
 import { communeOfAddress } from '@/lib/communes';
 import { COPY } from '@/lib/copy';
+import { libellesRecherches } from '@/lib/libelle-recherche';
 import { streetOnly, toTitleCase } from '@/lib/format-address';
 import { PRIVATE_PAGE_ROBOTS } from '@/lib/seo';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
@@ -16,8 +17,6 @@ export const metadata: Metadata = {
   description: COPY.meta.biens.description,
   robots: PRIVATE_PAGE_ROBOTS,
 };
-
-const dateLongue = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
 
 // Lecture seule. Session exigée par le middleware (chemin non public) ; la RLS limite les lignes au propriétaire.
 export default async function BiensPage() {
@@ -39,9 +38,11 @@ export default async function BiensPage() {
           <ul className="mt-8 space-y-3">
             {biens.map((bien) => {
               const commune = communeOfAddress(bien.codePostal, bien.identifiantBan);
+              const adresse = toTitleCase(streetOnly(bien.adresse));
+              const libelles = libellesRecherches(bien.recherches);
               return (
                 <li key={bien.cle} data-testid="bien" className="rounded-card border border-border bg-card p-5">
-                  <p className="break-words font-extrabold text-ink">{toTitleCase(streetOnly(bien.adresse))}</p>
+                  <p className="break-words font-extrabold text-ink">{adresse}</p>
                   <p className="mt-1 text-sm text-ink-secondary">
                     {bien.codePostal}
                     {commune ? ` ${commune}` : ''}
@@ -54,8 +55,13 @@ export default async function BiensPage() {
                   <ul className="mt-2">
                     {bien.recherches.map((r) => (
                       <li key={r.id}>
-                        <Link href={`/shortlist/${r.id}`} className="inline-flex min-h-[44px] items-center text-sm font-bold text-primary underline">
-                          {COPY.biens.recherche(dateLongue(r.date))}
+                        {/* Nom lu : le texte visible, puis l'adresse, pour distinguer les liens d'un bien à l'autre. */}
+                        <Link
+                          href={`/shortlist/${r.id}`}
+                          aria-label={`${COPY.biens.recherche(libelles.get(r.id)!)}, ${adresse}, ${bien.codePostal}`}
+                          className="inline-flex min-h-[44px] items-center py-1 text-sm font-bold text-primary underline"
+                        >
+                          {COPY.biens.recherche(libelles.get(r.id)!)}
                         </Link>
                       </li>
                     ))}
