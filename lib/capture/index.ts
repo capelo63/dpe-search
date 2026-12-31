@@ -1,3 +1,4 @@
+import { canvasLisible } from './canvas';
 import { assertAcceptableImage } from './file-check';
 import { CaptureError } from './file-check';
 import { BIG_CITY_CODE } from '@/lib/annonce-text';
@@ -61,6 +62,7 @@ export async function readCapture(image: Blob, opts: ReadOptions = {}): Promise<
       new Promise<never>((_, rej) => signal.addEventListener('abort', () => rej(aborted()), { once: true })),
     ]);
   }
+  if (!canvasLisible()) throw new CaptureError('protege');
   const { OcrReader } = await import('./ocr-reader');
   return validateLieu(await new OcrReader().read(image, opts), signal);
 }

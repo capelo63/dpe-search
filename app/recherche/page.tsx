@@ -315,25 +315,27 @@ function RechercheWizard() {
   const editing = Boolean(queryIdParam);
   const etageInRecap = captureRel != null;
   const initialStepFor = (): StepId => (editing ? 'edition' : autoResume ? 'reprise' : resumeDetails ? 'details' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers, etageInRecap));
-  let step: StepId = stepParam ?? initialStepFor();
+  // L'écran de départ est choisi UNE fois, sur les réponses du départ. Recalculé à chaque rendu, il changeait d'écran pendant la
+  // saisie tant que l'adresse n'avait pas de ?step= (ou en avait un sans objet) : au premier chiffre, la question semblait répondue.
+  const premiereEtapeRef = useRef<StepId | null>(null);
+  if (initialized && premiereEtapeRef.current === null) premiereEtapeRef.current = initialStepFor();
+  let parDefaut: StepId = premiereEtapeRef.current ?? initialStepFor();
+  if (parDefaut === 'reprise' && !autoResume) parDefaut = 'details'; // reprise ratée
+  let step: StepId = stepParam ?? parDefaut;
   // Rechargement sur l'écran de reprise (le brouillon est déjà consommé) : retour au parcours normal.
-  if (step === 'reprise' && !autoResume) step = initialStepFor();
+  if (step === 'reprise' && !autoResume) step = parDefaut;
   // Résultats d'un visiteur : rechargement ou adresse tapée à la main, il n'y a plus rien à montrer.
-  if (step === 'resultats' && !resultats) step = initialStepFor();
+  if (step === 'resultats' && !resultats) step = parDefaut;
 
-  // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
-  // `?step=` est absent, `step` ci-dessus est recalculé à chaque rendu à
-  // partir de `answers` : sans ce verrou, taper un seul chiffre dans un
-  // champ suffit à rendre la question "répondue" et à faire sauter l'écran
-  // suivant avant la fin de la saisie (bug constaté en prod). Une fois
-  // l'URL posée, seuls goTo/goNext (bouton "Continuer", touche Entrée) ou
-  // le bouton retour du navigateur changent d'étape.
+  // Inscrit l'étape de départ dans l'adresse (une seule fois). Les changements d'étape passent par l'historique du navigateur
+  // (pris en charge par Next, useSearchParams suit aussitôt) et non par router.push : la page étant rendue par le serveur à chaque
+  // requête, celui-ci ne changeait l'adresse qu'après un aller-retour, pendant lequel on pouvait déjà saisir.
   const initialStepPinned = useRef(false);
   useEffect(() => {
     if (stepParam || !initialized || initialStepPinned.current) return;
     initialStepPinned.current = true;
     const initialStep = initialStepFor();
-    router.replace(`/recherche?step=${initialStep}${queryString}`);
+    window.history.replaceState(null, '', `/recherche?step=${initialStep}${queryString}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepParam, initialized, hasDraft, answers, queryIdParam, router]);
 
@@ -353,7 +355,8 @@ function RechercheWizard() {
   const realQuestionSteps = QUESTION_STEPS.filter((s) => !preAnsweredStepsRef.current?.has(s) && !(s === 'etage' && isHouse(answers)));
 
   function goTo(nextStep: StepId) {
-    router.push(`/recherche?step=${nextStep}${queryString}`);
+    window.history.pushState(null, '', `/recherche?step=${nextStep}${queryString}`);
+    window.scrollTo(0, 0);
   }
 
   /** `override` : réponses à jour quand l'appel suit immédiatement un changement (le rendu n'a pas encore eu lieu). */

@@ -102,3 +102,38 @@ test('connexion exigée au lancement puis retour : les valeurs saisies sont cons
   // Après connexion (retour sur /recherche) : on reprend à l'écran de lancement, pas au récap.
   expect(draft.resume).toBeTruthy();
 });
+
+/** Simule une protection contre l'empreinte numérique : les pixels relus d'un canvas sont décalés de `ecart` niveaux au plus. */
+async function proteger(page: Page, ecart: number) {
+  await page.addInitScript((e) => {
+    const relire = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function (...args: Parameters<typeof relire>) {
+      const img = relire.apply(this, args);
+      for (let i = 0; i < img.data.length; i += 4) img.data[i] = e >= 100 ? Math.floor(Math.random() * 256) : img.data[i] + (i % (2 * e + 1)) - e;
+      return img;
+    };
+  }, ecart);
+}
+
+test('navigateur qui brouille la lecture des images : message clair et saisie manuelle proposée, sans lancer la lecture', async ({ page }) => {
+  await proteger(page, 255);
+  const moteur: string[] = [];
+  page.on('request', (r) => r.url().includes('/ocr/') && moteur.push(r.url()));
+  await page.goto('/');
+  await hydrated(page);
+  await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await expect(page.getByTestId('capture-preview-block').getByText(/Ton navigateur empêche de lire l’image/)).toBeVisible();
+  expect(moteur).toEqual([]);
+  await page.getByTestId('capture-saisie').click();
+  await page.waitForURL(/\/recherche\?step=typebien/);
+});
+
+test('léger bruit ajouté au canvas : la lecture est lancée', async ({ page }) => {
+  await proteger(page, 2);
+  await page.goto('/');
+  await hydrated(page);
+  const moteur = page.waitForRequest((r) => r.url().includes('/ocr/v1/'), { timeout: 30_000 });
+  await page.setInputFiles('[data-testid=capture-file]', { name: 'c.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await moteur;
+  await expect(page.getByText(/Ton navigateur empêche/)).toHaveCount(0);
+});

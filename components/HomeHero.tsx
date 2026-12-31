@@ -29,7 +29,7 @@ type Phase =
   | { kind: 'analyzing'; stage: 'lecture' | 'verification' }
   | { kind: 'done' }
   | { kind: 'nofigures' }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string; saisie?: boolean };
 
 function imageFromClipboard(e: { clipboardData: DataTransfer | null }): File | null {
   const item = [...(e.clipboardData?.items ?? [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
@@ -172,8 +172,8 @@ export function HomeHero({ isAuthenticated = false, quotaEpuise = null }: { isAu
         const code = e instanceof CaptureError ? e.code : 'lecture';
         if (code === 'annule') return;
         const message =
-          code === 'format' ? COPY.capture.errorFormat : code === 'taille' ? COPY.capture.errorSize : code === 'delai' ? COPY.capture.errorTimeout : COPY.capture.errorRead;
-        setPhase({ kind: 'error', message });
+          code === 'format' ? COPY.capture.errorFormat : code === 'taille' ? COPY.capture.errorSize : code === 'delai' ? COPY.capture.errorTimeout : code === 'protege' ? COPY.capture.errorProtected : COPY.capture.errorRead;
+        setPhase({ kind: 'error', message, saisie: code === 'protege' });
         setAnnounce(`${COPY.capture.liveError} ${message}`);
       }
     },
@@ -419,6 +419,11 @@ export function HomeHero({ isAuthenticated = false, quotaEpuise = null }: { isAu
             <div className="mt-2 min-h-[3.25rem] text-sm">
               {statusText && <p className="font-bold text-ink">{statusText}</p>}
               {phase.kind === 'error' && <p className="text-destructive">{phase.message}</p>}
+              {phase.kind === 'error' && phase.saisie && (
+                <Button href="/recherche" className="my-2" data-testid="capture-saisie">
+                  {COPY.capture.manualLink}
+                </Button>
+              )}
               {phase.kind === 'nofigures' && (
                 <p className="text-ink" data-testid="capture-nofigures">
                   {COPY.capture.noFigures}

@@ -99,10 +99,10 @@ test('plafond par minute : 5 recherches de visiteurs ; la suivante est refusée 
   expect(compteurs.get('visiteur_resultat|ip:f')).toBe(0);
 });
 
-test('désactivée par défaut : seule la valeur exacte « true » active', () => {
+test('désactivée par défaut : seule la valeur « true » active, casse et espaces ignorés', () => {
   expect(rechercheVisiteurActive({})).toBe(false);
-  for (const v of ['', '1', 'TRUE', 'false', 'oui']) expect(rechercheVisiteurActive({ RECHERCHE_VISITEUR_ACTIVE: v })).toBe(false);
-  expect(rechercheVisiteurActive({ RECHERCHE_VISITEUR_ACTIVE: 'true' })).toBe(true);
+  for (const v of ['', ' ', '1', 'false', 'oui', 'tr ue', 'true1']) expect(rechercheVisiteurActive({ RECHERCHE_VISITEUR_ACTIVE: v })).toBe(false);
+  for (const v of ['true', 'TRUE', 'True', ' true ', 'true\n']) expect(rechercheVisiteurActive({ RECHERCHE_VISITEUR_ACTIVE: v })).toBe(true);
 });
 
 test('compteur illisible : refus', async () => {

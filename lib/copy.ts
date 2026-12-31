@@ -107,6 +107,8 @@ export const COPY = {
     liveError: "L'analyse n'a pas abouti.",
     liveCancelled: 'Image retirée.',
     manualLink: 'Je saisis les valeurs moi-même',
+    errorProtected:
+      'Ton navigateur empêche de lire l’image (protection contre l’empreinte numérique). Saisis les valeurs à la main, ou dépose la capture dans un autre navigateur.',
     errorFormat: 'Ce fichier n’est pas une image JPEG, PNG ou WebP.',
     errorSize: 'Cette image est trop lourde (15 Mo maximum).',
     errorRead: "La lecture de la capture n'a pas abouti. Tu peux refaire une capture ou saisir les infos à la main.",

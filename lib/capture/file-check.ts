@@ -6,7 +6,7 @@ export type ImageKind = 'jpeg' | 'png' | 'webp';
 
 export class CaptureError extends Error {
   constructor(
-    public code: 'format' | 'taille' | 'lecture' | 'delai' | 'annule',
+    public code: 'format' | 'taille' | 'lecture' | 'delai' | 'annule' | 'protege',
     message?: string
   ) {
     super(message ?? code);
