@@ -3,8 +3,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 let client: SupabaseClient | null = null;
 
 /**
- * Client Supabase anon partagé, sans notion de session utilisateur — greffé
- * sur le projet Teriis existant (tables dpe_*). Clé anon uniquement
+ * Client Supabase anon partagé, sans notion de session utilisateur
+ * (tables dpe_* du projet de l'application). Clé anon uniquement
  * (RLS-aware) — jamais SUPABASE_SERVICE_ROLE_KEY en V0, voir
  * supabase/migrations/20260815_dpe_v0.sql. Lazy : ne jette pas au chargement
  * du module si les env vars sont absentes (utile en build), mais au premier

@@ -572,6 +572,14 @@ http
     // (table dpe_contact_envoi : une date par envoi réussi). Pilotage : POST /__contact { count, brevoStatus, reset },
     // lecture : GET /__contact -> { count, mails }. Les tests filtrent les courriers par un marqueur unique.
     // Commande de test des compteurs : horloge simulée, panne, migration absente, valeurs imposées, relevé.
+    // Cloudflare siteverify simulé : jeton « bon » (recherche) ou « connexion » (autre usage) ; tout autre jeton est refusé.
+    if (p === '/turnstile') {
+      let brut = '';
+      for await (const morceau of req) brut += morceau;
+      const jeton = new URLSearchParams(brut).get('response');
+      if (jeton === 'bon' || jeton === 'connexion') return send(res, 200, { success: true, action: jeton === 'bon' ? 'recherche' : 'connexion' });
+      return send(res, 200, { success: false, 'error-codes': ['invalid-input-response'] });
+    }
     if (p === '/__quota') {
       if (req.method === 'POST') {
         const b = (await readBody(req)) || {};

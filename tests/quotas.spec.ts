@@ -992,3 +992,86 @@ test('quota épuisé : modification gratuite possible ; résultats, « Garder »
   await expect(carte.getByRole('button', { name: 'Écarter' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /Affiner avec les données du bâtiment/ })).toBeEnabled();
 });
+
+// ------------------------------------------------------------------------------------- Recherche sans compte (route)
+
+// Visiteur : aucun cookie de session. Une « connexion » par test (x-forwarded-for), comme derrière l'hébergeur.
+let connexion = 0;
+const ip = () => `198.51.100.${++connexion}`;
+const visiter = async (request: APIRequestContext, adresse: string, data: Record<string, unknown> = {}, entetes: Record<string, string> = {}) => {
+  const res = await request.post('/api/visiteur/recherche', { data: { ...FIGARO, jeton: 'bon', ...data }, headers: { 'x-forwarded-for': adresse, ...entetes } });
+  return { status: res.status(), cache: res.headers()['cache-control'], body: await res.json() };
+};
+const compteurs = async (request: APIRequestContext) => ((await (await request.get(`${MOCK}/__quota`)).json()) as { counters: Record<string, number> }).counters;
+const total = async (request: APIRequestContext, portee: string) =>
+  Object.entries(await compteurs(request))
+    .filter(([k]) => k.startsWith(`${portee}|`))
+    .reduce((n, [, v]) => n + v, 0);
+
+test('visiteur : résultats sans session, rien d’enregistré au nom d’un compte, aucune BDNB, aucun champ d’annonce, aucune IP en clair', async ({ context, request }) => {
+  await context.clearCookies();
+  const adresse = ip();
+  const r = await visiter(request, adresse, { listingUrl: 'https://exemple.test/annonce', listingAgence: 'Agence fictive', notes: 'note' });
+  expect(r.status).toBe(200);
+  expect(r.cache).toBe('no-store');
+  expect(r.body.candidates.length).toBeGreaterThan(0);
+  expect(r.body.candidates[0]).toMatchObject({ id: 'v1', queryId: 'visiteur', bdnbEnrichedAt: null });
+  expect(r.body.query).toMatchObject({ id: 'visiteur', userId: null, listingUrl: null, listingAgence: null, notes: null });
+  const tout = await compteurs(request);
+  expect(JSON.stringify(tout)).not.toContain(adresse);
+  expect(Object.keys(tout).filter((k) => /recherche_mois|recherche_signature|bdnb/.test(k))).toEqual([]);
+  expect(await total(request, 'visiteur_resultat')).toBe(1);
+
+  const seconde = await visiter(request, adresse);
+  expect(seconde.status).toBe(429);
+  expect(seconde.body.code).toBe('visiteur_limite');
+});
+
+test('visiteur : 10 adresses au plus, quel que soit le nombre trouvé', async ({ context, request }) => {
+  await context.clearCookies();
+  const r = await visiter(request, ip(), { consoEp: 3000, emissionGes: 60, surfaceApprox: undefined });
+  expect(r.status).toBe(200);
+  expect(r.body.candidates).toHaveLength(10);
+  expect(new Set(r.body.candidates.map((c: { adresse: string }) => c.adresse)).size).toBe(10);
+  expect(r.body.totalAddresses).toBeGreaterThan(1000);
+  expect(r.body.truncated.total).toBe(20000);
+});
+
+test('visiteur : sans résultat ou ADEME en panne, la recherche est rendue ; après 5 essais, refus', async ({ context, request }) => {
+  await context.clearCookies();
+  const adresse = ip();
+  const essais = [SANS_RESULTAT, ADEME_EN_PANNE, SANS_RESULTAT, ADEME_EN_PANNE, SANS_RESULTAT];
+  for (const [i, criteres] of essais.entries()) {
+    await cmd(request, { set: { portee: 'visiteur_global', cle: 'minute', granularite: 'minute', valeur: 0 } });
+    const r = await visiter(request, adresse, criteres);
+    expect([i, r.status]).toEqual([i, criteres === ADEME_EN_PANNE ? 502 : 200]);
+    expect(await total(request, 'visiteur_resultat')).toBe(0);
+  }
+  const trop = await visiter(request, adresse);
+  expect(trop.status).toBe(429);
+  expect(trop.body.code).toBe('visiteur_limite');
+});
+
+test('visiteur : jeton absent, faux ou d’un autre usage, critères invalides, autre origine : refus sans rien consommer', async ({ context, request }) => {
+  await context.clearCookies();
+  const adresse = ip();
+  for (const jeton of [undefined, 'faux', 'connexion']) {
+    const r = await visiter(request, adresse, { jeton });
+    expect([r.status, r.body.code]).toEqual([403, 'verification']);
+  }
+  expect((await visiter(request, adresse, { consoEp: 'abc' })).status).toBe(400);
+  expect((await visiter(request, adresse, { codesPostaux: ['00000'], chercherToutMarseille: false })).status).toBe(400);
+  expect((await visiter(request, adresse, {}, { origin: 'https://autre.exemple.test' })).status).toBe(403);
+  expect(Object.keys(await compteurs(request)).filter((k) => k.startsWith('visiteur_'))).toEqual([]);
+});
+
+test('visiteur : plafond du jour atteint ou compteurs en panne : refus', async ({ context, request }) => {
+  await context.clearCookies();
+  await cmd(request, { set: { portee: 'visiteur_global', cle: 'all', granularite: 'jour', valeur: 100 } });
+  const plein = await visiter(request, ip());
+  expect([plein.status, plein.body.code]).toEqual([503, 'plafond_global']);
+  await cmd(request, { down: true });
+  const panne = await visiter(request, ip());
+  expect([panne.status, panne.body.code]).toEqual([503, 'indisponible']);
+  await cmd(request, { down: false });
+});

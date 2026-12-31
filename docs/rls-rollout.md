@@ -149,7 +149,7 @@ Ce que regarder spécifiquement pour `dpe_search_query` et `dpe_candidate` :
   PR), mais Advisors peut révéler un objet créé ailleurs (Dashboard,
   directement en SQL) que je n'ai pas pu voir sans accès à la base.
 
-Des alertes concernant d'autres tables du projet (hors `dpe_*`) sont hors
+Des alertes concernant des tables hors `dpe_*` sont hors
 du périmètre de cette PR — à traiter séparément si besoin.
 
 ---

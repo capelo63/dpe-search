@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { empreinteIp, reserverRechercheVisiteur, reseauIp } from '../lib/quota-visiteur';
+import { empreinteIp, rechercheVisiteurActive, reserverRechercheVisiteur, reseauIp } from '../lib/quota-visiteur';
 import { TURNSTILE_VERIFICATION_URL, verifierJetonTurnstile } from '../lib/turnstile-serveur';
 
-// Protections de la recherche sans compte, seules (aucune route ne les appelle encore). Aucun accès réseau : compteurs et
+// Protections de la recherche sans compte, seules (la route est testée dans quotas.spec.ts). Aucun accès réseau : compteurs et
 // Cloudflare sont simulés ici, les secrets sont tirés au hasard.
 test.describe.configure({ mode: 'serial' });
 
@@ -76,6 +76,7 @@ test('par connexion : 1 recherche avec résultats par jour ; une recherche sans 
   expect(await raison('ip:b')).toBe('ok'); // une autre connexion n'est pas touchée
 
   for (let i = 0; i < 5; i++) {
+    compteurs.delete('visiteur_global|minute'); // le plafond par minute est testé à part
     const r = await reserverRechercheVisiteur('ip:c');
     expect(r.ok).toBe(true);
     if (r.ok) await r.rendreResultat();
@@ -89,6 +90,19 @@ test('plafond global : 100 par jour ; au-delà, refus et la recherche de la conn
   expect(await raison('ip:b')).toBe('plafond');
   expect(compteurs.get('visiteur_resultat|ip:b')).toBe(0);
   expect(compteurs.get('visiteur_global|all')).toBe(100);
+});
+
+test('plafond par minute : 5 recherches de visiteurs ; la suivante est refusée sans consommer essai ni recherche', async () => {
+  for (const c of ['a', 'b', 'c', 'd', 'e']) expect(await raison(`ip:${c}`)).toBe('ok');
+  expect(await raison('ip:f')).toBe('affluence');
+  expect(compteurs.get('visiteur_essai|ip:f')).toBe(0);
+  expect(compteurs.get('visiteur_resultat|ip:f')).toBe(0);
+});
+
+test('désactivée par défaut : seule la valeur exacte « true » active', () => {
+  expect(rechercheVisiteurActive({})).toBe(false);
+  for (const v of ['', '1', 'TRUE', 'false', 'oui']) expect(rechercheVisiteurActive({ RECHERCHE_VISITEUR_ACTIVE: v })).toBe(false);
+  expect(rechercheVisiteurActive({ RECHERCHE_VISITEUR_ACTIVE: 'true' })).toBe(true);
 });
 
 test('compteur illisible : refus', async () => {
@@ -133,4 +147,10 @@ test('Turnstile : jeton absent ou démesuré refusé sans appel ; secret absent,
     (async () => Promise.reject(new Error('réseau'))) as unknown as typeof fetch,
   ];
   for (const fetchFn of enPanne) expect(await verifierJetonTurnstile('jeton', { env: envTurnstile, fetchFn })).toBe('indisponible');
+});
+
+test('route désactivée par défaut (serveur sans la variable) : 404, sans jeton ni compteur', async ({ request }) => {
+  const r = await request.post('/api/visiteur/recherche', { data: {} });
+  expect(r.status()).toBe(404);
+  expect((await r.json()).code).toBe('introuvable');
 });

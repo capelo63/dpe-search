@@ -1,6 +1,6 @@
 // Vérification, par NOTRE serveur, d'un jeton Cloudflare Turnstile (recherche sans compte). La connexion n'est pas concernée : son
 // jeton reste vérifié par Supabase Auth (docs/captcha.md). SERVEUR uniquement : TURNSTILE_SECRET_KEY n'est jamais envoyée au
-// navigateur ni journalisée. Aucune route n'appelle encore ce module.
+// navigateur ni journalisée. Appelé par POST /api/visiteur/recherche.
 
 export const TURNSTILE_VERIFICATION_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 /** Valeur `action` que le widget de la recherche devra poser : un jeton obtenu ailleurs (connexion) est refusé. */

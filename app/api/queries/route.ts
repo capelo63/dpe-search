@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { newSearchQuerySchema, type NewCandidate, type NewSearchQuery } from '@/types/dpe';
 import { searchDpeDetailed } from '@/lib/ademe';
-import { scoreCandidate, type ScoringQuery } from '@/lib/scoring';
+import { scoreCandidate } from '@/lib/scoring';
+import { bornesSurface, buildCandidate, criteresEffectifs, requeteDeClassement } from '@/lib/recherche-coeur';
 import { keepBestAddresses } from '@/lib/group';
-import type { AdemeMatch } from '@/lib/ademe';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { searchQueryToInsertRow, candidateToInsertRow } from '@/lib/db';
 import { computeDpeLabels } from '@/lib/dpe-labels';
@@ -14,7 +14,7 @@ import { signatureRecherche } from '@/lib/signature-recherche';
 import { MODIFICATIONS_GRATUITES_PAR_MOIS } from '@/lib/limites';
 import { limiteRecherchesMensuelle } from '@/lib/limites';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-import { loadReusableBuildings, type ReusedBuilding } from '@/lib/building-reuse';
+import { loadReusableBuildings } from '@/lib/building-reuse';
 import { CANDIDATE_OPTIONAL_COLUMNS, DEGRADED_NAME, QUERY_OPTIONAL_COLUMNS, missingColumn, stripColumns } from '@/lib/optional-columns';
 import { CORPS_MAX } from '@/lib/bornes';
 import { lireCorpsJson } from '@/lib/corps-requete';
@@ -79,19 +79,7 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  // Une maison n'a ni étage, ni niveaux d'immeuble, ni lots : ces critères sont ignorés, même envoyés directement à l'API.
-  const input =
-    parsed.data.typeElargi || parsed.data.typeBien === 'maison'
-      ? {
-          ...parsed.data,
-          typeBien: parsed.data.typeElargi ? null : parsed.data.typeBien,
-          etage: undefined,
-          nbNiveaux: undefined,
-          nbNiveauMax: undefined,
-          nbLotsMin: undefined,
-          nbLotsMax: undefined,
-        }
-      : parsed.data;
+  const input = criteresEffectifs(parsed.data);
 
   // Un code postal doit exister dans la table La Poste (lib/communes.ts : serveur seulement, hors bundle client).
   const unknown = input.codesPostaux.filter((cp) => !isKnownPostalCode(cp));
@@ -164,10 +152,7 @@ type SearchInput = ReturnType<typeof newSearchQuerySchema.parse>;
 
 /** Recherche proprement dite (ADEME, enregistrement). `outcome.counted` : vrai seulement si au moins un candidat est enregistré. */
 async function executeSearch(supabase: SupabaseClient, user: User, input: SearchInput, outcome: SearchOutcome): Promise<Response> {
-  const surfaceMin =
-    input.surfaceApprox != null ? input.surfaceApprox * (1 - input.surfaceTolerancePct / 100) : null;
-  const surfaceMax =
-    input.surfaceApprox != null ? input.surfaceApprox * (1 + input.surfaceTolerancePct / 100) : null;
+  const { surfaceMin, surfaceMax } = bornesSurface(input);
 
   let ademeMatches;
   let ademeTruncated: { total: number; read: number } | null = null;
@@ -193,21 +178,7 @@ async function executeSearch(supabase: SupabaseClient, user: User, input: Search
   // Aucun appel BDNB ici : le classement part de l'ADEME seule et s'affiche tout de suite. Les données du
   // bâtiment sont demandées par l'utilisateur sur la page de résultats (POST /api/queries/[id]/enrich :
   // « Affiner avec les données du bâtiment » / « Voir le bâtiment »), ce qui protège le quota BDNB.
-  const scoringQuery: ScoringQuery = {
-    consoEpMin: input.consoEp,
-    emissionGesMin: input.emissionGes ?? null,
-    surfaceMin,
-    surfaceMax,
-    etageMin: input.etage ?? null,
-    dateDpe: input.dateDpe ?? null,
-    energieFinaleKwh: input.energieFinaleKwh ?? null,
-    nbNiveaux: input.nbNiveaux ?? null,
-    anneeConstruction: input.anneeConstruction ?? null,
-    nbNiveauMax: input.nbNiveauMax ?? null,
-    nbLotsMin: input.nbLotsMin ?? null,
-    nbLotsMax: input.nbLotsMax ?? null,
-    typeBien: input.typeBien,
-  };
+  const scoringQuery = requeteDeClassement(input);
 
   // Le client calcule et envoie normalement déjà les étiquettes (via
   // lib/dpe-labels.ts, sauf surcharge manuelle) ; ce repli serveur les
@@ -326,38 +297,4 @@ async function executeSearch(supabase: SupabaseClient, user: User, input: Search
     },
     { status: 201 }
   );
-}
-
-/** AdemeMatch -> candidat à persister (données du bâtiment : reprises d'une recherche précédente de l'utilisateur, sinon vides — enrichissement à la demande). */
-function buildCandidate(queryId: string, m: AdemeMatch, fallbackCodePostal = '', reused?: ReusedBuilding): NewCandidate {
-  return {
-    queryId,
-    ademeNumero: m.numeroDpe,
-    identifiantBan: m.identifiantBan,
-    adresse: m.adresseBan,
-    codePostal: m.codePostalBan ?? fallbackCodePostal,
-    latitude: m.latitude,
-    longitude: m.longitude,
-    consoEp: m.consoEp,
-    emissionGes: m.emissionGes,
-    surfaceHabitable: m.surfaceHabitable,
-    dateEtablissementDpe: m.dateEtablissementDpe,
-    dateVisiteDiagnostiqueur: m.dateVisiteDiagnostiqueur,
-    dateReceptionDpe: m.dateReceptionDpe,
-    etageAdeme: m.numeroEtageAppartement,
-    consoEfAdeme: m.consoEf,
-    ademePortee: m.portee,
-    anneeConstructionAdeme: m.anneeConstruction,
-    periodeConstruction: m.periodeConstruction,
-    // Données du bâtiment : demandées à la demande (cf. POST /api/queries/[id]/enrich), jamais ici.
-    bdnbAnneeConstruction: reused?.bdnbAnneeConstruction ?? null,
-    bdnbHauteurMoyenne: reused?.bdnbHauteurMoyenne ?? null,
-    bdnbSurfaceBatie: reused?.bdnbSurfaceBatie ?? null,
-    bdnbNbLots: reused?.bdnbNbLots ?? null,
-    bdnbNbNiveau: reused?.bdnbNbNiveau ?? null,
-    bdnbDpeBatiment: reused?.bdnbDpeBatiment ?? null,
-    bdnbEnrichedAt: reused?.bdnbEnrichedAt ?? null,
-    status: 'a_verifier',
-    notes: null,
-  };
 }
