@@ -17,6 +17,8 @@ export type TurnstileRenderOptions = {
   language: 'fr';
   theme: 'light';
   'refresh-expired': 'manual';
+  /** Usage du jeton, vérifié par notre serveur (recherche sans compte). La connexion n'en pose pas. */
+  action?: string;
   callback: (token: string) => void;
   'error-callback': () => boolean | void;
   'expired-callback': () => void;
@@ -77,10 +79,11 @@ export type TurnstileCallbacks = { onToken: (token: string) => void; onError: ()
 export type TurnstileWidget = { reset: () => void; remove: () => void };
 
 /** Rend le widget (vérification démarrée aussitôt, rien de visible sauf interaction nécessaire). Rejette si le script est indisponible. */
-export async function renderTurnstile(container: HTMLElement, siteKey: string, cb: TurnstileCallbacks): Promise<TurnstileWidget> {
+export async function renderTurnstile(container: HTMLElement, siteKey: string, cb: TurnstileCallbacks, action?: string): Promise<TurnstileWidget> {
   const api = await loadTurnstile();
   const widgetId = api.render(container, {
     sitekey: siteKey,
+    ...(action ? { action } : {}),
     appearance: 'interaction-only',
     language: 'fr',
     theme: 'light',

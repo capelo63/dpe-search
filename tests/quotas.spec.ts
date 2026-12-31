@@ -1075,3 +1075,96 @@ test('visiteur : plafond du jour atteint ou compteurs en panne : refus', async (
   expect([panne.status, panne.body.code]).toEqual([503, 'indisponible']);
   await cmd(request, { down: false });
 });
+
+// ------------------------------------------------------------------------------------- Recherche sans compte (vue)
+
+// Script Cloudflare remplacé : un jeton « bon » (accepté par le faux siteverify) à chaque rendu et réinitialisation.
+async function preparerVisiteur(page: Page, reponses = FIGARO) {
+  const rendus: string[] = [];
+  await page.exposeFunction('__rendu', (action: string) => void rendus.push(action));
+  await page.route(/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/javascript',
+      body: `(function () { var o; var donner = function () { setTimeout(function () { o.callback('bon'); }, 0); };
+        window.turnstile = { render: function (el, opts) { o = opts; window.__rendu(String(opts.action)); donner(); return 'w'; }, reset: donner, remove: function () {} }; })();`,
+    })
+  );
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
+  const answers = {
+    typeBien: 'peu-importe',
+    conso: String(reponses.consoEp),
+    ges: String(reponses.emissionGes),
+    chercherToutMarseille: true,
+    codesPostaux: [],
+    surfaceApprox: '64',
+    surfaceTolerancePct: '15',
+    listingUrl: 'https://exemple.test/annonce',
+    notes: 'note fictive',
+  };
+  await page.addInitScript((d) => {
+    if (!window.sessionStorage.getItem('__pose')) {
+      window.sessionStorage.setItem('__pose', '1');
+      window.sessionStorage.setItem('ouestcebien:recherche-draft', d);
+    }
+  }, JSON.stringify({ raw: '', parsed: { confidence: 1 }, resume: { answers } }));
+  return rendus;
+}
+
+test('vue visiteur : résultats en lecture seule, rien d’enregistré, puis « Créer un compte » garde les réponses', async ({ page, context, request }) => {
+  await context.clearCookies();
+  const rendus = await preparerVisiteur(page);
+  const envois: Array<Record<string, unknown>> = [];
+  const interdits: string[] = [];
+  page.on('request', (r) => {
+    const chemin = new URL(r.url()).pathname;
+    if (chemin === '/api/visiteur/recherche') envois.push(r.postDataJSON());
+    if (/^\/api\/(queries|candidates)/.test(chemin) && r.method() !== 'GET') interdits.push(chemin);
+  });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/recherche');
+  await page.getByRole('button', { name: 'Voir les résultats' }).click();
+  await expect(page.getByTestId('visiteur-bandeau')).toBeVisible();
+  expect(rendus).toContain('recherche');
+
+  const carte = page.getByTestId('result-card').first();
+  await expect(carte).toBeVisible();
+  await expect(carte.getByRole('button', { name: 'Voir sur la carte' })).toBeVisible();
+  for (const nom of ['Garder', 'Écarter', /Affiner avec les données/]) await expect(page.getByRole('button', { name: nom })).toHaveCount(0);
+  await expect(page.getByTestId('view-building')).toHaveCount(0);
+  await expect(page.getByTestId('quota-restantes')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  expect(envois).toHaveLength(1);
+  expect(Object.keys(envois[0])).not.toContain('listingUrl');
+  expect(Object.keys(envois[0])).not.toContain('notes');
+  expect(interdits).toEqual([]);
+  expect(await page.evaluate(() => ({ local: window.localStorage.length, brouillon: window.sessionStorage.getItem('ouestcebien:recherche-draft') }))).toEqual({ local: 0, brouillon: null });
+  expect(await total(request, 'recherche_mois')).toBe(0);
+
+  await page.getByRole('button', { name: 'Créer un compte' }).click();
+  await page.waitForURL(/\/login\?/);
+  const brouillon = JSON.parse((await page.evaluate(() => window.sessionStorage.getItem('ouestcebien:recherche-draft')))!);
+  expect(brouillon.resume.answers).toMatchObject({ conso: '177', notes: 'note fictive' });
+});
+
+test('vue visiteur : « Modifier la recherche » revient aux réponses ; la 2e recherche du jour est refusée et propose un compte', async ({ page, context }) => {
+  await context.clearCookies();
+  await preparerVisiteur(page);
+  await page.goto('/recherche');
+  await page.getByRole('button', { name: 'Voir les résultats' }).click();
+  await expect(page.getByTestId('result-card').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Modifier la recherche' }).first().click();
+  await page.getByRole('button', { name: 'Voir les résultats' }).click();
+  await expect(page.getByText("Tu as utilisé ta recherche sans compte d'aujourd'hui.")).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Créer un compte' })).toBeVisible();
+});
+
+test('vue visiteur : un compte connecté garde le parcours habituel (pas de vérification, recherche enregistrée)', async ({ page }) => {
+  const rendus = await preparerVisiteur(page);
+  await page.goto('/recherche');
+  await page.getByRole('button', { name: 'Voir les résultats' }).click();
+  await page.waitForURL(/\/shortlist\//);
+  await expect(page.getByTestId('result-card').first().getByRole('button', { name: 'Garder' })).toBeVisible();
+  expect(rendus).toEqual([]);
+});

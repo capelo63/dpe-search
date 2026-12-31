@@ -365,6 +365,14 @@ export const COPY = {
     aucunResultat: "En outre-mer, les DPE publiés sont encore peu nombreux : l'absence de résultat ne signifie pas que le bien n'existe pas.",
   },
 
+  visiteur: {
+    bandeau: 'Tu cherches sans compte : rien n\'est enregistré.',
+    bandeauAide: 'Si tu quittes ou recharges la page, ces résultats disparaissent. Avec un compte gratuit, la recherche est relancée et gardée.',
+    creerCompte: 'Créer un compte',
+    enCours: 'Vérification en cours…',
+    verificationEchec: 'La vérification n\'a pas abouti.',
+    reessayer: 'Réessayer',
+  },
   empty: {
     title: 'Le bien reste introuvable.',
     text: 'Aucune adresse ne correspond à ces critères. Voici les explications possibles.',

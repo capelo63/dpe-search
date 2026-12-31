@@ -4,6 +4,11 @@ import { scoreCandidate } from '@/lib/scoring';
 import { keepBestAddresses } from '@/lib/group';
 import { isKnownPostalCode } from '@/lib/communes';
 import { computeDpeLabels } from '@/lib/dpe-labels';
+import { communesOfCandidates, placeLabels } from '@/lib/places';
+import { municipalityCenter } from '@/lib/ban';
+import { dateFinBaseAdeme } from '@/lib/ademe';
+import { hasMapPosition } from '@/lib/geo-france';
+import { formatDate } from '@/lib/scoring';
 import { bornesSurface, buildCandidate, criteresEffectifs, requeteDeClassement, type SearchInput } from '@/lib/recherche-coeur';
 import { empreinteIp, rechercheVisiteurActive, reserverRechercheVisiteur, type RaisonRefus } from '@/lib/quota-visiteur';
 import { verifierJetonTurnstile } from '@/lib/turnstile-serveur';
@@ -140,5 +145,17 @@ async function interroger(input: SearchInput) {
     listingAgence: null,
     notes: null,
   };
-  return { query, candidates, totalAddresses, ...(truncated ? { truncated: { total, read: matches.length } } : {}) };
+  // Ce que la page de résultats d'un compte calcule côté serveur (table des communes, centre de carte, date de la base).
+  const communeCenter = candidates.some(hasMapPosition) ? null : await municipalityCenter(query.codesPostaux?.[0] ?? query.codePostal);
+  const finBase = candidates.length === 0 ? await dateFinBaseAdeme() : null;
+  return {
+    query,
+    candidates,
+    totalAddresses,
+    lieux: placeLabels(query),
+    communes: communesOfCandidates(candidates),
+    communeCenter,
+    finBase: finBase ? formatDate(finBase) : null,
+    ...(truncated ? { truncated: { total, read: matches.length } } : {}),
+  };
 }

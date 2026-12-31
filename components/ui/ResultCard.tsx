@@ -36,6 +36,7 @@ export function ResultCard({
   isHouse = false,
   surfaceOnlyOthers = null,
   possiblesHref = null,
+  lectureSeule = false,
 }: {
   group: CandidateGroup;
   rank: number;
@@ -63,6 +64,8 @@ export function ResultCard({
   surfaceOnlyOthers?: number | null;
   /** Ancre de la liste des « Possible » (absente s'il n'y en a pas). */
   possiblesHref?: string | null;
+  /** Visiteur sans compte : ni « Garder » ni « Écarter » (rien à enregistrer). */
+  lectureSeule?: boolean;
 }) {
   const candidate = group.primary;
   const located = hasMapPosition(candidate);
@@ -235,22 +238,26 @@ export function ResultCard({
             <p data-testid="no-position" className="text-xs italic text-muted-foreground">{COPY.results.noMapPosition}</p>
           </div>
         )}
-        <Button
-          variant={kept ? 'primary' : 'secondary'}
-          type="button"
-          onClick={onToggleKept}
-          className="flex-1"
-        >
-          {kept ? 'Gardée' : 'Garder'}
-        </Button>
-        <Button
-          variant={discarded ? 'muted' : 'secondary'}
-          type="button"
-          onClick={onToggleDiscarded}
-          className="flex-1"
-        >
-          {discarded ? 'Écartée' : 'Écarter'}
-        </Button>
+        {!lectureSeule && (
+          <>
+            <Button
+              variant={kept ? 'primary' : 'secondary'}
+              type="button"
+              onClick={onToggleKept}
+              className="flex-1"
+            >
+              {kept ? 'Gardée' : 'Garder'}
+            </Button>
+            <Button
+              variant={discarded ? 'muted' : 'secondary'}
+              type="button"
+              onClick={onToggleDiscarded}
+              className="flex-1"
+            >
+              {discarded ? 'Écartée' : 'Écarter'}
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );

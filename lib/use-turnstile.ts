@@ -9,7 +9,7 @@ export type TurnstileStatus = 'off' | 'verifying' | 'ready' | 'error';
  * Jeton Turnstile pour un formulaire. La vérification démarre à l'ouverture de la page (pas au clic). Un jeton ne sert qu'une fois :
  * `prendreJeton()` le remet et relance aussitôt une vérification. Sans clé de site : statut « off », rien n'est chargé ni affiché.
  */
-export function useTurnstile() {
+export function useTurnstile(action?: string) {
   const enabled = turnstileEnabled();
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetRef = useRef<TurnstileWidget | null>(null);
@@ -40,7 +40,7 @@ export function useTurnstile() {
         setStatus('verifying');
         widgetRef.current?.reset();
       },
-    })
+    }, action)
       .then((w) => {
         if (!alive) return w.remove();
         widgetRef.current = w;
@@ -53,7 +53,7 @@ export function useTurnstile() {
       widgetRef.current?.remove();
       widgetRef.current = null;
     };
-  }, [enabled]);
+  }, [enabled, action]);
 
   useEffect(() => mount(), [mount]);
 
@@ -93,12 +93,12 @@ export function useTurnstile() {
         setStatus('verifying');
         widgetRef.current?.reset();
       },
-    })
+    }, action)
       .then((w) => {
         widgetRef.current = w;
       })
       .catch(() => setStatus('error'));
-  }, [enabled]);
+  }, [enabled, action]);
 
   return { enabled, status, containerRef, prendreJeton, retry };
 }

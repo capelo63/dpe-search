@@ -6,9 +6,9 @@ import { searchQueryFromRow, candidateFromRow, type SearchQueryRow, type Candida
 import { ShortlistView } from '@/components/ShortlistView';
 import { RelireStatuts } from '@/components/RelireStatuts';
 import { WelcomeBanner } from '@/components/WelcomeBanner';
-import { Chip } from '@/components/ui/Chip';
-import { COPY, etageLabel } from '@/lib/copy';
-import { formatDate, surfaceTarget } from '@/lib/scoring';
+import { ChipsCriteres } from '@/components/ChipsCriteres';
+import { COPY } from '@/lib/copy';
+import { formatDate } from '@/lib/scoring';
 import { groupKey } from '@/lib/group';
 import { hasMapPosition } from '@/lib/geo-france';
 import { municipalityCenter } from '@/lib/ban';
@@ -92,21 +92,9 @@ export default async function ShortlistPage({
   // Aucun résultat : le message cite la date à laquelle la base s'arrête (mise en cache 24 h).
   const finBase = candidates.length === 0 ? await dateFinBaseAdeme() : null;
 
-  const surface = surfaceTarget(query);
   const chips = (
     <div className="mt-4 flex flex-wrap items-center gap-2">
-      {query.consoEpMin != null && <Chip>{query.consoEpMin} kWh/m²/an</Chip>}
-      {query.emissionGesMin != null && <Chip>{query.emissionGesMin} kg CO₂/m²/an</Chip>}
-      {query.etageMin != null && <Chip>{etageLabel(query.etageMin)}</Chip>}
-      {surface != null && <Chip>{String(Math.round(surface * 10) / 10).replace('.', ',')} m²</Chip>}
-      {query.anneeConstruction != null && <Chip>Construit en {query.anneeConstruction}</Chip>}
-      {query.dateDpe && <Chip>DPE du {formatDate(query.dateDpe)}</Chip>}
-      {query.nbNiveaux != null && <Chip>Immeuble de {query.nbNiveaux} étage{query.nbNiveaux > 1 ? 's' : ''}</Chip>}
-      {query.energieFinaleKwh != null && <Chip>{String(query.energieFinaleKwh).replace('.', ',')} kWh/an d'énergie finale</Chip>}
-      {query.typeBien && <Chip>{COPY.typeBien.chip[query.typeBien]}</Chip>}
-      {placeLabels(query).map((label) => (
-        <Chip key={label}>{label}</Chip>
-      ))}
+      <ChipsCriteres query={query} lieux={placeLabels(query)} />
       <Link
         href={`/recherche?queryId=${query.id}${elargi === '1' ? '&elargi=1' : ''}`}
         className="ml-1 inline-flex min-h-[44px] items-center text-sm font-bold text-primary hover:underline"

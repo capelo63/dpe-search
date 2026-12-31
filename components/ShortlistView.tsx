@@ -61,6 +61,7 @@ export function ShortlistView({
   affinagesLimite = 3,
   finBase = null,
   elargie = false,
+  visiteur,
 }: {
   query: SearchQuery;
   candidates: Candidate[];
@@ -90,7 +91,10 @@ export function ShortlistView({
   finBase?: string | null;
   /** Recherche issue de « Chercher dans tous les types ». */
   elargie?: boolean;
+  /** Vue d'un visiteur sans compte : lecture seule (ni statut, ni BDNB, ni nouvel enregistrement). */
+  visiteur?: { onModifier: () => void };
 }) {
+  const lectureSeule = visiteur != null;
   // « Modifier la recherche » garde l'origine « élargi depuis maison » (filtre de surface totale des immeubles).
   const editHref = `/recherche?queryId=${query.id}${elargie ? '&elargi=1' : ''}`;
   const [candidates, setCandidates] = useState(initialCandidates);
@@ -420,8 +424,12 @@ export function ShortlistView({
             {isHouse && <li>{COPY.empty.type}</li>}
             <li>{COPY.empty.chiffres}</li>
           </ul>
-          {isHouse && <ElargirRecherche query={query} />}
-          <Button href={editHref}>Modifier la recherche</Button>
+          {isHouse && !lectureSeule && <ElargirRecherche query={query} />}
+          {visiteur ? (
+            <Button type="button" onClick={visiteur.onModifier}>Modifier la recherche</Button>
+          ) : (
+            <Button href={editHref}>Modifier la recherche</Button>
+          )}
           <Button variant="secondary" href="/">
             Nouvelle annonce
           </Button>
@@ -429,7 +437,7 @@ export function ShortlistView({
         {outreMer && (
           <p data-testid="outre-mer-aucun-resultat" className="mt-4 text-center text-sm text-ink-secondary">{COPY.outreMer.aucunResultat}</p>
         )}
-        <p data-testid="quota-sans-resultat" className="mt-4 text-center text-sm text-muted-foreground">{COPY.quota.sansResultat}</p>
+        {!lectureSeule && <p data-testid="quota-sans-resultat" className="mt-4 text-center text-sm text-muted-foreground">{COPY.quota.sansResultat}</p>}
       </div>
       </>
     );
@@ -524,7 +532,11 @@ export function ShortlistView({
       {!tooMany && bestLevel === 'possible' && bestCount >= 2 && surfaceReference == null && (
         <div role="status" data-testid="add-surface-notice" className="flex flex-wrap items-center gap-3 rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
           <p>{COPY.results.addSurfaceToTell}</p>
-          <Button href={editHref}>{COPY.results.editSearch}</Button>
+          {visiteur ? (
+            <Button type="button" onClick={visiteur.onModifier}>{COPY.results.editSearch}</Button>
+          ) : (
+            <Button href={editHref}>{COPY.results.editSearch}</Button>
+          )}
         </div>
       )}
 
@@ -553,10 +565,10 @@ export function ShortlistView({
         </div>
       )}
 
-      {outreMer && (
+      {outreMer && !lectureSeule && (
         <p data-testid="refine-indisponible" className="rounded-field bg-secondary px-4 py-3 text-sm text-ink">{COPY.outreMer.affinageIndisponible}</p>
       )}
-      {!outreMer && ((pendingTargets > 0 && !nothingToGain) || enrich !== 'idle') && (
+      {!outreMer && !lectureSeule && ((pendingTargets > 0 && !nothingToGain) || enrich !== 'idle') && (
         <div role="status" data-testid="refine-bar" className="flex flex-wrap items-center gap-3 rounded-field bg-secondary px-4 py-3 text-sm text-ink">
           {bdnbCriteria.length > 0 && pendingTargets > 0 && (
             <p data-testid="refine-criteria" className="font-bold">{COPY.results.refineCriteria(bdnbCriteria.map((c) => c.text), bdnbCriteria.every((c) => c.feminine) && bdnbCriteria.length === 1)}</p>
@@ -599,7 +611,11 @@ export function ShortlistView({
           title="Aucune adresse ne passe ces filtres"
           description="Essaie d'élargir les filtres ci-dessus, ou modifie la recherche."
         >
-          <Button href={editHref}>Modifier la recherche</Button>
+          {visiteur ? (
+            <Button type="button" onClick={visiteur.onModifier}>Modifier la recherche</Button>
+          ) : (
+            <Button href={editHref}>Modifier la recherche</Button>
+          )}
         </EmptyState>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_500px]">
@@ -621,7 +637,8 @@ export function ShortlistView({
                   onToggleDiscarded={() => handleToggleDiscarded(g)}
                   buildingState={cardState[g.primary.id] ?? (g.primary.bdnbEnrichedAt != null ? 'loaded' : 'idle')}
                   buildingReused={isReusedFromPrevious(g.primary.bdnbEnrichedAt, query.createdAt)}
-                  onViewBuilding={outreMer ? undefined : () => handleViewBuilding(g)}
+                  onViewBuilding={outreMer || lectureSeule ? undefined : () => handleViewBuilding(g)}
+                  lectureSeule={lectureSeule}
                   commune={communes[g.primary.id] ?? null}
                   isHouse={isHouse}
                   surfaceOnlyOthers={confirmedOnSurfaceOnly(g.primary) ? othersWithSameConsoGesAndNearSurface(g, groups) : null}

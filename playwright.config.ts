@@ -109,6 +109,7 @@ export default defineConfig({
         QUOTA_EMAIL_PEPPER: 'test-pepper-not-a-real-secret',
         // Recherche sans compte ACTIVÉE sur ce serveur seulement (tests/quotas.spec.ts) ; valeurs factices.
         RECHERCHE_VISITEUR_ACTIVE: 'true',
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'test-site-key-not-real',
         TURNSTILE_SECRET_KEY: ['faux', 'secret', 'de', 'test'].join('-'),
         VISITEUR_IP_SECRET: 'x'.repeat(40),
         SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',

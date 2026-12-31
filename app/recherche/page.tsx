@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
+import { newSearchQuerySchema, cleanNoisyNumber, type NewSearchQueryInput, type SearchQuery } from '@/types/dpe';
 import { AGENCE_MAX, LIEN_ANNONCE_MAX, NOTES_MAX } from '@/lib/bornes';
 import { wholeBigCity } from '@/lib/arrondissements';
 import { LieuPicker, wholeCityOf, type Lieu } from '@/components/LieuPicker';
@@ -22,6 +22,10 @@ import { erreursSaisie, messageAffichable } from '@/lib/erreurs-saisie';
 import { WELCOME_FLAG } from '@/lib/welcome';
 import { critereCout, useCoutRecherche, useQuota } from '@/lib/use-quota';
 import { QuotaEpuise } from '@/components/QuotaEpuise';
+import { useRechercheSansCompte } from '@/components/visiteur/contexte';
+import { VerificationRecherche } from '@/components/visiteur/VerificationRecherche';
+import { ResultatsVisiteur, type ResultatVisiteur } from '@/components/visiteur/ResultatsVisiteur';
+import type { TurnstileStatus } from '@/lib/use-turnstile';
 import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-criteria';
 
 // Ordre des questions du parcours (brief refonte UI) — "typebien" (maison ou
@@ -30,7 +34,7 @@ import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-cr
 // seule question). "details" est toujours la dernière étape, jamais sautée (c'est
 // aussi l'écran de lancement de la recherche). Ancien nom de l'étape « lieu » :
 // 'quartier' (liens existants), traité comme 'lieu'.
-type StepId = 'recap' | 'edition' | 'typebien' | 'conso' | 'ges' | 'etage' | 'lieu' | 'surface' | 'details' | 'reprise';
+type StepId = 'recap' | 'edition' | 'typebien' | 'conso' | 'ges' | 'etage' | 'lieu' | 'surface' | 'details' | 'reprise' | 'resultats';
 // 'surface' : facultative (« Je ne sais pas, passer »), posée seulement si elle est absente ; juste avant « Dernière étape ».
 // 'etage' : jamais posée pour une maison.
 const QUESTION_STEPS: StepId[] = ['typebien', 'conso', 'ges', 'etage', 'lieu', 'surface'];
@@ -209,6 +213,12 @@ function RechercheWizard() {
   const [initialized, setInitialized] = useState(false);
   // Quota du mois (compte connecté ; `null` pour un visiteur) : épuisé, il est annoncé dès l'arrivée, avant toute saisie.
   const quotaArrivee = useQuota();
+  // Recherche sans compte (désactivée par défaut) : les résultats restent en mémoire, sur cette page.
+  const sansCompte = useRechercheSansCompte();
+  const [resultats, setResultats] = useState<ResultatVisiteur | null>(null);
+  const [verification, setVerification] = useState<TurnstileStatus>('verifying');
+  const [proposerCompte, setProposerCompte] = useState(false);
+  const jetonRef = useRef<(() => string | undefined) | null>(null);
 
   // Montage : soit pré-remplissage depuis ?queryId (modifier une recherche),
   // soit depuis le brouillon collé sur / (lib/recherche-draft.ts), soit
@@ -308,6 +318,8 @@ function RechercheWizard() {
   let step: StepId = stepParam ?? initialStepFor();
   // Rechargement sur l'écran de reprise (le brouillon est déjà consommé) : retour au parcours normal.
   if (step === 'reprise' && !autoResume) step = initialStepFor();
+  // Résultats d'un visiteur : rechargement ou adresse tapée à la main, il n'y a plus rien à montrer.
+  if (step === 'resultats' && !resultats) step = initialStepFor();
 
   // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
   // `?step=` est absent, `step` ci-dessus est recalculé à chaque rendu à
@@ -383,6 +395,62 @@ function RechercheWizard() {
     setSubmitError(`${COPY.reprise.failed}${message ? ` (${message})` : ''}`);
   }
 
+  /** Garde toutes les réponses dans le brouillon, demande la connexion, puis la recherche reprend ici. */
+  function demanderConnexion() {
+    writeRechercheDraft({
+      raw: '',
+      parsed: {
+        conso: answers.conso !== '' ? Number(answers.conso.replace(',', '.')) : undefined,
+        ges: answers.ges !== '' ? Number(answers.ges.replace(',', '.')) : undefined,
+        etage: answers.etage !== '' ? Number(answers.etage) : undefined,
+        codePostal: answers.codesPostaux[0],
+        surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
+        dateDpe: answers.dateDpe || undefined,
+        anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
+        energieFinaleKwh: answers.energieFinaleKwh !== '' ? Number(answers.energieFinaleKwh.replace(',', '.')) : undefined,
+        nbNiveaux: answers.nbNiveaux !== '' ? Number(answers.nbNiveaux) : undefined,
+        confidence: 1,
+      },
+      capture: captureRel ? { reliability: captureRel, ...(captureCites.length >= 2 ? { arrondissementsCites: captureCites } : {}) } : undefined,
+      resume: { answers: { ...answers } },
+    });
+    // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
+    // Les critères (liste blanche, bornes) voyagent dans `next` : la recherche peut être reprise même si
+    // le lien/code de connexion est utilisé dans un autre navigateur.
+    const crit = criteriaQuery(answers);
+    router.push(`/login?next=${encodeURIComponent(crit ? `/recherche?${crit}` : '/recherche')}&message=connexion-requise`);
+  }
+
+  /** Recherche sans compte : rien n'est enregistré ; lien d'annonce, agence et notes ne sont pas envoyés. */
+  async function chercherSansCompte(criteres: NewSearchQueryInput) {
+    const jeton = jetonRef.current?.();
+    if (!jeton) return setSubmitError(COPY.visiteur.enCours);
+    setLoading(true);
+    setProposerCompte(false);
+    try {
+      const { listingUrl: _url, listingAgence: _agence, notes: _notes, ...envoi } = criteres;
+      const res = await fetch('/api/visiteur/recherche', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...envoi, jeton }),
+      });
+      // Désactivée entre-temps : parcours habituel.
+      if (res.status === 404) return demanderConnexion();
+      const body = await res.json();
+      if (!res.ok) {
+        if (body.code === 'visiteur_limite' || body.code === 'plafond_global') setProposerCompte(true);
+        if (body.code === 'trop_rapide') throw new Error(COPY.quota.rechercheTropRapide(Number(body.reessayerDans) || 60));
+        throw new Error(body.error ?? `Erreur ${res.status}`);
+      }
+      setResultats({ ...(body as ResultatVisiteur), elargie: criteres.typeElargi === true });
+      goTo('resultats');
+    } catch (err) {
+      setSubmitError(messageAffichable(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function runSearch() {
     setSubmitError(null);
     setFieldErrors({});
@@ -437,6 +505,8 @@ function RechercheWizard() {
       return;
     }
 
+    if (sansCompte) return chercherSansCompte(parsed.data);
+
     setLoading(true);
     try {
       const res = await fetch('/api/queries', {
@@ -447,28 +517,7 @@ function RechercheWizard() {
       // Visiteur sans session : le middleware redirige l'API vers /login (ou répond 401). On garde
       // toutes les réponses dans le brouillon et on demande la connexion, puis on reprend ici.
       if (res.status === 401 || (res.redirected && new URL(res.url).pathname === '/login')) {
-        writeRechercheDraft({
-          raw: '',
-          parsed: {
-            conso: answers.conso !== '' ? Number(answers.conso.replace(',', '.')) : undefined,
-            ges: answers.ges !== '' ? Number(answers.ges.replace(',', '.')) : undefined,
-            etage: answers.etage !== '' ? Number(answers.etage) : undefined,
-            codePostal: answers.codesPostaux[0],
-            surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
-            dateDpe: answers.dateDpe || undefined,
-            anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
-            energieFinaleKwh: answers.energieFinaleKwh !== '' ? Number(answers.energieFinaleKwh.replace(',', '.')) : undefined,
-            nbNiveaux: answers.nbNiveaux !== '' ? Number(answers.nbNiveaux) : undefined,
-            confidence: 1,
-          },
-          capture: captureRel ? { reliability: captureRel, ...(captureCites.length >= 2 ? { arrondissementsCites: captureCites } : {}) } : undefined,
-          resume: { answers: { ...answers } },
-        });
-        // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
-        // Les critères (liste blanche, bornes) voyagent dans `next` : la recherche peut être reprise même si
-        // le lien/code de connexion est utilisé dans un autre navigateur.
-        const crit = criteriaQuery(answers);
-        router.push(`/login?next=${encodeURIComponent(crit ? `/recherche?${crit}` : '/recherche')}&message=connexion-requise`);
+        demanderConnexion();
         return;
       }
       const body = await res.json();
@@ -518,6 +567,17 @@ function RechercheWizard() {
 
   const totalQuestions = realQuestionSteps.length;
   const stepIndex = realQuestionSteps.indexOf(step as (typeof QUESTION_STEPS)[number]);
+
+  if (step === 'resultats' && resultats) {
+    return (
+      <main className="mx-auto max-w-6xl px-6 pb-16 pt-6">
+        <p className="mb-6 text-center text-lg">
+          <Logo />
+        </p>
+        <ResultatsVisiteur resultat={resultats} onCreerCompte={demanderConnexion} onModifier={goBack} />
+      </main>
+    );
+  }
 
   if (prefilling || !initialized) {
     return (
@@ -820,6 +880,19 @@ function RechercheWizard() {
             submitError={submitError}
             loading={loading}
             onSubmit={handleFinalSubmit}
+            attente={sansCompte && verification !== 'ready'}
+            apresFormulaire={
+              sansCompte && (
+                <>
+                  <VerificationRecherche jetonRef={jetonRef} onStatus={setVerification} />
+                  {proposerCompte && (
+                    <Button type="button" variant="secondary" className="mt-4 w-full" onClick={demanderConnexion}>
+                      {COPY.visiteur.creerCompte}
+                    </Button>
+                  )}
+                </>
+              )
+            }
           />
         )}
       </div>
@@ -1173,8 +1246,13 @@ function DetailsStep({
   loading,
   onSubmit,
   resumeFailed = false,
+  attente = false,
+  apresFormulaire = null,
 }: {
   resumeFailed?: boolean;
+  /** Visiteur : la vérification anti-robots n'a pas encore donné de jeton. */
+  attente?: boolean;
+  apresFormulaire?: React.ReactNode;
   answers: Answers;
   set: SetAnswer;
   computedLabels: ReturnType<typeof computeDpeLabels> | null;
@@ -1216,9 +1294,10 @@ function DetailsStep({
       {submitError && <p className="mt-6 text-sm text-destructive">{submitError}</p>}
 
       <div className="mt-8">
-        <Button type="submit" className="w-full" disabled={loading}>
-          {loading ? 'Recherche en cours…' : resumeFailed ? COPY.reprise.retry : 'Voir les résultats'}
+        <Button type="submit" className="w-full" disabled={loading || attente}>
+          {loading ? 'Recherche en cours…' : attente ? COPY.visiteur.enCours : resumeFailed ? COPY.reprise.retry : 'Voir les résultats'}
         </Button>
+        {apresFormulaire}
       </div>
     </form>
   );
