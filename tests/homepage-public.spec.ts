@@ -131,3 +131,21 @@ test('/ : logo et nom « Where is le bien ? », plus d\'ancien nom', async ({ pa
     "Retrouve les adresses probables d'une annonce immobilière à partir de son diagnostic énergétique."
   );
 });
+
+test('« Ni publicité ni revente » : sous la zone de dépôt et sur « Comment ça marche », sans aucune ressource d’un autre site', async ({ page }) => {
+  const externes: string[] = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (/^https?:$/.test(u.protocol) && !['localhost', '127.0.0.1'].includes(u.hostname)) externes.push(u.hostname);
+  });
+  const phrase = 'Ni publicité ni revente de tes recherches.';
+  await page.goto('/');
+  await expect(page.getByTestId('home-sans-publicite')).toHaveText(phrase);
+  const [zone, mention] = [(await page.getByTestId('capture-dropzone').boundingBox())!, (await page.getByTestId('home-sans-publicite').boundingBox())!];
+  expect(mention.y).toBeGreaterThan(zone.y + zone.height);
+  expect(mention.y - (zone.y + zone.height)).toBeLessThan(200);
+  await page.goto('/comment-ca-marche');
+  await expect(page.getByTestId('comment-sans-publicite')).toHaveText(phrase);
+  await page.waitForLoadState('networkidle');
+  expect(externes).toEqual([]);
+});

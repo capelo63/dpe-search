@@ -33,6 +33,9 @@ export default function CommentCaMarchePage() {
       <p data-testid="comment-couverture" className="mt-4 text-center text-sm text-muted-foreground">
         {COPY.home.couverture}
       </p>
+      <p data-testid="comment-sans-publicite" className="mt-4 text-center text-sm font-bold text-ink">
+        {COPY.home.sansPublicite}
+      </p>
       <div className="mt-10 flex justify-center">
         <Button variant="highlight" href="/recherche">
           {COPY.home.cta}
