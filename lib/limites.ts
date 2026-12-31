@@ -31,3 +31,9 @@ export function limiteRecherchesMensuelle(env: Record<string, string | undefined
   const v = Number(env.LIMITE_RECHERCHES_MENSUELLE);
   return Number.isInteger(v) && v > 0 ? v : RECHERCHES_PAR_MOIS;
 }
+
+/** Recherche sans compte (lib/quota-visiteur.ts), par jour (heure de Paris). Par connexion : essais, puis recherches avec résultats. */
+export const VISITEUR_ESSAIS_PAR_JOUR = 5;
+export const VISITEUR_RECHERCHES_PAR_JOUR = 1;
+/** Tous visiteurs confondus : recherches lancées par jour (jamais rendues : elles ont sollicité l'ADEME). */
+export const VISITEUR_PLAFOND_JOURNALIER = 100;

@@ -41,6 +41,19 @@ test.describe('migration des compteurs', () => {
   });
 });
 
+test('migration des visiteurs : purge à 2 jours des portées « visiteur_* », programmée toutes les heures, rien d’autre', () => {
+  const sql = readFileSync(join(process.cwd(), 'supabase/migrations/20261231_visiteurs_purge.sql'), 'utf8')
+    .split('\n')
+    .filter((l) => !l.trim().startsWith('--'))
+    .join('\n');
+  for (const portee of ['visiteur_essai', 'visiteur_resultat', 'visiteur_global', 'visiteur_alerte', 'recherche_minute', 'affinage_heure', 'voir_heure', 'bdnb_alerte']) {
+    expect(sql).toContain(`'${portee}'`);
+  }
+  expect(sql).toMatch(/interval '2 days'/);
+  expect(sql).toContain("cron.schedule('dpe-compteur-purge', '17 * * * *', 'select public.compteur_purger()')");
+  expect(sql).not.toMatch(/\b(create table|alter table|drop |grant |create policy)/i);
+});
+
 test('la clé « service role » n’est lue que dans lib/quota.ts et lib/contact-quota.ts', () => {
   const lecteurs: string[] = [];
   const parcourir = (dir: string) => {
@@ -141,6 +154,16 @@ test.describe('fonctions SQL sur un vrai PostgreSQL', () => {
         expect(tente(`set role ${role}; ${q}`), `${role} : ${q}`).toContain('permission denied');
       }
     }
+  });
+
+  test('purge : une empreinte de visiteur de plus de 2 jours est effacée, une plus récente et un quota mensuel restent', () => {
+    const cle = uid();
+    sql(`insert into dpe_compteur values
+      ('visiteur_resultat','${cle}-vieux','j',1, now() - interval '49 hours'),
+      ('visiteur_essai','${cle}-recent','j',1, now() - interval '47 hours'),
+      ('recherche_mois','${cle}-mois','m',1, now() - interval '49 hours')`);
+    sql('set role service_role; select compteur_purger()');
+    expect(sql(`select cle from dpe_compteur where cle like '${cle}%' order by cle`).split('\n')).toEqual([`${cle}-mois`, `${cle}-recent`]);
   });
 
   test('RLS activée, aucune policy', () => {
