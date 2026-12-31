@@ -107,6 +107,8 @@ export const COPY = {
     liveError: "L'analyse n'a pas abouti.",
     liveCancelled: 'Image retirée.',
     manualLink: 'Je saisis les valeurs moi-même',
+    errorProtected:
+      'Ton navigateur empêche de lire l’image (protection contre l’empreinte numérique). Saisis les valeurs à la main, ou dépose la capture dans un autre navigateur.',
     errorFormat: 'Ce fichier n’est pas une image JPEG, PNG ou WebP.',
     errorSize: 'Cette image est trop lourde (15 Mo maximum).',
     errorRead: "La lecture de la capture n'a pas abouti. Tu peux refaire une capture ou saisir les infos à la main.",
@@ -365,6 +367,14 @@ export const COPY = {
     aucunResultat: "En outre-mer, les DPE publiés sont encore peu nombreux : l'absence de résultat ne signifie pas que le bien n'existe pas.",
   },
 
+  visiteur: {
+    bandeau: 'Tu cherches sans compte : rien n\'est enregistré.',
+    bandeauAide: 'Si tu quittes ou recharges la page, ces résultats disparaissent. Avec un compte gratuit, la recherche est relancée et gardée.',
+    creerCompte: 'Créer un compte',
+    enCours: 'Vérification en cours…',
+    verificationEchec: 'La vérification n\'a pas abouti.',
+    reessayer: 'Réessayer',
+  },
   empty: {
     title: 'Le bien reste introuvable.',
     text: 'Aucune adresse ne correspond à ces critères. Voici les explications possibles.',

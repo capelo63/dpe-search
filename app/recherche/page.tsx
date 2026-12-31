@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { newSearchQuerySchema, cleanNoisyNumber, type SearchQuery } from '@/types/dpe';
+import { newSearchQuerySchema, cleanNoisyNumber, type NewSearchQueryInput, type SearchQuery } from '@/types/dpe';
 import { AGENCE_MAX, LIEN_ANNONCE_MAX, NOTES_MAX } from '@/lib/bornes';
 import { wholeBigCity } from '@/lib/arrondissements';
 import { LieuPicker, wholeCityOf, type Lieu } from '@/components/LieuPicker';
@@ -22,6 +22,10 @@ import { erreursSaisie, messageAffichable } from '@/lib/erreurs-saisie';
 import { WELCOME_FLAG } from '@/lib/welcome';
 import { critereCout, useCoutRecherche, useQuota } from '@/lib/use-quota';
 import { QuotaEpuise } from '@/components/QuotaEpuise';
+import { useRechercheSansCompte } from '@/components/visiteur/contexte';
+import { VerificationRecherche } from '@/components/visiteur/VerificationRecherche';
+import { ResultatsVisiteur, type ResultatVisiteur } from '@/components/visiteur/ResultatsVisiteur';
+import type { TurnstileStatus } from '@/lib/use-turnstile';
 import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-criteria';
 
 // Ordre des questions du parcours (brief refonte UI) — "typebien" (maison ou
@@ -30,7 +34,7 @@ import { criteriaQuery, criteriaToAnswers, parseCriteria } from '@/lib/resume-cr
 // seule question). "details" est toujours la dernière étape, jamais sautée (c'est
 // aussi l'écran de lancement de la recherche). Ancien nom de l'étape « lieu » :
 // 'quartier' (liens existants), traité comme 'lieu'.
-type StepId = 'recap' | 'edition' | 'typebien' | 'conso' | 'ges' | 'etage' | 'lieu' | 'surface' | 'details' | 'reprise';
+type StepId = 'recap' | 'edition' | 'typebien' | 'conso' | 'ges' | 'etage' | 'lieu' | 'surface' | 'details' | 'reprise' | 'resultats';
 // 'surface' : facultative (« Je ne sais pas, passer »), posée seulement si elle est absente ; juste avant « Dernière étape ».
 // 'etage' : jamais posée pour une maison.
 const QUESTION_STEPS: StepId[] = ['typebien', 'conso', 'ges', 'etage', 'lieu', 'surface'];
@@ -169,6 +173,12 @@ function firstUnansweredFrom(from: number, answers: Answers, etageInRecap = fals
   return 'details';
 }
 
+/**
+ * Refus définitif pour aujourd'hui (recherche sans compte déjà utilisée, ou trop d'essais) : gardé en mémoire tant que la page n'est
+ * pas rechargée, y compris après un passage par l'accueil. Rien n'est écrit dans le navigateur.
+ */
+let refusVisiteur: string | null = null;
+
 export default function RecherchePage() {
   return (
     <Suspense>
@@ -209,6 +219,13 @@ function RechercheWizard() {
   const [initialized, setInitialized] = useState(false);
   // Quota du mois (compte connecté ; `null` pour un visiteur) : épuisé, il est annoncé dès l'arrivée, avant toute saisie.
   const quotaArrivee = useQuota();
+  // Recherche sans compte (désactivée par défaut) : les résultats restent en mémoire, sur cette page.
+  const sansCompte = useRechercheSansCompte();
+  const [resultats, setResultats] = useState<ResultatVisiteur | null>(null);
+  const [verification, setVerification] = useState<TurnstileStatus>('verifying');
+  const [proposerCompte, setProposerCompte] = useState(false);
+  const [refus, setRefus] = useState(refusVisiteur);
+  const jetonRef = useRef<(() => string | undefined) | null>(null);
 
   // Montage : soit pré-remplissage depuis ?queryId (modifier une recherche),
   // soit depuis le brouillon collé sur / (lib/recherche-draft.ts), soit
@@ -305,23 +322,27 @@ function RechercheWizard() {
   const editing = Boolean(queryIdParam);
   const etageInRecap = captureRel != null;
   const initialStepFor = (): StepId => (editing ? 'edition' : autoResume ? 'reprise' : resumeDetails ? 'details' : hasDraft ? 'recap' : firstUnansweredFrom(0, answers, etageInRecap));
-  let step: StepId = stepParam ?? initialStepFor();
+  // L'écran de départ est choisi UNE fois, sur les réponses du départ. Recalculé à chaque rendu, il changeait d'écran pendant la
+  // saisie tant que l'adresse n'avait pas de ?step= (ou en avait un sans objet) : au premier chiffre, la question semblait répondue.
+  const premiereEtapeRef = useRef<StepId | null>(null);
+  if (initialized && premiereEtapeRef.current === null) premiereEtapeRef.current = initialStepFor();
+  let parDefaut: StepId = premiereEtapeRef.current ?? initialStepFor();
+  if (parDefaut === 'reprise' && !autoResume) parDefaut = 'details'; // reprise ratée
+  let step: StepId = stepParam ?? parDefaut;
   // Rechargement sur l'écran de reprise (le brouillon est déjà consommé) : retour au parcours normal.
-  if (step === 'reprise' && !autoResume) step = initialStepFor();
+  if (step === 'reprise' && !autoResume) step = parDefaut;
+  // Résultats d'un visiteur : rechargement ou adresse tapée à la main, il n'y a plus rien à montrer.
+  if (step === 'resultats' && !resultats) step = parDefaut;
 
-  // Fixe l'étape dans l'URL dès que possible (une seule fois). Tant que
-  // `?step=` est absent, `step` ci-dessus est recalculé à chaque rendu à
-  // partir de `answers` : sans ce verrou, taper un seul chiffre dans un
-  // champ suffit à rendre la question "répondue" et à faire sauter l'écran
-  // suivant avant la fin de la saisie (bug constaté en prod). Une fois
-  // l'URL posée, seuls goTo/goNext (bouton "Continuer", touche Entrée) ou
-  // le bouton retour du navigateur changent d'étape.
+  // Inscrit l'étape de départ dans l'adresse (une seule fois). Les changements d'étape passent par l'historique du navigateur
+  // (pris en charge par Next, useSearchParams suit aussitôt) et non par router.push : la page étant rendue par le serveur à chaque
+  // requête, celui-ci ne changeait l'adresse qu'après un aller-retour, pendant lequel on pouvait déjà saisir.
   const initialStepPinned = useRef(false);
   useEffect(() => {
     if (stepParam || !initialized || initialStepPinned.current) return;
     initialStepPinned.current = true;
     const initialStep = initialStepFor();
-    router.replace(`/recherche?step=${initialStep}${queryString}`);
+    window.history.replaceState(null, '', `/recherche?step=${initialStep}${queryString}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepParam, initialized, hasDraft, answers, queryIdParam, router]);
 
@@ -341,7 +362,8 @@ function RechercheWizard() {
   const realQuestionSteps = QUESTION_STEPS.filter((s) => !preAnsweredStepsRef.current?.has(s) && !(s === 'etage' && isHouse(answers)));
 
   function goTo(nextStep: StepId) {
-    router.push(`/recherche?step=${nextStep}${queryString}`);
+    window.history.pushState(null, '', `/recherche?step=${nextStep}${queryString}`);
+    window.scrollTo(0, 0);
   }
 
   /** `override` : réponses à jour quand l'appel suit immédiatement un changement (le rendu n'a pas encore eu lieu). */
@@ -381,6 +403,67 @@ function RechercheWizard() {
     setResumeFailed(true);
     setLoading(false);
     setSubmitError(`${COPY.reprise.failed}${message ? ` (${message})` : ''}`);
+  }
+
+  /** Garde toutes les réponses dans le brouillon, demande la connexion, puis la recherche reprend ici. */
+  function demanderConnexion() {
+    writeRechercheDraft({
+      raw: '',
+      parsed: {
+        conso: answers.conso !== '' ? Number(answers.conso.replace(',', '.')) : undefined,
+        ges: answers.ges !== '' ? Number(answers.ges.replace(',', '.')) : undefined,
+        etage: answers.etage !== '' ? Number(answers.etage) : undefined,
+        codePostal: answers.codesPostaux[0],
+        surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
+        dateDpe: answers.dateDpe || undefined,
+        anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
+        energieFinaleKwh: answers.energieFinaleKwh !== '' ? Number(answers.energieFinaleKwh.replace(',', '.')) : undefined,
+        nbNiveaux: answers.nbNiveaux !== '' ? Number(answers.nbNiveaux) : undefined,
+        confidence: 1,
+      },
+      capture: captureRel ? { reliability: captureRel, ...(captureCites.length >= 2 ? { arrondissementsCites: captureCites } : {}) } : undefined,
+      resume: { answers: { ...answers } },
+    });
+    // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
+    // Les critères (liste blanche, bornes) voyagent dans `next` : la recherche peut être reprise même si
+    // le lien/code de connexion est utilisé dans un autre navigateur.
+    const crit = criteriaQuery(answers);
+    router.push(`/login?next=${encodeURIComponent(crit ? `/recherche?${crit}` : '/recherche')}&message=connexion-requise`);
+  }
+
+  /** Recherche sans compte : rien n'est enregistré ; lien d'annonce, agence et notes ne sont pas envoyés. */
+  async function chercherSansCompte(criteres: NewSearchQueryInput) {
+    if (refusVisiteur) return; // un nouvel envoi serait refusé à coup sûr, et compterait comme un essai
+    const jeton = jetonRef.current?.();
+    if (!jeton) return setSubmitError(COPY.visiteur.enCours);
+    setLoading(true);
+    setProposerCompte(false);
+    try {
+      const { listingUrl: _url, listingAgence: _agence, notes: _notes, ...envoi } = criteres;
+      const res = await fetch('/api/visiteur/recherche', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...envoi, jeton }),
+      });
+      // Désactivée entre-temps : parcours habituel.
+      if (res.status === 404) return demanderConnexion();
+      const body = await res.json();
+      if (!res.ok) {
+        if (body.code === 'visiteur_limite') {
+          refusVisiteur = String(body.error);
+          return setRefus(refusVisiteur);
+        }
+        if (body.code === 'plafond_global') setProposerCompte(true);
+        if (body.code === 'trop_rapide') throw new Error(COPY.quota.rechercheTropRapide(Number(body.reessayerDans) || 60));
+        throw new Error(body.error ?? `Erreur ${res.status}`);
+      }
+      setResultats({ ...(body as ResultatVisiteur), elargie: criteres.typeElargi === true });
+      goTo('resultats');
+    } catch (err) {
+      setSubmitError(messageAffichable(err));
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function runSearch() {
@@ -437,6 +520,8 @@ function RechercheWizard() {
       return;
     }
 
+    if (sansCompte) return chercherSansCompte(parsed.data);
+
     setLoading(true);
     try {
       const res = await fetch('/api/queries', {
@@ -447,28 +532,7 @@ function RechercheWizard() {
       // Visiteur sans session : le middleware redirige l'API vers /login (ou répond 401). On garde
       // toutes les réponses dans le brouillon et on demande la connexion, puis on reprend ici.
       if (res.status === 401 || (res.redirected && new URL(res.url).pathname === '/login')) {
-        writeRechercheDraft({
-          raw: '',
-          parsed: {
-            conso: answers.conso !== '' ? Number(answers.conso.replace(',', '.')) : undefined,
-            ges: answers.ges !== '' ? Number(answers.ges.replace(',', '.')) : undefined,
-            etage: answers.etage !== '' ? Number(answers.etage) : undefined,
-            codePostal: answers.codesPostaux[0],
-            surface: answers.surfaceApprox !== '' ? Number(answers.surfaceApprox.replace(',', '.')) : undefined,
-            dateDpe: answers.dateDpe || undefined,
-            anneeConstruction: answers.anneeConstruction !== '' ? Number(answers.anneeConstruction) : undefined,
-            energieFinaleKwh: answers.energieFinaleKwh !== '' ? Number(answers.energieFinaleKwh.replace(',', '.')) : undefined,
-            nbNiveaux: answers.nbNiveaux !== '' ? Number(answers.nbNiveaux) : undefined,
-            confidence: 1,
-          },
-          capture: captureRel ? { reliability: captureRel, ...(captureCites.length >= 2 ? { arrondissementsCites: captureCites } : {}) } : undefined,
-          resume: { answers: { ...answers } },
-        });
-        // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
-        // Les critères (liste blanche, bornes) voyagent dans `next` : la recherche peut être reprise même si
-        // le lien/code de connexion est utilisé dans un autre navigateur.
-        const crit = criteriaQuery(answers);
-        router.push(`/login?next=${encodeURIComponent(crit ? `/recherche?${crit}` : '/recherche')}&message=connexion-requise`);
+        demanderConnexion();
         return;
       }
       const body = await res.json();
@@ -518,6 +582,17 @@ function RechercheWizard() {
 
   const totalQuestions = realQuestionSteps.length;
   const stepIndex = realQuestionSteps.indexOf(step as (typeof QUESTION_STEPS)[number]);
+
+  if (step === 'resultats' && resultats) {
+    return (
+      <main className="mx-auto max-w-6xl px-6 pb-16 pt-6">
+        <p className="mb-6 text-center text-lg">
+          <Logo />
+        </p>
+        <ResultatsVisiteur resultat={resultats} onCreerCompte={demanderConnexion} onModifier={goBack} />
+      </main>
+    );
+  }
 
   if (prefilling || !initialized) {
     return (
@@ -820,6 +895,32 @@ function RechercheWizard() {
             submitError={submitError}
             loading={loading}
             onSubmit={handleFinalSubmit}
+            attente={sansCompte && verification !== 'ready'}
+            verificationEnCours={verification === 'verifying'}
+            refus={
+              sansCompte && refus ? (
+                <>
+                  <p role="alert" data-testid="visiteur-refus" className="rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
+                    {refus}
+                  </p>
+                  <Button type="button" className="mt-4 w-full" onClick={demanderConnexion}>
+                    {COPY.visiteur.creerCompte}
+                  </Button>
+                </>
+              ) : null
+            }
+            apresFormulaire={
+              sansCompte && !refus && (
+                <>
+                  <VerificationRecherche jetonRef={jetonRef} onStatus={setVerification} />
+                  {proposerCompte && (
+                    <Button type="button" variant="secondary" className="mt-4 w-full" onClick={demanderConnexion}>
+                      {COPY.visiteur.creerCompte}
+                    </Button>
+                  )}
+                </>
+              )
+            }
           />
         )}
       </div>
@@ -1173,8 +1274,18 @@ function DetailsStep({
   loading,
   onSubmit,
   resumeFailed = false,
+  attente = false,
+  verificationEnCours = false,
+  apresFormulaire = null,
+  refus = null,
 }: {
   resumeFailed?: boolean;
+  /** Visiteur : la vérification anti-robots n'a pas encore donné de jeton. */
+  attente?: boolean;
+  verificationEnCours?: boolean;
+  apresFormulaire?: React.ReactNode;
+  /** Visiteur refusé pour aujourd'hui : prend la place du bouton de recherche. */
+  refus?: React.ReactNode;
   answers: Answers;
   set: SetAnswer;
   computedLabels: ReturnType<typeof computeDpeLabels> | null;
@@ -1216,9 +1327,12 @@ function DetailsStep({
       {submitError && <p className="mt-6 text-sm text-destructive">{submitError}</p>}
 
       <div className="mt-8">
-        <Button type="submit" className="w-full" disabled={loading}>
-          {loading ? 'Recherche en cours…' : resumeFailed ? COPY.reprise.retry : 'Voir les résultats'}
-        </Button>
+        {refus ?? (
+          <Button type="submit" className="w-full" disabled={loading || attente}>
+            {loading ? 'Recherche en cours…' : attente && verificationEnCours ? COPY.visiteur.enCours : resumeFailed ? COPY.reprise.retry : 'Voir les résultats'}
+          </Button>
+        )}
+        {apresFormulaire}
       </div>
     </form>
   );

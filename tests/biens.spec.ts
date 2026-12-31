@@ -265,5 +265,21 @@ test.describe('navigateur hors fuseau de Paris', () => {
     // Le faux backend ne trie pas : l'ordre est celui de la base (testé à part), ici seuls les libellés comptent.
     expect((await dates.allTextContents()).sort()).toEqual([...attendus].sort());
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+    // En-tête : titre et bouton tiennent chacun sur une ligne ; sur ordinateur ils restent côte à côte.
+    const titre = page.getByRole('heading', { name: 'Mes recherches' });
+    const bouton = page.getByRole('link', { name: 'Nouvelle recherche' });
+    const lignes = (l: typeof titre) =>
+      l.evaluate((e) => {
+        const r = document.createRange();
+        r.selectNodeContents(e);
+        return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+      });
+    expect(await lignes(titre)).toBe(1);
+    expect(await lignes(bouton)).toBe(1);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const [t, b] = [(await titre.boundingBox())!, (await bouton.boundingBox())!];
+    expect(b.x).toBeGreaterThan(t.x + t.width);
+    expect(b.y).toBeLessThan(t.y + t.height);
   });
 });

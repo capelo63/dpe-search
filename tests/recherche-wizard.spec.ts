@@ -425,3 +425,21 @@ test('nombre collé trop long puis réseau coupé : messages en français à l�
   await lancer('206');
   await expect(page.getByText('La connexion a échoué. Vérifie ta connexion internet et réessaie.')).toBeVisible();
 });
+
+test('serveur lent : la saisie ne change jamais d’écran, l’adresse suit sans attendre le serveur', async ({ page }) => {
+  // Sur un serveur en production, chaque navigation demande le rendu de la page : on le fait durer.
+  await page.route('**/*', async (route) => {
+    if (route.request().headers()['rsc']) await new Promise((r) => setTimeout(r, 8000));
+    await route.continue().catch(() => undefined);
+  });
+  await page.goto('/recherche');
+  await page.locator('[data-testid="type-appartement"]').click(); // sans attendre l'adresse : c'est le cas du défaut
+  for (const [champ, texte, etape] of [['ex. 206', '335', 'conso'], ['ex. 8', '12', 'ges']]) {
+    const input = page.getByPlaceholder(champ);
+    await input.pressSequentially(texte, { delay: 150, timeout: 3000 });
+    await expect(input).toHaveValue(texte);
+    expect(stepOf(page.url())).toBe(etape);
+    await input.press('Enter');
+  }
+  await expect(page.getByPlaceholder('ex. 3')).toBeVisible();
+});

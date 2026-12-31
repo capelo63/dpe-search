@@ -7,8 +7,8 @@ import { VISITEUR_ESSAIS_PAR_JOUR, VISITEUR_PLAFOND_JOURNALIER, VISITEUR_PLAFOND
 // L'adresse IP n'est jamais enregistrée ni journalisée : la clé des compteurs est son HMAC avec VISITEUR_IP_SECRET,
 // purgée au bout de 2 jours (supabase/migrations/20261231_visiteurs_purge.sql).
 
-/** La recherche sans compte est désactivée tant que RECHERCHE_VISITEUR_ACTIVE ne vaut pas exactement « true ». */
-export const rechercheVisiteurActive = (env: Record<string, string | undefined> = process.env): boolean => env.RECHERCHE_VISITEUR_ACTIVE === 'true';
+/** La recherche sans compte est désactivée tant que RECHERCHE_VISITEUR_ACTIVE ne vaut pas « true » (casse et espaces ignorés). */
+export const rechercheVisiteurActive = (env: Record<string, string | undefined> = process.env): boolean => env.RECHERCHE_VISITEUR_ACTIVE?.trim().toLowerCase() === 'true';
 
 /** IPv6 ramenée à son préfixe /64 (une connexion en change librement la suite) ; IPv4 « mappée » ramenée à l'IPv4. `null` : illisible. */
 export function reseauIp(ip: string): string | null {
