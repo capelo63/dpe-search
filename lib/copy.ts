@@ -137,6 +137,7 @@ export const COPY = {
     missingFiguresBoth: "Je n'ai pas pu lire la consommation ni les émissions de GES sur ta capture : saisis-les ci-dessous (elles figurent dans la fenêtre « Performance énergétique » de l'annonce).",
     missingFiguresConso: "Je n'ai pas pu lire la consommation sur ta capture : saisis-la ci-dessous (elle figure dans la fenêtre « Performance énergétique » de l'annonce).",
     missingFiguresGes: "Je n'ai pas pu lire les émissions de GES sur ta capture : saisis-les ci-dessous (elles figurent dans la fenêtre « Performance énergétique » de l'annonce).",
+    doubtfulFigure: (lues: number[]) => `Lecture incertaine (${lues.map((n) => String(n).replace('.', ',')).join(' ou ')}) : vérifie la valeur sur l'annonce, ou saisis-la.`,
     unreadHint: 'non lu — on te le demandera ensuite',
     lieuLabel: 'Lieu',
     typeBienLabel: 'Type de bien',

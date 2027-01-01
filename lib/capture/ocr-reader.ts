@@ -3,7 +3,7 @@
 // choisie — jamais sur la page d'accueil nue. Worker, cœur WebAssembly et
 // données de langue sont auto-hébergés dans /ocr/v1/ (aucun CDN tiers).
 import { CaptureError } from './file-check';
-import { applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, fillFromRescue, findRereadTargets, isSatisfying, mergeParse, noteMarkerRead, normalizeWords, parseCapture } from './parser';
+import { aucuneLecture, signalerLecturesDiscordantes, noterLecture, applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, fillFromRescue, findRereadTargets, isSatisfying, mergeParse, noteMarkerRead, normalizeWords, parseCapture } from './parser';
 import { binarizeAt, prepareBinarized, prepareMain, prepareRescue, rescueFactor, RESCUE_WIDTHS, rereadScale } from './preprocess';
 import { scaleRegionPadded } from './resample';
 import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
@@ -94,6 +94,7 @@ export class OcrReader implements CaptureReader {
       const rereadInfos: RereadInfo[] = [];
       const zoneInfo: { factor: number; digitH: number; words: number }[] = [];
       const frameInfo: { words: number; text: string }[] = [];
+      const vues = aucuneLecture(); // toutes les lectures de la consommation et du GES, pour repérer les désaccords
       /** `light` : lecture de la page et relecture numérique seulement (lecture de secours : la consommation et le GES). */
       const readPass = async (canvas: HTMLCanvasElement, light = false): Promise<{ raw: OcrResult; out: ParseOutcome }> => {
         const raw = await recognize(canvas);
@@ -164,6 +165,7 @@ export class OcrReader implements CaptureReader {
           if (years.length) patched = { ...patched, words: [...patched.words, ...years] };
         }
         let out = parseCapture(patched);
+        noterLecture(vues, out);
         // Aucun nombre lu dans le cadre « consommation | GES » (petite fenêtre recadrée, chiffres de 12 à 14 px dans un
         // cadre) : on relit CE cadre seul, agrandi ×3 puis ×4, chiffres et astérisque seulement, lecture éparse.
         if (!light && !isSatisfying(out.extracted)) {
@@ -173,7 +175,11 @@ export class OcrReader implements CaptureReader {
             const extra = await rereadFrame(w, canvas, frame);
             frameInfo.push({ words: extra.length, text: extra.map((x) => x.text).join(' ') });
             // Lecture dédiée (cases séparées, vote) en premier : à fiabilité égale, elle l'emporte sur la page entière.
-            if (extra.length) out = mergeParse(parseCapture(withFrameWords(patched, extra)), out);
+            if (extra.length) {
+              const cadre = parseCapture(withFrameWords(patched, extra));
+              noterLecture(vues, cadre);
+              out = mergeParse(cadre, out);
+            }
           }
         }
         // Échelle mesurée : les chiffres du badge mesurent ~2,85 × la hauteur du titre « DIAGNOSTIC DE PERFORMANCE
@@ -186,7 +192,9 @@ export class OcrReader implements CaptureReader {
           const zc = cropZone(canvas, zone, f);
           const zoneRaw = await recognize(zc);
           zoneInfo.push({ factor: Math.round(f * 100) / 100, digitH: Math.round(zone.digitH), words: zoneRaw.words.length });
-          out = mergeParse(out, parseCapture(zoneRaw));
+          const relue = parseCapture(zoneRaw);
+          noterLecture(vues, relue);
+          out = mergeParse(out, relue);
         }
         return { raw, out };
       };
@@ -195,7 +203,7 @@ export class OcrReader implements CaptureReader {
       const tPass1 = performance.now();
       if (isSatisfying(r1.out.extracted)) {
         return {
-          ...r1.out,
+          ...signalerLecturesDiscordantes(r1.out, vues),
           ocr: r1.raw,
           pass: '1',
           rereads: rereadInfos,
@@ -229,7 +237,7 @@ export class OcrReader implements CaptureReader {
         rescueMs = Math.round(performance.now() - tPass2);
       }
       return {
-        ...merged,
+        ...signalerLecturesDiscordantes(merged, vues),
         ocr: r1.raw,
         ocr2: r2.raw,
         rereads: rereadInfos,
@@ -325,14 +333,21 @@ function digitBand(ctx: CanvasRenderingContext2D, width: number, height: number)
   const dark: number[] = [];
   for (let y = 0; y < height; y++) {
     let n = 0;
+    let run = 0;
+    let longest = 0;
     // Colonnes centrales seulement : les restes du trait vertical du cadre, sur les bords, relieraient toutes les lignes.
     const x0 = Math.floor(0.1 * width);
     const x1 = Math.ceil(0.9 * width);
     for (let x = x0; x < x1; x++) {
       const o = (y * width + x) * 4;
-      if ((img.data[o] + img.data[o + 1] + img.data[o + 2]) / 3 < 110) n++;
+      if ((img.data[o] + img.data[o + 1] + img.data[o + 2]) / 3 < 110) {
+        n++;
+        longest = Math.max(longest, ++run);
+      } else run = 0;
     }
-    dark.push(n >= 0.7 * (x1 - x0) ? 0 : n); // trait horizontal du cadre : effacé
+    // Trait horizontal du cadre (effacé) : une suite CONTINUE de pixels sombres. La seule proportion de pixels sombres emportait
+    // aussi le haut et le bas de gros chiffres serrés (« 335 » rogné se lisait « 445 »).
+    dark.push(longest >= 0.7 * (x1 - x0) ? 0 : n);
   }
   let best: { y0: number; y1: number } | null = null;
   for (let y = 0; y < height; y++) {

@@ -1178,3 +1178,33 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
   const pass = used.size === 2 ? '1+2' : used.has(2) ? '2' : '1';
   return { extracted: ExtractedDpeSchema.parse(out), decisions, pass };
 }
+
+/** Valeurs de consommation et de GES vues par les différentes lectures d'une même image (page, cadre, zone). */
+export type LecturesVues = Record<'consoKwh' | 'gesKg', Set<number>>;
+export const aucuneLecture = (): LecturesVues => ({ consoKwh: new Set(), gesKg: new Set() });
+export function noterLecture(vues: LecturesVues, lecture: ParseOutcome): void {
+  for (const f of ['consoKwh', 'gesKg'] as const) if (lecture.extracted[f] != null) vues[f].add(lecture.extracted[f]);
+}
+
+/**
+ * Deux lectures d'un même nombre qui diffèrent : aucune n'est sûre (une relecture peut se tromper avec assurance). La valeur
+ * retenue reste proposée, mais « à vérifier », avec toutes les valeurs lues : l'utilisateur tranche sur son annonce.
+ */
+export function signalerLecturesDiscordantes<T extends ParseOutcome>(resultat: T, vues: LecturesVues): T {
+  const extracted = { ...resultat.extracted, reliability: { ...resultat.extracted.reliability } };
+  let decisions = resultat.decisions;
+  for (const f of ['consoKwh', 'gesKg'] as const) {
+    const retenue = extracted[f];
+    if (retenue == null) continue;
+    // Pas un désaccord : une lecture visiblement tronquée (« 1 » pour « 12 ») ou deux nombres collés (« 228,44 » pour « 228 »).
+    const fragment = (v: number) =>
+      Number.isInteger(retenue) && ((v < 10 && retenue >= 10 && String(retenue).startsWith(String(v))) || (!Number.isInteger(v) && Math.trunc(v) === retenue));
+    const autres = [...vues[f]].filter((v) => v !== retenue && !fragment(v));
+    if (!autres.length) continue;
+    const liste = [retenue, ...autres].slice(0, 6);
+    extracted.reliability[f] = 'repli';
+    extracted.lecturesDouteuses = { ...extracted.lecturesDouteuses, [f]: liste };
+    decisions = decisions.map((d) => (d.field === f ? { ...d, reliability: 'repli', why: `${d.why} ; lectures discordantes (${liste.join(' / ')}) : à vérifier` } : d));
+  }
+  return { ...resultat, extracted, decisions };
+}

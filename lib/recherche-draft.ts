@@ -2,6 +2,8 @@ import type { ParsedAnnonce } from '@/lib/parse-annonce';
 import type { CaptureField, Reliability } from '@/lib/capture/types';
 import { normalizeEnergieFinale } from '@/lib/energie-finale';
 
+export type Doutes = { consoKwh?: number[]; gesKg?: number[] };
+
 const DRAFT_KEY = 'ouestcebien:recherche-draft';
 
 export type RechercheDraft = {
@@ -11,7 +13,7 @@ export type RechercheDraft = {
    * Présent seulement pour un import par capture : fiabilité de chaque valeur
    * (jamais l'image elle-même). Absent = brouillon issu du texte collé.
    */
-  capture?: { reliability: Record<CaptureField, Reliability>; /** Arrondissements cités quand la page en cite plusieurs (message dédié). */ arrondissementsCites?: number[] };
+  capture?: { reliability: Record<CaptureField, Reliability>; /** Arrondissements cités quand la page en cite plusieurs (message dédié). */ arrondissementsCites?: number[]; /** Consommation / GES lus de plusieurs façons : à vérifier. */ doutes?: Doutes };
   /**
    * Posé quand la connexion est exigée au lancement de la recherche : toutes les réponses du parcours,
    * pour reprendre à l'écran de lancement après connexion sans rien ressaisir.
@@ -57,6 +59,14 @@ export function readAndClearRechercheDraft(): RechercheDraft | null {
       const ok = Array.isArray(c) ? c.filter((n) => Number.isInteger(n) && n >= 1 && n <= 16).slice(0, 8) : [];
       if (ok.length >= 2) draft.capture.arrondissementsCites = ok;
       else delete draft.capture.arrondissementsCites;
+      const doutes: Doutes = {};
+      for (const f of ['consoKwh', 'gesKg'] as const) {
+        const v = (draft.capture.doutes as Doutes | undefined)?.[f];
+        const nombres = Array.isArray(v) ? v.filter((n) => typeof n === 'number' && Number.isFinite(n)).slice(0, 6) : [];
+        if (nombres.length >= 2) doutes[f] = nombres;
+      }
+      if (doutes.consoKwh || doutes.gesKg) draft.capture.doutes = doutes;
+      else delete draft.capture.doutes;
     }
     const a = draft.resume?.answers;
     if (a) {
