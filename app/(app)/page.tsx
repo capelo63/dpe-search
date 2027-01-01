@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { COPY } from '@/lib/copy';
 import { lireQuotaRecherches } from '@/lib/quota-email';
+import { essaiSansCompteOuvert } from '@/lib/essai-sans-compte';
 
 export const metadata: Metadata = publicMetadata({ path: '/', title: COPY.meta.title, description: COPY.meta.description, titreComplet: true });
 
@@ -19,11 +20,12 @@ export default async function Home() {
   const user = await getCurrentUser();
   // Recherches gratuites restantes (compte connecté seulement ; compteur illisible : rien n'est affiché).
   const quota = user ? await lireQuotaRecherches(user) : null;
+  const essai = !user && essaiSansCompteOuvert();
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-12 sm:py-16">
       <JsonLd />
-      <HomeHero isAuthenticated={!!user} quotaEpuise={quota && quota.restantes === 0 ? { limite: quota.limite, renouvellement: quota.renouvellement } : null} />
+      <HomeHero isAuthenticated={!!user} essai={essai} quotaEpuise={quota && quota.restantes === 0 ? { limite: quota.limite, renouvellement: quota.renouvellement } : null} />
       {quota && quota.restantes > 0 && (
         <p data-testid="home-quota" className="mt-6 text-center text-sm font-bold text-ink">
           {COPY.quota.restantes(quota.restantes)}
@@ -52,7 +54,7 @@ export default async function Home() {
       <section className="mt-16 rounded-card bg-ink px-6 py-10 text-center text-white sm:mt-20 sm:px-10">
         <p className="text-xl font-extrabold">5 recherches gratuites par mois</p>
         <p className="mx-auto mt-2 max-w-md text-sm text-white/80">
-          Sans carte bancaire.
+          Sans carte bancaire.{essai && ` ${COPY.essai.encart}`}
         </p>
         <div className="mt-6 flex justify-center">
           <Button variant="highlight" href="/recherche">

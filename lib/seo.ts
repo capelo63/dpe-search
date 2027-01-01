@@ -21,7 +21,7 @@ export const SITEMAP_PAGES = [
   { path: '/', modifie: '2026-12-31' },
   { path: '/comment-ca-marche', modifie: '2026-12-31' },
   { path: '/mentions-legales', modifie: '2026-12-17' },
-  { path: '/confidentialite', modifie: '2026-12-31' },
+  { path: '/confidentialite', modifie: '2027-01-01' },
   { path: '/cgu', modifie: '2026-12-19' },
   { path: '/contact', modifie: '2026-12-18' },
 ] as const;

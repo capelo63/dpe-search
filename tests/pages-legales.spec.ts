@@ -96,7 +96,9 @@ test('confidentialité : tableau sans paiement ni quota, cookies de session seul
   expect(text).toContain('Calculer les résultats, afficher ton historique « Mes recherches »');
   expect(text).toContain('Aucun outil de mesure d\'audience ni aucun cookie publicitaire n\'est utilisé.');
   expect(text).toContain('uniquement des cookies strictement nécessaires : la session de connexion. Ils ne nécessitent pas de consentement.');
-  expect(text).toContain('Le brouillon de recherche reste dans le stockage de ton navigateur et n\'est pas envoyé à nos serveurs.');
+  expect(text).toContain('Le brouillon de recherche est gardé dans le stockage de ton navigateur');
+  expect(text).toContain('ils sont aussi placés dans l\'adresse de la page de connexion et dans le lien envoyé par e-mail');
+  expect(text).not.toContain('n\'est pas envoyé à nos serveurs');
   expect(text).not.toContain('et le brouillon de recherche');
   expect(text).toContain("IGN (Géoplateforme, data.geopf.fr) : fond de carte. Il reçoit l'adresse IP de ton navigateur quand la carte se charge.");
   expect(text).toContain('région de Paris (France)');

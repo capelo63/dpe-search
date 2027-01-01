@@ -86,6 +86,14 @@ export const COPY = {
     ],
   },
 
+  // Annonces de l'essai sans compte : affichées seulement quand il est ouvert (lib/essai-sans-compte.ts).
+  essai: {
+    accueil: "Essaie sans compte : une recherche par jour et par connexion, qui n'est pas enregistrée.",
+    encart: "Tu peux d'abord essayer sans compte, avec une recherche par jour.",
+    commentCaMarche: (adresses: number) =>
+      `Sans compte, tu peux essayer une recherche par jour et par connexion : ${adresses} adresses au plus. Ta recherche n'est pas enregistrée.`,
+  },
+
   // Import par capture d'écran (lecture OCR dans le navigateur, cf. docs/import-capture.md).
   capture: {
     dropTitle: 'Colle ou dépose la capture du diagnostic',
@@ -379,7 +387,7 @@ export const COPY = {
     apresRecherche: 'Pour lancer une autre recherche, crée un compte gratuit.',
     // Refus pour la journée : mêmes textes à l'écran et dans les réponses de la route.
     refus: {
-      recherche: "Tu as utilisé ta recherche sans compte d'aujourd'hui. Crée un compte pour en lancer une autre.",
+      recherche: "La recherche sans compte d'aujourd'hui a déjà été utilisée depuis cette connexion. Crée un compte pour en lancer une autre.",
       essais: "Trop d'essais aujourd'hui sans compte. Crée un compte pour continuer.",
       plafond: 'La recherche sans compte a atteint sa limite du jour. Crée un compte pour chercher.',
     },
