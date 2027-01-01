@@ -214,7 +214,7 @@ test('confidentialité : les services qui reçoivent une partie de la recherche,
     ['CSTB', 'les identifiants des adresses et des bâtiments trouvés', '« Voir le bâtiment »'],
     ['Base Adresse Nationale', 'un code postal', 'aucune adresse n\'a de position connue'],
     ['Google', 'la position de l\'adresse et l\'adresse IP de ton navigateur', 'seulement si tu cliques sur « Street View »'],
-    ['Pappers Immobilier', 'la rue et, quand il est connu, le numéro', 'seulement si tu cliques sur « Pappers »'],
+    ['Pappers Immobilier', 'la position de l\'adresse et l\'adresse IP de ton navigateur', 'seulement si tu cliques sur « Pappers »'],
   ]) {
     const entree = section.getByRole('listitem').filter({ hasText: nom });
     await expect(entree).toContainText(`Reçoit : ${recu}`);

@@ -309,6 +309,9 @@ export const COPY = {
         ? ` Ajoute ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} ou ${missing[missing.length - 1]}` : missing[0]} pour les départager.`
         : ''),
     // Adresse du DPE sans numéro de voie.
+    copyAddress: "Copier l'adresse",
+    addressCopied: 'Adresse copiée',
+    addressNotCopied: (adresse: string) => `Copie impossible. Adresse : ${adresse}`,
     noNumberSuffix: '(numéro non précisé)',
     noNumberHelp:
       'Le diagnostic ne précise pas le numéro. Cherche les résidences de cette rue ou ajoute l\'étage et l\'année.',

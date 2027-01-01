@@ -74,3 +74,8 @@
   background-position: center;
   background-repeat: no-repeat;
 }
+
+/* Bulle au-dessus des commandes de la carte : à 360 px, sa croix de fermeture passait sous les boutons de zoom. */
+.maplibregl-map .maplibregl-popup {
+  z-index: 3;
+}

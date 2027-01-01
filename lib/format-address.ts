@@ -64,3 +64,14 @@ export function streetOnly(address: string): string {
 export function hasStreetNumber(address: string): boolean {
   return /^\d+/.test(streetOnly(address).trim());
 }
+
+/**
+ * Adresse complète à coller ailleurs : « 7 Boulevard Velten, 13004 Marseille ». Sans code postal dans l'adresse,
+ * celui du résultat est ajouté (la commune manque alors).
+ */
+export function fullAddress(address: string, codePostal?: string | null): string {
+  const m = address.match(/\b(\d{5})\b\s*(.*)$/);
+  const commune = toTitleCase(m?.[2] ?? '').replace(/-(Sur|Sous|En|Lès|Lez)(?=-)/g, (s) => s.toLowerCase());
+  const ville = [m?.[1] ?? codePostal, commune].filter(Boolean).join(' ');
+  return [toTitleCase(streetOnly(address)), ville].filter(Boolean).join(', ');
+}
