@@ -154,3 +154,11 @@ test('route désactivée par défaut (serveur sans la variable) : 404, sans jeto
   expect(r.status()).toBe(404);
   expect((await r.json()).code).toBe('introuvable');
 });
+
+test('essai sans compte fermé : aucune page ne l’annonce ni ne le décrit', async ({ page }) => {
+  for (const chemin of ['/', '/comment-ca-marche', '/confidentialite', '/cgu']) {
+    await page.goto(chemin);
+    const texte = await page.locator('body').innerText();
+    expect(texte, chemin).not.toMatch(/sans compte|HMAC|empreinte de ton adresse IP/i);
+  }
+});

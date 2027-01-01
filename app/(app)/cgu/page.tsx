@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { LegalPage } from '@/components/legal/LegalPage';
-import { CGU } from '@/components/legal/content';
+import { cgu } from '@/components/legal/content';
+import { essaiSansCompteOuvert } from '@/lib/essai-sans-compte';
 import { COPY } from '@/lib/copy';
 import { publicMetadata } from '@/lib/seo';
 
@@ -8,5 +9,6 @@ import { publicMetadata } from '@/lib/seo';
 export const metadata: Metadata = publicMetadata({ path: '/cgu', ...COPY.meta.terms });
 
 export default function Page() {
-  return <LegalPage testId="legal-page" title={CGU.title} intro={CGU.intro} sections={CGU.sections} numbered />;
+  const texte = cgu(essaiSansCompteOuvert());
+  return <LegalPage testId="legal-page" title={texte.title} intro={texte.intro} sections={texte.sections} numbered />;
 }

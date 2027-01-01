@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 import { clientIp } from './contact-guard';
-import { empreinteIp, lireRefusDuJour, rechercheVisiteurActive, type RefusDuJour } from './quota-visiteur';
-import { turnstileEnabled } from './turnstile';
+import { empreinteIp, lireRefusDuJour, type RefusDuJour } from './quota-visiteur';
+import { essaiSansCompteOuvert } from './essai-sans-compte';
 import { getSupabaseServerClient } from './supabase-server';
 
 /**
@@ -9,7 +9,7 @@ import { getSupabaseServerClient } from './supabase-server';
  * de connecté. Désactivée, rien n'est lu et le parcours est inchangé. SERVEUR uniquement.
  */
 export async function visiteurPeutChercher(): Promise<boolean> {
-  if (!rechercheVisiteurActive() || !turnstileEnabled()) return false;
+  if (!essaiSansCompteOuvert()) return false;
   try {
     const supabase = await getSupabaseServerClient();
     const {

@@ -50,7 +50,7 @@ const ATTENTE_QUOTA_MS = 2000;
 
 type Epuisement = { limite: number; renouvellement: string | null };
 
-export function HomeHero({ isAuthenticated = false, quotaEpuise = null }: { isAuthenticated?: boolean; quotaEpuise?: Epuisement | null }) {
+export function HomeHero({ isAuthenticated = false, quotaEpuise = null, essai = false }: { isAuthenticated?: boolean; quotaEpuise?: Epuisement | null; /** Visiteur, essai sans compte ouvert. */ essai?: boolean }) {
   // Quota épuisé (compte connecté) : la zone de dépôt est grisée et inactive, le message prend sa place. Calculé par le serveur au
   // chargement, puis revérifié dans le navigateur : un accueil resté ouvert ou revu par « retour » peut être périmé.
   const [verifie, setVerifie] = useState<Epuisement | null | undefined>(undefined);
@@ -447,6 +447,11 @@ export function HomeHero({ isAuthenticated = false, quotaEpuise = null }: { isAu
         <p data-testid="home-sans-publicite" className="mt-2 text-xs font-bold text-ink">
           {COPY.home.sansPublicite}
         </p>
+        {essai && (
+          <p data-testid="home-essai" className="mt-2 text-xs text-muted-foreground">
+            {COPY.essai.accueil}
+          </p>
+        )}
 
         <button
           type="button"

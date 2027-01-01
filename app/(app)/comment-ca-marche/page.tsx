@@ -3,6 +3,8 @@ import { Button } from '@/components/ui/Button';
 import { Highlight } from '@/components/ui/Highlight';
 import { COPY } from '@/lib/copy';
 import { publicMetadata } from '@/lib/seo';
+import { essaiSansCompteOuvert } from '@/lib/essai-sans-compte';
+import { VISITEUR_ADRESSES_MAX } from '@/lib/limites';
 
 // Page publique et indexable (quand l'indexation est ouverte, lib/seo.ts) : mêmes trois étapes que la
 // section « Comment ça marche » de l'accueil (COPY.home.steps, texte inchangé).
@@ -30,6 +32,11 @@ export default function CommentCaMarchePage() {
         nouvelle recherche, dans la limite de 10 par recherche et par mois ; changer la zone, la consommation, les émissions ou le type de bien
         en lance une nouvelle.
       </p>
+      {essaiSansCompteOuvert() && (
+        <p data-testid="comment-essai" className="mt-4 text-center text-sm text-muted-foreground">
+          {COPY.essai.commentCaMarche(VISITEUR_ADRESSES_MAX)}
+        </p>
+      )}
       <p data-testid="comment-couverture" className="mt-4 text-center text-sm text-muted-foreground">
         {COPY.home.couverture}
       </p>

@@ -1167,7 +1167,7 @@ function envoisVisiteur(page: Page) {
   return envois;
 }
 
-const DEJA = "Tu as utilisé ta recherche sans compte d'aujourd'hui.";
+const DEJA = "La recherche sans compte d'aujourd'hui a déjà été utilisée depuis cette connexion.";
 
 test('vue visiteur : après une recherche réussie, « Créer un compte » remplace le bouton : aucun envoi voué au refus, même après rechargement', async ({ page, context, request }) => {
   await context.clearCookies();
@@ -1282,4 +1282,22 @@ test('vue visiteur : un compte connecté garde le parcours habituel (pas de vér
   await page.waitForURL(/\/shortlist\//);
   await expect(page.getByTestId('result-card').first().getByRole('button', { name: 'Garder' })).toBeVisible();
   expect(rendus).toEqual([]);
+});
+
+const PAGES_ANNONCE = ['/', '/comment-ca-marche', '/confidentialite', '/cgu'];
+
+test('essai sans compte ouvert : annoncé sur l’accueil et « Comment ça marche », décrit dans la confidentialité et les CGU', async ({ page, context }) => {
+  await context.clearCookies();
+  await page.setViewportSize({ width: 360, height: 780 });
+  const attendus = [
+    'Essaie sans compte : une recherche par jour et par connexion',
+    'Sans compte, tu peux essayer une recherche par jour et par connexion : 10 adresses au plus',
+    'dès que la page de recherche s\'affiche',
+    '1 recherche par jour (heure de Paris) et par connexion à Internet, dans la limite de 5 essais par jour',
+  ];
+  for (const [i, chemin] of PAGES_ANNONCE.entries()) {
+    await page.goto(chemin);
+    await expect(page.locator('main')).toContainText(attendus[i]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), chemin).toBeLessThanOrEqual(360);
+  }
 });

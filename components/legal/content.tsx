@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { LEGAL } from '@/lib/legal';
+import { VISITEUR_ADRESSES_MAX, VISITEUR_ESSAIS_PAR_JOUR, VISITEUR_RECHERCHES_PAR_JOUR } from '@/lib/limites';
 import { B, Mail, P, UL, type LegalSection } from './LegalPage';
 
 // Textes juridiques repris tels quels du document source « Pages légales — Where is le bien ? ». Seuls les passages
@@ -117,7 +118,8 @@ const Tr = ({ children }: { children: ReactNode }) => (
   <tr role="row" className="block border-b border-border py-2 sm:table-row sm:py-0">{children}</tr>
 );
 
-export const CONFIDENTIALITE = {
+/** `sansCompte` : la recherche sans compte est ouverte ; sinon rien ne la mentionne. */
+export const confidentialite = (sansCompte: boolean) => ({
   title: 'Politique de confidentialité',
   intro: (
     <>
@@ -167,6 +169,13 @@ export const CONFIDENTIALITE = {
                 <Td label="Pourquoi">Sécurité du service, prévention des abus</Td>
                 <Td label="Base légale">Intérêt légitime</Td>
               </Tr>
+              {sansCompte && (
+                <Tr>
+                  <Td label="Données">Recherche sans compte : critères de recherche, empreinte de l'adresse IP, jeton anti-robots (détail plus bas)</Td>
+                  <Td label="Pourquoi">Calculer les résultats et limiter le nombre de recherches sans compte</Td>
+                  <Td label="Base légale">Exécution du service demandé ; intérêt légitime pour la limite et la protection contre les abus</Td>
+                </Tr>
+              )}
               {LEGAL.offrePayante && (
                 <Tr>
                   <Td label="Données">Données de paiement</Td>
@@ -198,6 +207,23 @@ export const CONFIDENTIALITE = {
         </P>
       ),
     },
+    ...(sansCompte
+      ? [
+          {
+            id: 'recherche-sans-compte',
+            title: 'Recherche sans compte',
+            body: (
+              <UL>
+                <Dt><B>Ce qui est envoyé :</B> les critères de ta recherche et un jeton anti-robots. Le lien de l'annonce, l'agence et tes notes ne sont pas envoyés.</Dt>
+                <Dt><B>Ce qui est gardé :</B> l'application n'enregistre ni la recherche ni ses résultats. Ils restent sur ta page et disparaissent si tu la recharges ou la quittes.</Dt>
+                <Dt><B>Empreinte de ton adresse IP :</B> pour appliquer la limite par connexion, notre serveur calcule, avec une clé secrète, une empreinte (HMAC) de ton adresse IP (en IPv6, du préfixe de ton réseau). Il la calcule dès que la page de recherche s'affiche, pour lire les compteurs du jour sans rien enregistrer, puis au lancement d'une recherche : l'empreinte est alors enregistrée avec le nombre d'essais et de recherches. L'application n'enregistre pas ton adresse IP. Cette empreinte reste une donnée personnelle pseudonymisée.</Dt>
+                <Dt><B>Conservation :</B> les compteurs et leur empreinte sont effacés au bout de 2 jours.</Dt>
+                <Dt><B>Si tu crées un compte :</B> les critères sont repris (voir « Cookies et traceurs ») et la recherche relancée est enregistrée dans ton compte.</Dt>
+              </UL>
+            ),
+          },
+        ]
+      : []),
     {
       id: 'formulaire-contact',
       title: 'Formulaire de contact',
@@ -217,12 +243,12 @@ export const CONFIDENTIALITE = {
       ? [
           {
             id: 'verification-anti-robots',
-            title: 'Vérification anti-robots à la connexion',
+            title: sansCompte ? 'Vérification anti-robots' : 'Vérification anti-robots à la connexion',
             body: (
               <UL>
-                <Dt><B>Service :</B> Cloudflare Turnstile, prestataire tiers, utilisé sur la page de connexion quand tu demandes un lien ou un code.</Dt>
-                <Dt><B>Finalité :</B> uniquement la protection contre les abus (comptes créés et e-mails envoyés en série par des programmes automatiques).</Dt>
-                <Dt><B>Données traitées :</B> ton adresse IP et des signaux techniques de ton navigateur.</Dt>
+                <Dt><B>Service :</B> Cloudflare Turnstile, prestataire tiers, utilisé sur la page de connexion quand tu demandes un lien ou un code{sansCompte ? ', et à la dernière étape d\'une recherche sans compte' : ''}.</Dt>
+                <Dt><B>Finalité :</B> uniquement la protection contre les abus (comptes créés{sansCompte ? ', recherches lancées' : ''} et e-mails envoyés en série par des programmes automatiques).</Dt>
+                <Dt><B>Données traitées :</B> ton adresse IP et des signaux techniques de ton navigateur.{sansCompte ? ' Pour une recherche sans compte, notre serveur fait ensuite vérifier le jeton par Cloudflare, sans lui transmettre ton adresse IP.' : ''}</Dt>
                 <Dt><B>Base légale :</B> notre intérêt légitime à protéger le service contre les abus.</Dt>
               </UL>
             ),
@@ -249,7 +275,7 @@ export const CONFIDENTIALITE = {
             <Dt>Supabase (base de données et authentification) : données hébergées dans la région de {LEGAL.supabaseRegion}.</Dt>
             <Dt>Brevo (France) : envoi des e-mails de connexion et des messages du formulaire de contact. Le service de messagerie peut compter les clics sur le lien de connexion.</Dt>
             <Dt>IGN (Géoplateforme, data.geopf.fr) : fond de carte. Il reçoit l'adresse IP de ton navigateur quand la carte se charge.</Dt>
-            {LEGAL.antiRobots && <Dt>Cloudflare (Turnstile) : vérification anti-robots de la page de connexion.</Dt>}
+            {LEGAL.antiRobots && <Dt>Cloudflare (Turnstile) : vérification anti-robots de la page de connexion{sansCompte ? ' et de la recherche sans compte' : ''}.</Dt>}
             {LEGAL.offrePayante && <Dt>Stripe : paiement des abonnements.</Dt>}
           </UL>
           <P>
@@ -280,6 +306,7 @@ export const CONFIDENTIALITE = {
           {LEGAL.suppressionInactivite && <Dt>Compte inactif : suppression après 24 mois sans connexion, après préavis par e-mail.</Dt>}
           <Dt>Journaux techniques : selon la durée proposée par l'hébergeur, au plus 12 mois.</Dt>
           <Dt>Messages du formulaire de contact : jusqu'à {LEGAL.contactRetentionMonths} mois après la dernière réponse.</Dt>
+          {sansCompte && <Dt>Recherche sans compte : compteurs et empreinte d'adresse IP effacés au bout de 2 jours.</Dt>}
           {LEGAL.offrePayante && <Dt>Factures : 10 ans (obligation comptable).</Dt>}
         </UL>
       ),
@@ -290,7 +317,10 @@ export const CONFIDENTIALITE = {
       body: (
         <P>
           Le site utilise uniquement des cookies strictement nécessaires : la session de connexion. Ils ne nécessitent pas de
-          consentement. Le brouillon de recherche reste dans le stockage de ton navigateur et n'est pas envoyé à nos serveurs. Aucun outil
+          consentement. Le brouillon de recherche est gardé dans le stockage de ton navigateur le temps de passer d'une page à l'autre,
+          et effacé dès qu'il est relu. Les critères sont envoyés à notre serveur quand tu lances la recherche. Si la connexion t'est
+          demandée à ce moment-là, ils sont aussi placés dans l'adresse de la page de connexion et dans le lien envoyé par e-mail, pour
+          reprendre la recherche ; le lien de l'annonce, l'agence et tes notes n'y figurent pas. Aucun outil
           de mesure d'audience ni aucun cookie publicitaire n'est utilisé. Si un outil de mesure est ajouté plus tard, cette page et un
           bandeau de consentement seront mis à jour.
         </P>
@@ -318,10 +348,10 @@ export const CONFIDENTIALITE = {
       ),
     },
   ] satisfies LegalSection[],
-};
+});
 
 // ------------------------------------------------------------------------------------------------------------- CGU
-export const CGU = {
+export const cgu = (sansCompte: boolean) => ({
   title: 'Conditions générales d\'utilisation',
   intro: (
     <P>
@@ -345,6 +375,24 @@ export const CGU = {
         </P>
       ),
     },
+    ...(sansCompte
+      ? [
+          {
+            id: 'recherche-sans-compte',
+            title: 'Recherche sans compte',
+            body: (
+              <P>
+                Tu peux essayer le service sans compte : {VISITEUR_RECHERCHES_PAR_JOUR} recherche par jour (heure de Paris) et par
+                connexion à Internet, dans la limite de {VISITEUR_ESSAIS_PAR_JOUR} essais par jour. Une recherche sans résultat ou qui
+                échoue pour une raison technique compte comme un essai, pas comme ta recherche du jour. Un foyer, un bureau ou un réseau
+                mobile peuvent partager la même connexion. La recherche affiche au plus {VISITEUR_ADRESSES_MAX} adresses, sans les
+                enregistrer, sans « Garder » ni « Écarter » et sans affinage avec les données du bâtiment. Une limite commune à tous les
+                visiteurs peut la rendre indisponible un instant ou jusqu'au lendemain. Nous pouvons la fermer à tout moment.
+              </P>
+            ),
+          },
+        ]
+      : []),
     {
       id: 'recherches-gratuites',
       title: 'Recherches gratuites',
@@ -444,4 +492,4 @@ export const CGU = {
       ),
     },
   ] satisfies LegalSection[],
-};
+});

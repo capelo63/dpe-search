@@ -154,6 +154,12 @@ plafond de 5 recherches de visiteurs par minute en laisse l'essentiel aux compte
 - Purge au bout de 2 jours : migration `supabase/migrations/20261231_visiteurs_purge.sql` (tâche horaire pg_cron).
   Vérifier : `select jobname, schedule, active from cron.job where jobname = 'dpe-compteur-purge';`
 
+### Annonce de l'essai
+
+L'accueil, « Comment ça marche », la politique de confidentialité et les CGU ne parlent de la recherche sans compte que si elle est
+ouverte (`lib/essai-sans-compte.ts`). Les limites citées viennent de `lib/limites.ts` ; la durée de 2 jours suppose la tâche de purge
+programmée (ci-dessus).
+
 ### Vue visiteur et essai sur une preview
 
 Activée, et pour une personne non connectée, « Dernière étape » de `/recherche` affiche la vérification Turnstile ; les résultats
