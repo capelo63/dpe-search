@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { aucuneLecture, ecarterLecturesDiscordantes, noterLecture, parseCapture } from '../lib/capture/parser';
+import { aucuneLecture, signalerLecturesDiscordantes, noterLecture, parseCapture } from '../lib/capture/parser';
 import { compactSvg } from './helpers/dpe-compact';
 import sharp from 'sharp';
 
@@ -15,26 +15,26 @@ const lecture = (conso: number | null, ges: number | null) => {
 };
 
 test.describe('unitaire : lectures discordantes', () => {
-  test('deux lectures différentes : champ vide, valeurs lues gardées pour le message', () => {
+  test('deux lectures différentes : « à vérifier », toutes les valeurs lues gardées pour le message', () => {
     const vues = aucuneLecture();
     noterLecture(vues, lecture(335, 12));
     noterLecture(vues, lecture(445, 12));
-    const out = ecarterLecturesDiscordantes(lecture(445, 12), vues);
-    expect([out.extracted.consoKwh, out.extracted.reliability.consoKwh, out.extracted.lecturesDouteuses?.consoKwh]).toEqual([null, 'absent', [335, 445]]);
+    const out = signalerLecturesDiscordantes(lecture(445, 12), vues);
+    expect([out.extracted.consoKwh, out.extracted.reliability.consoKwh, out.extracted.lecturesDouteuses?.consoKwh]).toEqual([445, 'repli', [445, 335]]);
     expect([out.extracted.gesKg, out.extracted.reliability.gesKg, out.extracted.lecturesDouteuses?.gesKg]).toEqual([12, 'ancre', undefined]);
   });
   test('chiffre tronqué ou nombres collés : pas un désaccord', () => {
     const vues = aucuneLecture();
     noterLecture(vues, lecture(228.44, 1));
     noterLecture(vues, lecture(228, 12));
-    const out = ecarterLecturesDiscordantes(lecture(228, 12), vues);
+    const out = signalerLecturesDiscordantes(lecture(228, 12), vues);
     expect([out.extracted.consoKwh, out.extracted.gesKg, out.extracted.lecturesDouteuses]).toEqual([228, 12, undefined]);
   });
   test('lectures d’accord, ou une seule lecture : rien ne change', () => {
     const vues = aucuneLecture();
     noterLecture(vues, lecture(228, null));
     noterLecture(vues, lecture(228, 44));
-    const out = ecarterLecturesDiscordantes(lecture(228, 44), vues);
+    const out = signalerLecturesDiscordantes(lecture(228, 44), vues);
     expect([out.extracted.consoKwh, out.extracted.gesKg, out.extracted.lecturesDouteuses]).toEqual([228, 44, undefined]);
   });
 });
@@ -47,20 +47,20 @@ async function accueil(page: Page) {
   });
 }
 
-test('récapitulatif : une consommation douteuse n’est pas préremplie, le message demande de la saisir', async ({ page }) => {
+test('récapitulatif : une consommation douteuse est signalée « à vérifier », avec les deux lectures', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript(() => {
-    const rel = { consoKwh: 'absent', gesKg: 'ancre', surface: 'absent', etage: 'absent', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', codePostal: 'absent', typeBien: 'absent' };
+    const rel = { consoKwh: 'repli', gesKg: 'ancre', surface: 'absent', etage: 'absent', anneeConstruction: 'absent', dateDpe: 'absent', arrondissement: 'absent', codePostal: 'absent', typeBien: 'absent' };
     (globalThis as unknown as { __CAPTURE_READER__: unknown }).__CAPTURE_READER__ = {
-      read: async () => ({ consoKwh: null, gesKg: 12, surface: null, etage: null, anneeConstruction: null, dateDpe: null, arrondissement: null, codePostal: null, typeBien: null, reliability: rel, lecturesDouteuses: { consoKwh: [335, 445] } }),
+      read: async () => ({ consoKwh: 445, gesKg: 12, surface: null, etage: null, anneeConstruction: null, dateDpe: null, arrondissement: null, codePostal: null, typeBien: null, reliability: rel, lecturesDouteuses: { consoKwh: [445, 335] } }),
     };
   });
   await accueil(page);
   await page.setInputFiles('[data-testid=capture-file]', { name: 'synthetique.png', mimeType: 'image/png', buffer: await sharp({ create: { width: 40, height: 40, channels: 3, background: '#fff' } }).png().toBuffer() });
   await page.waitForURL(/\/recherche/);
-  await expect(page.locator('#recap-conso')).toHaveValue('');
+  await expect(page.locator('#recap-conso')).toHaveValue('445');
   await expect(page.locator('#recap-ges')).toHaveValue('12');
-  await expect(page.getByTestId('recap-doute-conso')).toHaveText("Lecture incertaine (335 ou 445) : recopie la valeur affichée sur l'annonce.");
+  await expect(page.getByTestId('recap-doute-conso')).toHaveText("Lecture incertaine (445 ou 335) : vérifie la valeur sur l'annonce, ou saisis-la.");
   await expect(page.getByTestId('recap-conso')).toContainText('à vérifier');
   await expect(page.getByTestId('recap-missing-figures')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
@@ -77,10 +77,8 @@ test.describe('OCR réel : gros chiffres à côté d’une flèche foncée (335 
       await accueil(page);
       await page.setInputFiles('[data-testid=capture-file]', { name: 'synthetique.png', mimeType: 'image/png', buffer });
       await page.waitForURL(/\/recherche/, { timeout: 120_000 });
-      // Jamais une autre valeur : la bonne, ou rien (avec le message de doute).
-      expect(['335', '']).toContain(await page.locator('#recap-conso').inputValue());
-      expect(['12', '']).toContain(await page.locator('#recap-ges').inputValue());
-      if (echelle < 2) await expect(page.locator('#recap-conso')).toHaveValue('335');
+      await expect(page.locator('#recap-conso')).toHaveValue('335');
+      await expect(page.locator('#recap-ges')).toHaveValue('12');
     });
   }
 });

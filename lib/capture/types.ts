@@ -69,7 +69,7 @@ export const ExtractedDpeSchema = z
         typeBien: rel.default('absent'),
       })
       .strict(),
-    /** Consommation / GES lus différemment d'une lecture à l'autre : rien n'est prérempli, les valeurs lues sont montrées. */
+    /** Consommation / GES lus différemment d'une lecture à l'autre : « à vérifier », toutes les valeurs lues sont montrées. */
     lecturesDouteuses: z.object({ consoKwh: z.array(z.number()).max(6).optional(), gesKg: z.array(z.number()).max(6).optional() }).strict().optional(),
   })
   .strict();

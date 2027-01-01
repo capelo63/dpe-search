@@ -13,7 +13,7 @@ export type RechercheDraft = {
    * Présent seulement pour un import par capture : fiabilité de chaque valeur
    * (jamais l'image elle-même). Absent = brouillon issu du texte collé.
    */
-  capture?: { reliability: Record<CaptureField, Reliability>; /** Arrondissements cités quand la page en cite plusieurs (message dédié). */ arrondissementsCites?: number[]; /** Consommation / GES lus de plusieurs façons : non préremplis. */ doutes?: Doutes };
+  capture?: { reliability: Record<CaptureField, Reliability>; /** Arrondissements cités quand la page en cite plusieurs (message dédié). */ arrondissementsCites?: number[]; /** Consommation / GES lus de plusieurs façons : à vérifier. */ doutes?: Doutes };
   /**
    * Posé quand la connexion est exigée au lancement de la recherche : toutes les réponses du parcours,
    * pour reprendre à l'écran de lancement après connexion sans rien ressaisir.

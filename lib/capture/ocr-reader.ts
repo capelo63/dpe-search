@@ -3,7 +3,7 @@
 // choisie — jamais sur la page d'accueil nue. Worker, cœur WebAssembly et
 // données de langue sont auto-hébergés dans /ocr/v1/ (aucun CDN tiers).
 import { CaptureError } from './file-check';
-import { aucuneLecture, ecarterLecturesDiscordantes, noterLecture, applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, fillFromRescue, findRereadTargets, isSatisfying, mergeParse, noteMarkerRead, normalizeWords, parseCapture } from './parser';
+import { aucuneLecture, signalerLecturesDiscordantes, noterLecture, applyRereads, classOf, diagnosticZoneOf, findDateRereadBox, findNumberFrameBox, withFrameWords, fillFromRescue, findRereadTargets, isSatisfying, mergeParse, noteMarkerRead, normalizeWords, parseCapture } from './parser';
 import { binarizeAt, prepareBinarized, prepareMain, prepareRescue, rescueFactor, RESCUE_WIDTHS, rereadScale } from './preprocess';
 import { scaleRegionPadded } from './resample';
 import type { CaptureReader, ExtractedDpe, FieldDecision, OcrResult, OcrWord, ParseOutcome, ReadOptions } from './types';
@@ -203,7 +203,7 @@ export class OcrReader implements CaptureReader {
       const tPass1 = performance.now();
       if (isSatisfying(r1.out.extracted)) {
         return {
-          ...ecarterLecturesDiscordantes(r1.out, vues),
+          ...signalerLecturesDiscordantes(r1.out, vues),
           ocr: r1.raw,
           pass: '1',
           rereads: rereadInfos,
@@ -237,7 +237,7 @@ export class OcrReader implements CaptureReader {
         rescueMs = Math.round(performance.now() - tPass2);
       }
       return {
-        ...ecarterLecturesDiscordantes(merged, vues),
+        ...signalerLecturesDiscordantes(merged, vues),
         ocr: r1.raw,
         ocr2: r2.raw,
         rereads: rereadInfos,

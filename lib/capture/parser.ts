@@ -1187,25 +1187,24 @@ export function noterLecture(vues: LecturesVues, lecture: ParseOutcome): void {
 }
 
 /**
- * Deux lectures d'un même nombre qui diffèrent : aucune n'est sûre (une relecture peut se tromper avec assurance), le champ
- * reste vide et l'utilisateur recopie la valeur de son annonce.
+ * Deux lectures d'un même nombre qui diffèrent : aucune n'est sûre (une relecture peut se tromper avec assurance). La valeur
+ * retenue reste proposée, mais « à vérifier », avec toutes les valeurs lues : l'utilisateur tranche sur son annonce.
  */
-export function ecarterLecturesDiscordantes<T extends ParseOutcome>(resultat: T, vues: LecturesVues): T {
+export function signalerLecturesDiscordantes<T extends ParseOutcome>(resultat: T, vues: LecturesVues): T {
   const extracted = { ...resultat.extracted, reliability: { ...resultat.extracted.reliability } };
   let decisions = resultat.decisions;
   for (const f of ['consoKwh', 'gesKg'] as const) {
     const retenue = extracted[f];
+    if (retenue == null) continue;
     // Pas un désaccord : une lecture visiblement tronquée (« 1 » pour « 12 ») ou deux nombres collés (« 228,44 » pour « 228 »).
     const fragment = (v: number) =>
-      retenue != null && Number.isInteger(retenue) && ((v < 10 && retenue >= 10 && String(retenue).startsWith(String(v))) || (!Number.isInteger(v) && Math.trunc(v) === retenue));
-    const valeurs = new Set([...vues[f]].filter((v) => !fragment(v)));
-    if (retenue != null) valeurs.add(retenue);
-    if (valeurs.size < 2) continue;
-    const liste = [...valeurs].slice(0, 6);
-    extracted[f] = null;
-    extracted.reliability[f] = 'absent';
+      Number.isInteger(retenue) && ((v < 10 && retenue >= 10 && String(retenue).startsWith(String(v))) || (!Number.isInteger(v) && Math.trunc(v) === retenue));
+    const autres = [...vues[f]].filter((v) => v !== retenue && !fragment(v));
+    if (!autres.length) continue;
+    const liste = [retenue, ...autres].slice(0, 6);
+    extracted.reliability[f] = 'repli';
     extracted.lecturesDouteuses = { ...extracted.lecturesDouteuses, [f]: liste };
-    decisions = decisions.map((d) => (d.field === f ? { ...d, value: null, reliability: 'absent', why: `${d.why} ; lectures discordantes (${liste.join(' / ')}) : non prérempli` } : d));
+    decisions = decisions.map((d) => (d.field === f ? { ...d, reliability: 'repli', why: `${d.why} ; lectures discordantes (${liste.join(' / ')}) : à vérifier` } : d));
   }
   return { ...resultat, extracted, decisions };
 }

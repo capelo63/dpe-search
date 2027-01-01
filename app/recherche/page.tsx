@@ -211,7 +211,7 @@ function RechercheWizard() {
   // Import par capture : fiabilité de chaque valeur lue + aperçu local (en mémoire).
   const [captureRel, setCaptureRel] = useState<Record<CaptureField, Reliability> | null>(null);
   const [captureCites, setCaptureCites] = useState<number[]>([]); // arrondissements cités par la page (≥ 2) : message dédié
-  const [captureDoutes, setCaptureDoutes] = useState<Doutes | undefined>(undefined); // lectures discordantes : non préremplies
+  const [captureDoutes, setCaptureDoutes] = useState<Doutes | undefined>(undefined); // lectures discordantes : à vérifier
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [prefilling, setPrefilling] = useState(!!queryIdParam);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -1045,7 +1045,6 @@ function CaptureRecapView({
   function Badge({ id, field }: { id: string; field: CaptureField }) {
     if (edited.has(id)) return <Chip variant="outline">{C.badgeEdited}</Chip>;
     const r = capture.reliability[field];
-    if (r === 'absent' && (field === 'consoKwh' || field === 'gesKg') && capture.doutes?.[field]) return <Chip variant="highlight">{C.badgeCheck}</Chip>;
     if (r === 'repli') return <Chip variant="highlight">{C.badgeCheck}</Chip>;
     if (r === 'absent') return <Chip variant="outline">{C.badgeUnread}</Chip>;
     return <Chip variant="neutral">{C.badgeRead}</Chip>;
@@ -1071,12 +1070,12 @@ function CaptureRecapView({
       />
       {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
       <Badge id={id} field={field} />
-      {(field === 'consoKwh' || field === 'gesKg') && capture.doutes?.[field] && !edited.has(id) && value.trim() === '' && (
+      {(field === 'consoKwh' || field === 'gesKg') && capture.doutes?.[field] && !edited.has(id) && (
         <p data-testid={`recap-doute-${id}`} className="w-full rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">
           {C.doubtfulFigure(capture.doutes[field]!)}
         </p>
       )}
-      {capture.reliability[field] === 'absent' && !(field in (capture.doutes ?? {})) && !edited.has(id) && ((field === 'consoKwh' || field === 'gesKg') && !figuresBanner) && (
+      {capture.reliability[field] === 'absent' && !edited.has(id) && ((field === 'consoKwh' || field === 'gesKg') && !figuresBanner) && (
         <span className="text-xs text-muted-foreground">{C.unreadHint}</span>
       )}
     </div>
@@ -1148,11 +1147,10 @@ function CaptureRecapView({
   const readOptional = shown.filter((o) => capture.reliability[o.field] !== 'absent');
   const unreadOptional = shown.filter((o) => capture.reliability[o.field] === 'absent');
   const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'lieu', codePostal: 'lieu', typeBien: 'typebien', energieFinaleKwh: 'energie', nbNiveaux: 'niveaux' };
-  // Une valeur au doute a son propre message, sous sa case.
-  const missingConso = capture.reliability.consoKwh === 'absent' && !capture.doutes?.consoKwh && answers.conso.trim() === '';
-  const missingGes = capture.reliability.gesKg === 'absent' && !capture.doutes?.gesKg && answers.ges.trim() === '';
+  const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
+  const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
   // Arrondissement ambigu (la page en cite plusieurs) : message dédié, pas « valeur déduite de la position des chiffres ».
-  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && f !== 'arrondissement' && !(f === 'codePostal' && cites.length >= 2) && !(isHouse(answers) && (f === 'etage' || f === 'nbNiveaux'))).map((f) => C.fieldLabels[f]);
+  const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && !(f === 'consoKwh' && capture.doutes?.consoKwh) && !(f === 'gesKg' && capture.doutes?.gesKg) && /* message propre sous la case */ f !== 'arrondissement' && !(f === 'codePostal' && cites.length >= 2) && !(isHouse(answers) && (f === 'etage' || f === 'nbNiveaux'))).map((f) => C.fieldLabels[f]);
   const hasCheck = checkFields.length > 0;
 
   return (
