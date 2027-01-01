@@ -1081,7 +1081,7 @@ test('visiteur : plafond du jour atteint ou compteurs en panne : refus', async (
 // ------------------------------------------------------------------------------------- Recherche sans compte (vue)
 
 // Script Cloudflare remplacé : un jeton « bon » (accepté par le faux siteverify) à chaque rendu et réinitialisation.
-async function preparerVisiteur(page: Page, reponses = FIGARO) {
+async function preparerVisiteur(page: Page, reponses: { consoEp: number; emissionGes: number } = FIGARO) {
   const rendus: string[] = [];
   await page.exposeFunction('__rendu', (action: string) => void rendus.push(action));
   await page.route(/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, (route) =>
