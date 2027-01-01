@@ -88,10 +88,10 @@ export const COPY = {
 
   // Annonces de l'essai sans compte : affichées seulement quand il est ouvert (lib/essai-sans-compte.ts).
   essai: {
-    accueil: 'Essaie sans compte : une recherche par jour et par connexion, sans rien enregistrer.',
+    accueil: "Essaie sans compte : une recherche par jour et par connexion, qui n'est pas enregistrée.",
     encart: "Tu peux d'abord essayer sans compte, avec une recherche par jour.",
     commentCaMarche: (adresses: number) =>
-      `Sans compte, tu peux essayer une recherche par jour et par connexion : ${adresses} adresses au plus, sans enregistrement.`,
+      `Sans compte, tu peux essayer une recherche par jour et par connexion : ${adresses} adresses au plus. Ta recherche n'est pas enregistrée.`,
   },
 
   // Import par capture d'écran (lecture OCR dans le navigateur, cf. docs/import-capture.md).

@@ -1290,8 +1290,8 @@ test('essai sans compte ouvert : annoncé sur l’accueil et « Comment ça marc
   await context.clearCookies();
   await page.setViewportSize({ width: 360, height: 780 });
   const attendus = [
-    'Essaie sans compte : une recherche par jour et par connexion',
-    'Sans compte, tu peux essayer une recherche par jour et par connexion : 10 adresses au plus',
+    "Essaie sans compte : une recherche par jour et par connexion, qui n'est pas enregistrée.",
+    "Sans compte, tu peux essayer une recherche par jour et par connexion : 10 adresses au plus. Ta recherche n'est pas enregistrée.",
     'dès que la page de recherche s\'affiche',
     '1 recherche par jour (heure de Paris) et par connexion à Internet, dans la limite de 5 essais par jour',
   ];
