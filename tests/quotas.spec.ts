@@ -978,6 +978,8 @@ test('quota épuisé après coup : le retour sur l’onglet ou par « précéden
 
 test('quota épuisé : modification gratuite possible ; résultats, « Garder », « Écarter » et affinage restent utilisables', async ({ page, request, context }) => {
   const u = await sub(context);
+  // Horloge figée AVANT la première recherche : sinon elle est datée du jour réel, d'un autre mois que le compteur.
+  await utilisees(request, u, 0);
   const a = await search(request, FIGARO);
   await utilisees(request, u, 5);
   await page.goto(`/recherche?queryId=${a.body.queryId}`);
