@@ -12,6 +12,7 @@ import { AUTH_CODE_ENABLED } from '@/lib/auth-flags';
  */
 const LOGIN_MESSAGES = {
   'connexion-requise': 'Connecte-toi pour lancer ta recherche',
+  'compte-relance': 'Entre ton e-mail pour créer ton compte gratuit (ou te connecter) : ta recherche sera relancée.',
   // Clés internes (jamais lues depuis l'URL par le flux normal, mais
   // résolues par la même liste blanche que les autres) : erreurs d'envoi.
   'limite-envoi': COPY.login.rateLimited,

@@ -160,6 +160,10 @@ Activée, et pour une personne non connectée, « Dernière étape » de `/reche
 restent en mémoire (lecture seule : ni « Garder », ni « Écarter », ni affinage). La clé de site
 `NEXT_PUBLIC_TURNSTILE_SITE_KEY` doit être présente, sinon le parcours habituel (connexion) s'applique.
 
+Après une recherche qui a trouvé des adresses (ou le dernier essai, ou le plafond du jour), le bouton de recherche laisse place à
+« Créer un compte ». Après un rechargement ou dans un autre onglet, le serveur relit les compteurs à l'affichage de
+`/recherche` (lecture seule, rien n'est réservé ni écrit dans le navigateur) pour ne pas proposer un envoi voué au refus.
+
 Pour l'essayer sans rien activer en production, dans Vercel, **environnement Preview seulement** :
 `RECHERCHE_VISITEUR_ACTIVE=true`, avec `TURNSTILE_SECRET_KEY`, `VISITEUR_IP_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` et
 `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, puis redéployer la preview. Dans Cloudflare Turnstile, autoriser le nom d'hôte de la preview.

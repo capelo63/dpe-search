@@ -22,6 +22,10 @@ export type ResumeCriteria = {
   /** Type de bien : maison, appartement ou « peu importe » (aucun filtre). */
   typeBien?: 'maison' | 'appartement' | 'peu-importe' | 'elargi-maison';
   surface?: number;
+  /** Tolérance sur la surface (%), quand elle diffère de 15. */
+  tolerance?: number;
+  lotsMin?: number;
+  lotsMax?: number;
   etage?: number;
   annee?: number;
   dateDpe?: string;
@@ -30,7 +34,7 @@ export type ResumeCriteria = {
 };
 
 /** Paramètres d'URL autorisés (tout le reste est supprimé). */
-const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 're', 'ra', 'rd', 'rf', 'rn', 'rv'] as const;
+const KEYS = ['rc', 'rg', 'rz', 'rt', 'rs', 'rp', 'rl', 'rh', 're', 'ra', 'rd', 'rf', 'rn', 'rv'] as const;
 const TYPE_CODE = { maison: 'm', appartement: 'a', 'peu-importe': 'x', 'elargi-maison': 'e' } as const;
 
 /** Réponses du parcours (chaînes) — seulement les champs utiles ici. */
@@ -42,6 +46,9 @@ type AnswersLike = {
   chercherToutMarseille: boolean;
   typeBien?: '' | 'maison' | 'appartement' | 'peu-importe' | 'elargi-maison';
   surfaceApprox: string;
+  surfaceTolerancePct?: string;
+  nbLotsMin?: string;
+  nbLotsMax?: string;
   anneeConstruction: string;
   dateDpe: string;
   energieFinaleKwh?: string;
@@ -72,6 +79,14 @@ export function criteriaQuery(a: AnswersLike, today = new Date()): string {
   put('rg', a.ges, (n) => inRange(n, 0, 300));
   put('rs', a.surfaceApprox, (n) => inRange(n, 5, 500));
   const house = a.typeBien === 'maison' || a.typeBien === 'elargi-maison'; // une maison n'a ni étage ni niveaux : jamais repris
+  const tolerance = (a.surfaceTolerancePct ?? '').trim();
+  if (p.has('rs') && tolerance !== '15') put('rp', tolerance, (n) => inRange(n, 0, 100));
+  const lot = (s: string | undefined) => (/^\d{1,4}$/.test((s ?? '').trim()) ? Number((s ?? '').trim()) : undefined);
+  const [min, max] = [lot(a.nbLotsMin), lot(a.nbLotsMax)];
+  if (!house && (min === undefined || max === undefined || min <= max)) {
+    if (min !== undefined) p.set('rl', String(min));
+    if (max !== undefined) p.set('rh', String(max));
+  }
   const et = a.etage.trim();
   if (!house && /^-?\d{1,2}$/.test(et) && inRange(Number(et), -1, 60)) p.set('re', et);
   const an = a.anneeConstruction.trim();
@@ -118,6 +133,16 @@ export function parseCriteria(params: URLSearchParams, today = new Date()): Resu
   if (rc !== undefined) out.conso = rc;
   if (rg !== undefined) out.ges = rg;
   if (rs !== undefined) out.surface = rs;
+  const rp = dec('rp', 0, 100);
+  if (rp === 'bad') return null;
+  if (rp !== undefined) out.tolerance = rp;
+  for (const [k, champ] of [['rl', 'lotsMin'], ['rh', 'lotsMax']] as const) {
+    const v = params.get(k);
+    if (v == null) continue;
+    if (!/^\d{1,4}$/.test(v)) return null;
+    out[champ] = Number(v);
+  }
+  if (out.lotsMin !== undefined && out.lotsMax !== undefined && out.lotsMin > out.lotsMax) return null;
   const re = params.get('re');
   if (re != null) {
     if (!/^-?\d{1,2}$/.test(re) || !inRange(Number(re), -1, 60)) return null;
@@ -179,6 +204,9 @@ export function criteriaToAnswers(c: ResumeCriteria): Partial<AnswersLike> {
     // Lien antérieur au choix du type de bien : aucun filtre (la recherche d'avant n'en avait pas).
     typeBien: c.typeBien ?? 'peu-importe',
     surfaceApprox: c.surface != null ? String(c.surface) : '',
+    ...(c.tolerance != null ? { surfaceTolerancePct: String(c.tolerance) } : {}),
+    ...(c.lotsMin != null ? { nbLotsMin: String(c.lotsMin) } : {}),
+    ...(c.lotsMax != null ? { nbLotsMax: String(c.lotsMax) } : {}),
     anneeConstruction: c.annee != null ? String(c.annee) : '',
     dateDpe: c.dateDpe ?? '',
     energieFinaleKwh: c.energieFinale != null ? String(c.energieFinale) : '',

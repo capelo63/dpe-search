@@ -22,7 +22,7 @@ import { erreursSaisie, messageAffichable } from '@/lib/erreurs-saisie';
 import { WELCOME_FLAG } from '@/lib/welcome';
 import { critereCout, useCoutRecherche, useQuota } from '@/lib/use-quota';
 import { QuotaEpuise } from '@/components/QuotaEpuise';
-import { useRechercheSansCompte } from '@/components/visiteur/contexte';
+import { useRechercheSansCompte, useRefusConnu } from '@/components/visiteur/contexte';
 import { VerificationRecherche } from '@/components/visiteur/VerificationRecherche';
 import { ResultatsVisiteur, type ResultatVisiteur } from '@/components/visiteur/ResultatsVisiteur';
 import type { TurnstileStatus } from '@/lib/use-turnstile';
@@ -174,7 +174,7 @@ function firstUnansweredFrom(from: number, answers: Answers, etageInRecap = fals
 }
 
 /**
- * Refus définitif pour aujourd'hui (recherche sans compte déjà utilisée, ou trop d'essais) : gardé en mémoire tant que la page n'est
+ * Refus définitif pour aujourd'hui (recherche sans compte déjà utilisée, trop d'essais ou plafond du jour) : gardé en mémoire tant que la page n'est
  * pas rechargée, y compris après un passage par l'accueil. Rien n'est écrit dans le navigateur.
  */
 let refusVisiteur: string | null = null;
@@ -224,8 +224,10 @@ function RechercheWizard() {
   const sansCompte = useRechercheSansCompte();
   const [resultats, setResultats] = useState<ResultatVisiteur | null>(null);
   const [verification, setVerification] = useState<TurnstileStatus>('verifying');
-  const [proposerCompte, setProposerCompte] = useState(false);
   const [refus, setRefus] = useState(refusVisiteur);
+  const refusConnu = useRefusConnu();
+  // Message qui remplace le bouton de recherche : reçu pendant la visite, sinon annoncé par le serveur au chargement.
+  const messageRefus = sansCompte ? refus ?? (refusConnu ? COPY.visiteur.refus[refusConnu] : null) : null;
   const jetonRef = useRef<(() => string | undefined) | null>(null);
 
   // Montage : soit pré-remplissage depuis ?queryId (modifier une recherche),
@@ -431,16 +433,16 @@ function RechercheWizard() {
     // Les critères (liste blanche, bornes) voyagent dans `next` : la recherche peut être reprise même si
     // le lien/code de connexion est utilisé dans un autre navigateur.
     const crit = criteriaQuery(answers);
-    router.push(`/login?next=${encodeURIComponent(crit ? `/recherche?${crit}` : '/recherche')}&message=connexion-requise`);
+    const message = sansCompte ? 'compte-relance' : 'connexion-requise';
+    router.push(`/login?next=${encodeURIComponent(crit ? `/recherche?${crit}` : '/recherche')}&message=${message}`);
   }
 
   /** Recherche sans compte : rien n'est enregistré ; lien d'annonce, agence et notes ne sont pas envoyés. */
   async function chercherSansCompte(criteres: NewSearchQueryInput) {
-    if (refusVisiteur) return; // un nouvel envoi serait refusé à coup sûr, et compterait comme un essai
+    if (messageRefus) return; // un nouvel envoi serait refusé à coup sûr, et compterait comme un essai
     const jeton = jetonRef.current?.();
     if (!jeton) return setSubmitError(COPY.visiteur.enCours);
     setLoading(true);
-    setProposerCompte(false);
     try {
       const { listingUrl: _url, listingAgence: _agence, notes: _notes, ...envoi } = criteres;
       const res = await fetch('/api/visiteur/recherche', {
@@ -452,13 +454,17 @@ function RechercheWizard() {
       if (res.status === 404) return demanderConnexion();
       const body = await res.json();
       if (!res.ok) {
-        if (body.code === 'visiteur_limite') {
+        if (body.code === 'visiteur_limite' || body.code === 'plafond_global') {
           refusVisiteur = String(body.error);
           return setRefus(refusVisiteur);
         }
-        if (body.code === 'plafond_global') setProposerCompte(true);
         if (body.code === 'trop_rapide') throw new Error(COPY.quota.rechercheTropRapide(Number(body.reessayerDans) || 60));
         throw new Error(body.error ?? `Erreur ${res.status}`);
+      }
+      const { refusSuivant } = body as { refusSuivant?: keyof typeof COPY.visiteur.refus | null };
+      if (refusSuivant) {
+        refusVisiteur = COPY.visiteur.refus[refusSuivant];
+        setRefus(refusVisiteur);
       }
       setResultats({ ...(body as ResultatVisiteur), elargie: criteres.typeElargi === true });
       goTo('resultats');
@@ -592,7 +598,7 @@ function RechercheWizard() {
         <p className="mb-6 text-center text-lg">
           <Logo />
         </p>
-        <ResultatsVisiteur resultat={resultats} onCreerCompte={demanderConnexion} onModifier={goBack} />
+        <ResultatsVisiteur resultat={resultats} onCreerCompte={demanderConnexion} onModifier={goBack} limite={messageRefus != null} />
       </main>
     );
   }
@@ -638,6 +644,13 @@ function RechercheWizard() {
         <div className="mt-6">
           <ProgressBar step={totalQuestions} total={totalQuestions} label="Dernière étape" />
         </div>
+      )}
+
+      {/* Visiteur déjà limité : annoncé avant la saisie (la dernière étape porte son propre message et le bouton). */}
+      {messageRefus && step !== 'details' && step !== 'reprise' && (
+        <p data-testid="visiteur-refus-annonce" className="mt-4 rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
+          {messageRefus}
+        </p>
       )}
 
       {/* « Modifier la recherche » a son propre message, selon que la relance est gratuite ou non. */}
@@ -901,10 +914,10 @@ function RechercheWizard() {
             attente={sansCompte && verification !== 'ready'}
             verificationEnCours={verification === 'verifying'}
             refus={
-              sansCompte && refus ? (
+              messageRefus ? (
                 <>
                   <p role="alert" data-testid="visiteur-refus" className="rounded-field bg-secondary px-4 py-3 text-sm font-bold text-ink">
-                    {refus}
+                    {messageRefus}
                   </p>
                   <Button type="button" className="mt-4 w-full" onClick={demanderConnexion}>
                     {COPY.visiteur.creerCompte}
@@ -913,16 +926,7 @@ function RechercheWizard() {
               ) : null
             }
             apresFormulaire={
-              sansCompte && !refus && (
-                <>
-                  <VerificationRecherche jetonRef={jetonRef} onStatus={setVerification} />
-                  {proposerCompte && (
-                    <Button type="button" variant="secondary" className="mt-4 w-full" onClick={demanderConnexion}>
-                      {COPY.visiteur.creerCompte}
-                    </Button>
-                  )}
-                </>
-              )
+              sansCompte && !messageRefus && <VerificationRecherche jetonRef={jetonRef} onStatus={setVerification} />
             }
           />
         )}

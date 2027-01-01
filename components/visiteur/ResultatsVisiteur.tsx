@@ -19,13 +19,18 @@ export type ResultatVisiteur = {
   elargie?: boolean;
 };
 
-export function ResultatsVisiteur({ resultat, onCreerCompte, onModifier }: { resultat: ResultatVisiteur; onCreerCompte: () => void; onModifier: () => void }) {
+export function ResultatsVisiteur({ resultat, onCreerCompte, onModifier, limite = false }: { resultat: ResultatVisiteur; onCreerCompte: () => void; onModifier: () => void; /** Plus de recherche sans compte aujourd'hui. */ limite?: boolean }) {
   const { query, candidates, totalAddresses, lieux, truncated } = resultat;
   return (
     <>
       <div data-testid="visiteur-bandeau" className="mb-6 rounded-card border-2 border-primary bg-card p-5">
         <p className="text-sm font-bold text-ink">{COPY.visiteur.bandeau}</p>
         <p className="mt-1 text-sm text-muted-foreground">{COPY.visiteur.bandeauAide}</p>
+        {limite && (
+          <p data-testid="visiteur-apres" className="mt-2 text-sm font-bold text-ink">
+            {COPY.visiteur.apresRecherche}
+          </p>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <Button type="button" onClick={onCreerCompte}>
             {COPY.visiteur.creerCompte}

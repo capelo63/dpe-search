@@ -376,6 +376,13 @@ export const COPY = {
     bandeau: 'Tu cherches sans compte : rien n\'est enregistré.',
     bandeauAide: 'Si tu quittes ou recharges la page, ces résultats disparaissent. Avec un compte gratuit, la recherche est relancée et gardée.',
     creerCompte: 'Créer un compte',
+    apresRecherche: 'Pour lancer une autre recherche, crée un compte gratuit.',
+    // Refus pour la journée : mêmes textes à l'écran et dans les réponses de la route.
+    refus: {
+      recherche: "Tu as utilisé ta recherche sans compte d'aujourd'hui. Crée un compte pour en lancer une autre.",
+      essais: "Trop d'essais aujourd'hui sans compte. Crée un compte pour continuer.",
+      plafond: 'La recherche sans compte a atteint sa limite du jour. Crée un compte pour chercher.',
+    },
     enCours: 'Vérification en cours…',
     verificationEchec: 'La vérification n\'a pas abouti.',
     reessayer: 'Réessayer',

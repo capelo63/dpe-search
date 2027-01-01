@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
-import { liberer, reserver } from '@/lib/quota';
+import { liberer, lire, reserver } from '@/lib/quota';
 import { VISITEUR_ESSAIS_PAR_JOUR, VISITEUR_PLAFOND_JOURNALIER, VISITEUR_PLAFOND_PAR_MINUTE, VISITEUR_RECHERCHES_PAR_JOUR } from '@/lib/limites';
 
 // Limites de la recherche sans compte. SERVEUR uniquement (node:crypto). Appelé par POST /api/visiteur/recherche.
@@ -34,7 +34,7 @@ export function empreinteIp(ip: string, env: Record<string, string | undefined> 
 export type RaisonRefus = 'essais' | 'recherche' | 'affluence' | 'plafond' | 'illisible';
 
 export type ReservationVisiteur =
-  | { ok: true; rendreResultat: () => Promise<boolean> }
+  | { ok: true; /** C'était le dernier essai du jour de cette connexion. */ dernierEssai: boolean; rendreResultat: () => Promise<boolean> }
   | { ok: false; raison: RaisonRefus; renouvellement: string | null; reessayerDans: number | null };
 
 const refus = (raison: RaisonRefus, r?: { renouvellement: string | null; reessayerDans: number | null }): ReservationVisiteur => ({
@@ -74,5 +74,24 @@ export async function reserverRechercheVisiteur(cle: string): Promise<Reservatio
     if (premiere?.ok) console.warn(`[quota] recherche sans compte : plafond du jour atteint (${global.valeur} recherches)`);
     return refus('plafond', global);
   }
-  return { ok: true, rendreResultat };
+  return { ok: true, dernierEssai: essai.valeur >= VISITEUR_ESSAIS_PAR_JOUR, rendreResultat };
+}
+
+/** Refus qui vaut jusqu'à la fin de la journée (le même envoi refait serait refusé). */
+export type RefusDuJour = 'essais' | 'recherche' | 'plafond';
+
+/**
+ * Lecture seule, sans rien réserver : la prochaine recherche de cette connexion serait-elle refusée pour la journée ? Sert à ne
+ * pas proposer un envoi perdu après un rechargement. Compteur illisible : `null`, la réservation reste juge.
+ */
+export async function lireRefusDuJour(cle: string): Promise<RefusDuJour | null> {
+  const [essais, resultat, global] = await Promise.all([
+    lire('visiteur_essai', cle, 'jour'),
+    lire('visiteur_resultat', cle, 'jour'),
+    lire('visiteur_global', 'all', 'jour'),
+  ]);
+  if (essais && essais.valeur >= VISITEUR_ESSAIS_PAR_JOUR) return 'essais';
+  if (resultat && resultat.valeur >= VISITEUR_RECHERCHES_PAR_JOUR) return 'recherche';
+  if (global && global.valeur >= VISITEUR_PLAFOND_JOURNALIER) return 'plafond';
+  return null;
 }
