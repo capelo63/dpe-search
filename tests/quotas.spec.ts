@@ -1167,36 +1167,75 @@ function envoisVisiteur(page: Page) {
   return envois;
 }
 
-test('vue visiteur : recherche déjà utilisée : plus de bouton, et le refus reste après modification ou passage par l’accueil, sans nouvel envoi', async ({ page, context, request }) => {
+const DEJA = "Tu as utilisé ta recherche sans compte d'aujourd'hui.";
+
+test('vue visiteur : après une recherche réussie, « Créer un compte » remplace le bouton : aucun envoi voué au refus, même après rechargement', async ({ page, context, request }) => {
   await context.clearCookies();
   await preparerVisiteur(page);
   const envois = envoisVisiteur(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  const sansDebordement = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await page.goto('/');
   await page.locator('a[href="/recherche"]').last().click();
   await boutonResultats(page).click();
-  await expect(page.getByTestId('result-card').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Modifier la recherche' }).first().click();
-  await boutonResultats(page).click();
-  await refusAffiche(page, "Tu as utilisé ta recherche sans compte d'aujourd'hui.");
-  expect(envois).toHaveLength(2);
-  const essais = await total(request, 'visiteur_essai');
+  await expect(page.getByTestId('visiteur-apres')).toContainText('Pour lancer une autre recherche, crée un compte gratuit.');
 
-  // Modification de la recherche et « Entrée » : le refus reste, rien ne part.
+  await page.getByRole('button', { name: 'Modifier la recherche' }).first().click();
+  await refusAffiche(page, DEJA);
+  await sansDebordement();
+  // Modification et « Entrée » : rien ne part.
   await page.locator('summary').click();
   const champ = page.locator('details input').first();
   await champ.fill('70');
   await champ.press('Enter');
-  await refusAffiche(page, "Tu as utilisé ta recherche sans compte d'aujourd'hui.");
-  // Passage par l’accueil puis retour au dernier écran (parcours remonté) : toujours refusé.
-  await page.goBack(); // accueil
+  // Passage par l’accueil puis retour au dernier écran.
+  await page.goBack();
   await expect(page.getByTestId('capture-dropzone')).toBeVisible();
   await page.goForward();
-  await refusAffiche(page, "Tu as utilisé ta recherche sans compte d'aujourd'hui.");
+  await refusAffiche(page, DEJA);
+  expect(envois).toHaveLength(1);
 
-  expect(envois).toHaveLength(2);
+  // Rechargement (la mémoire de la page est perdue) : le serveur l'annonce, sur le dernier écran comme avant la saisie.
+  const essais = await total(request, 'visiteur_essai');
+  await page.reload();
+  await page.goto('/recherche?step=details');
+  await refusAffiche(page, DEJA);
+  await page.goto('/recherche?step=conso');
+  await expect(page.getByTestId('visiteur-refus-annonce')).toContainText(DEJA);
+  await sansDebordement();
   expect(await total(request, 'visiteur_essai')).toBe(essais);
+  expect(envois).toHaveLength(1);
+
+  await page.goto('/recherche?step=details');
   await page.getByRole('button', { name: 'Créer un compte' }).click();
   await page.waitForURL(/\/login\?/);
+  await expect(page.getByTestId('login-message')).toContainText('créer ton compte gratuit');
+  await sansDebordement();
+});
+
+test('vue visiteur : recherche sans résultat : rendue, le bouton reste ; au dernier essai du jour, « Créer un compte »', async ({ page, context, request }) => {
+  await context.clearCookies();
+  await preparerVisiteur(page, SANS_RESULTAT);
+  await page.goto('/recherche');
+  for (let i = 1; i <= 5; i++) {
+    await cmd(request, { set: { portee: 'visiteur_global', cle: 'minute', granularite: 'minute', valeur: 0 } });
+    await boutonResultats(page).click();
+    await expect(page.getByTestId('visiteur-bandeau')).toBeVisible();
+    await expect(page.getByTestId('visiteur-apres')).toHaveCount(i < 5 ? 0 : 1);
+    await page.getByRole('button', { name: 'Modifier la recherche' }).first().click();
+    if (i < 5) await expect(boutonResultats(page)).toBeEnabled();
+  }
+  await refusAffiche(page, "Trop d'essais aujourd'hui");
+});
+
+test('vue visiteur : plafond du jour : annoncé au chargement, sans bouton de recherche', async ({ page, context, request }) => {
+  await context.clearCookies();
+  await preparerVisiteur(page);
+  const envois = envoisVisiteur(page);
+  await cmd(request, { set: { portee: 'visiteur_global', cle: 'all', granularite: 'jour', valeur: 100 } });
+  await page.goto('/recherche');
+  await refusAffiche(page, 'La recherche sans compte a atteint sa limite du jour.');
+  expect(envois).toHaveLength(0);
 });
 
 test('vue visiteur : trop d’essais : plus de bouton, « Créer un compte »', async ({ page, context }) => {

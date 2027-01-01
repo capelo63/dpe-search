@@ -155,3 +155,15 @@ test('recherche élargie depuis « maison » : l’origine survit à la reprise 
   expect(c?.typeBien).toBe('elargi-maison');
   expect(c?.etage).toBeUndefined();
 });
+
+test('tolérance et nombre de logements : repris quand ils comptent, refusés s’ils sont incohérents', () => {
+  const q = criteriaQuery({ ...A, surfaceTolerancePct: '5', nbLotsMin: '10', nbLotsMax: '15' }, TODAY);
+  expect([P(q).get('rp'), P(q).get('rl'), P(q).get('rh')]).toEqual(['5', '10', '15']);
+  expect(criteriaToAnswers(parseCriteria(P(q), TODAY)!)).toMatchObject({ surfaceTolerancePct: '5', nbLotsMin: '10', nbLotsMax: '15' });
+  // Tolérance par défaut, ou sans surface : rien à porter. Maison : pas de logements.
+  expect(criteriaQuery({ ...A, surfaceTolerancePct: '15' }, TODAY)).not.toContain('rp=');
+  expect(criteriaQuery({ ...A, surfaceApprox: '', surfaceTolerancePct: '5' }, TODAY)).not.toContain('rp=');
+  expect(criteriaQuery({ ...A, typeBien: 'maison', nbLotsMin: '10' }, TODAY)).not.toContain('rl=');
+  expect(criteriaQuery({ ...A, nbLotsMin: '20', nbLotsMax: '10' }, TODAY)).not.toMatch(/r[lh]=/);
+  for (const mauvais of ['rc=177&rp=101', 'rc=177&rl=-1', 'rc=177&rh=1.5', 'rc=177&rl=20&rh=10']) expect(parseCriteria(P(mauvais), TODAY), mauvais).toBeNull();
+});

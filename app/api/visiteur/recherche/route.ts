@@ -15,6 +15,7 @@ import { verifierJetonTurnstile } from '@/lib/turnstile-serveur';
 import { clientIp } from '@/lib/contact-guard';
 import { VISITEUR_ADRESSES_MAX } from '@/lib/limites';
 import { CORPS_MAX } from '@/lib/bornes';
+import { COPY } from '@/lib/copy';
 import { lireCorpsJson } from '@/lib/corps-requete';
 import { apiError } from '@/lib/api-error';
 
@@ -67,7 +68,9 @@ async function rechercher(request: Request): Promise<Response> {
   try {
     const resultat = await interroger(input);
     trouvees = resultat.candidates.length > 0;
-    return Response.json(resultat);
+    // Ce que la prochaine recherche s'entendrait répondre : la page retire alors son bouton.
+    const refusSuivant = trouvees ? 'recherche' : reservation.dernierEssai ? 'essais' : null;
+    return Response.json({ ...resultat, refusSuivant });
   } catch (err) {
     // Le statut seul : le message d'erreur de l'ADEME peut reprendre les critères.
     console.error(`[api/visiteur] recherche impossible : ${err instanceof AdemeHttpError ? `ADEME HTTP ${err.status}` : 'réseau ou erreur interne'}`);
@@ -80,13 +83,13 @@ async function rechercher(request: Request): Promise<Response> {
 function refuser(raison: RaisonRefus, renouvellement: string | null, reessayerDans: number | null): Response {
   switch (raison) {
     case 'essais':
-      return apiError('visiteur_limite', 429, "Trop d'essais aujourd'hui sans compte. Crée un compte pour continuer.", { renouvellement });
+      return apiError('visiteur_limite', 429, COPY.visiteur.refus.essais, { renouvellement });
     case 'recherche':
-      return apiError('visiteur_limite', 429, "Tu as utilisé ta recherche sans compte d'aujourd'hui. Crée un compte pour continuer.", { renouvellement });
+      return apiError('visiteur_limite', 429, COPY.visiteur.refus.recherche, { renouvellement });
     case 'affluence':
       return apiError('trop_rapide', 429, undefined, { reessayerDans: reessayerDans ?? 60 });
     case 'plafond':
-      return apiError('plafond_global', 503, "La recherche sans compte a atteint sa limite du jour. Crée un compte pour chercher.", { renouvellement });
+      return apiError('plafond_global', 503, COPY.visiteur.refus.plafond, { renouvellement });
     default:
       return apiError('indisponible', 503);
   }

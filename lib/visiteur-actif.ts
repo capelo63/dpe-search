@@ -1,4 +1,6 @@
-import { rechercheVisiteurActive } from './quota-visiteur';
+import { headers } from 'next/headers';
+import { clientIp } from './contact-guard';
+import { empreinteIp, lireRefusDuJour, rechercheVisiteurActive, type RefusDuJour } from './quota-visiteur';
 import { turnstileEnabled } from './turnstile';
 import { getSupabaseServerClient } from './supabase-server';
 
@@ -17,4 +19,10 @@ export async function visiteurPeutChercher(): Promise<boolean> {
   } catch {
     return false; // session illisible : parcours habituel
   }
+}
+
+/** Refus déjà acquis pour la journée, pour un visiteur (lecture seule des compteurs). SERVEUR uniquement. */
+export async function refusVisiteurDuJour(): Promise<RefusDuJour | null> {
+  const cle = empreinteIp(clientIp(await headers()));
+  return cle ? lireRefusDuJour(cle) : null;
 }
