@@ -7,7 +7,7 @@ import sharp from 'sharp';
 export type CompactOptions = {
   conso: string;
   ges: string;
-  classe: 'C' | 'D' | 'E';
+  classe: 'C' | 'D' | 'E' | 'F';
   /** Facteur de taille (1 = 626 px de large ; 2 = écran à double densité). */
   echelle?: number;
   /** Marges blanches autour du bloc, en unités SVG (capture plus large que le diagnostic). */
@@ -16,8 +16,8 @@ export type CompactOptions = {
   finale?: string;
 };
 
-const FLECHE = { C: '#75c486', D: '#f0ea36', E: '#f2b62a' };
-const PASTILLE = { C: '#6d8fae', D: '#596b8c', E: '#475074' };
+const FLECHE = { C: '#75c486', D: '#f0ea36', E: '#f2b62a', F: '#ee8235' };
+const PASTILLE = { C: '#6d8fae', D: '#596b8c', E: '#475074', F: '#3c4163' };
 const POLICE = "Roboto, Arial, 'Liberation Sans', FreeSans, 'DejaVu Sans', sans-serif";
 
 export function compactSvg(o: CompactOptions): string {

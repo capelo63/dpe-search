@@ -22,5 +22,5 @@ export function extractedToDraft(e: ExtractedDpe): RechercheDraft {
   parsed.confidence = q.filter((v) => v != null).length / q.length;
   const reliability = { ...e.reliability };
   if (e.codePostal == null && e.arrondissement != null) reliability.codePostal = reliability.arrondissement;
-  return { raw: '', parsed, capture: { reliability, ...((e.arrondissementsCites?.length ?? 0) >= 2 ? { arrondissementsCites: e.arrondissementsCites } : {}) } };
+  return { raw: '', parsed, capture: { reliability, ...(e.lecturesDouteuses ? { doutes: e.lecturesDouteuses } : {}), ...((e.arrondissementsCites?.length ?? 0) >= 2 ? { arrondissementsCites: e.arrondissementsCites } : {}) } };
 }

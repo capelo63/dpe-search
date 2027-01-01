@@ -8,7 +8,7 @@ import { wholeBigCity } from '@/lib/arrondissements';
 import { LieuPicker, wholeCityOf, type Lieu } from '@/components/LieuPicker';
 import { MAX_ADDRESSES } from '@/lib/group';
 import { computeDpeLabels } from '@/lib/dpe-labels';
-import { readAndClearRechercheDraft, writeRechercheDraft } from '@/lib/recherche-draft';
+import { readAndClearRechercheDraft, writeRechercheDraft, type Doutes } from '@/lib/recherche-draft';
 import { clearCapturePreview, getCapturePreview } from '@/lib/capture/session';
 import { FIELDS as CAPTURE_FIELDS, type CaptureField, type Reliability } from '@/lib/capture/types';
 import { Button } from '@/components/ui/Button';
@@ -211,6 +211,7 @@ function RechercheWizard() {
   // Import par capture : fiabilité de chaque valeur lue + aperçu local (en mémoire).
   const [captureRel, setCaptureRel] = useState<Record<CaptureField, Reliability> | null>(null);
   const [captureCites, setCaptureCites] = useState<number[]>([]); // arrondissements cités par la page (≥ 2) : message dédié
+  const [captureDoutes, setCaptureDoutes] = useState<Doutes | undefined>(undefined); // lectures discordantes : non préremplies
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [prefilling, setPrefilling] = useState(!!queryIdParam);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -286,6 +287,7 @@ function RechercheWizard() {
       if (draft.capture) {
         setCaptureRel(draft.capture.reliability);
         setCaptureCites(draft.capture.arrondissementsCites ?? []);
+        setCaptureDoutes(draft.capture.doutes);
       }
     } else if (draft) {
       setAnswers((prev) => ({
@@ -306,6 +308,7 @@ function RechercheWizard() {
       if (draft.capture) {
         setCaptureRel(draft.capture.reliability);
         setCaptureCites(draft.capture.arrondissementsCites ?? []);
+        setCaptureDoutes(draft.capture.doutes);
         setPreviewUrl(getCapturePreview());
       }
     }
@@ -421,7 +424,7 @@ function RechercheWizard() {
         nbNiveaux: answers.nbNiveaux !== '' ? Number(answers.nbNiveaux) : undefined,
         confidence: 1,
       },
-      capture: captureRel ? { reliability: captureRel, ...(captureCites.length >= 2 ? { arrondissementsCites: captureCites } : {}) } : undefined,
+      capture: captureRel ? { reliability: captureRel, ...(captureDoutes ? { doutes: captureDoutes } : {}), ...(captureCites.length >= 2 ? { arrondissementsCites: captureCites } : {}) } : undefined,
       resume: { answers: { ...answers } },
     });
     // "connexion-requise" : clé connue de lib/login-messages.ts, jamais un texte libre.
@@ -650,7 +653,7 @@ function RechercheWizard() {
             answers={answers}
             set={set}
             setMany={(patch) => setAnswers((prev) => ({ ...prev, ...patch }))}
-            capture={captureRel ? { reliability: captureRel, previewUrl, arrondissementsCites: captureCites } : undefined}
+            capture={captureRel ? { reliability: captureRel, previewUrl, arrondissementsCites: captureCites, doutes: captureDoutes } : undefined}
             onRedo={() => {
               clearCapturePreview();
               router.push('/');
@@ -946,7 +949,7 @@ function QuestionLayout({
   );
 }
 
-type CaptureRecap = { reliability: Record<CaptureField, Reliability>; previewUrl: string | null; arrondissementsCites?: number[] };
+type CaptureRecap = { reliability: Record<CaptureField, Reliability>; previewUrl: string | null; arrondissementsCites?: number[]; doutes?: Doutes };
 
 function RecapStep({
   answers,
@@ -1042,6 +1045,7 @@ function CaptureRecapView({
   function Badge({ id, field }: { id: string; field: CaptureField }) {
     if (edited.has(id)) return <Chip variant="outline">{C.badgeEdited}</Chip>;
     const r = capture.reliability[field];
+    if (r === 'absent' && (field === 'consoKwh' || field === 'gesKg') && capture.doutes?.[field]) return <Chip variant="highlight">{C.badgeCheck}</Chip>;
     if (r === 'repli') return <Chip variant="highlight">{C.badgeCheck}</Chip>;
     if (r === 'absent') return <Chip variant="outline">{C.badgeUnread}</Chip>;
     return <Chip variant="neutral">{C.badgeRead}</Chip>;
@@ -1067,7 +1071,12 @@ function CaptureRecapView({
       />
       {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
       <Badge id={id} field={field} />
-      {capture.reliability[field] === 'absent' && !edited.has(id) && ((field === 'consoKwh' || field === 'gesKg') && !figuresBanner) && (
+      {(field === 'consoKwh' || field === 'gesKg') && capture.doutes?.[field] && !edited.has(id) && value.trim() === '' && (
+        <p data-testid={`recap-doute-${id}`} className="w-full rounded-field bg-highlight px-3 py-2 text-xs font-bold text-ink">
+          {C.doubtfulFigure(capture.doutes[field]!)}
+        </p>
+      )}
+      {capture.reliability[field] === 'absent' && !(field in (capture.doutes ?? {})) && !edited.has(id) && ((field === 'consoKwh' || field === 'gesKg') && !figuresBanner) && (
         <span className="text-xs text-muted-foreground">{C.unreadHint}</span>
       )}
     </div>
@@ -1139,8 +1148,9 @@ function CaptureRecapView({
   const readOptional = shown.filter((o) => capture.reliability[o.field] !== 'absent');
   const unreadOptional = shown.filter((o) => capture.reliability[o.field] === 'absent');
   const idOf: Record<CaptureField, string> = { consoKwh: 'conso', gesKg: 'ges', surface: 'surface', etage: 'etage', anneeConstruction: 'annee', dateDpe: 'date', arrondissement: 'lieu', codePostal: 'lieu', typeBien: 'typebien', energieFinaleKwh: 'energie', nbNiveaux: 'niveaux' };
-  const missingConso = capture.reliability.consoKwh === 'absent' && answers.conso.trim() === '';
-  const missingGes = capture.reliability.gesKg === 'absent' && answers.ges.trim() === '';
+  // Une valeur au doute a son propre message, sous sa case.
+  const missingConso = capture.reliability.consoKwh === 'absent' && !capture.doutes?.consoKwh && answers.conso.trim() === '';
+  const missingGes = capture.reliability.gesKg === 'absent' && !capture.doutes?.gesKg && answers.ges.trim() === '';
   // Arrondissement ambigu (la page en cite plusieurs) : message dédié, pas « valeur déduite de la position des chiffres ».
   const checkFields = (Object.keys(idOf) as CaptureField[]).filter((f) => capture.reliability[f] === 'repli' && !edited.has(idOf[f]) && f !== 'arrondissement' && !(f === 'codePostal' && cites.length >= 2) && !(isHouse(answers) && (f === 'etage' || f === 'nbNiveaux'))).map((f) => C.fieldLabels[f]);
   const hasCheck = checkFields.length > 0;

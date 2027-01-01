@@ -134,7 +134,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testMatch: ['recherche-wizard.spec.ts', 'historique.spec.ts', 'import-capture.spec.ts', 'capture-ges-un-chiffre.spec.ts', 'capture-petites.spec.ts', 'capture-compact.spec.ts'],
+      testMatch: ['recherche-wizard.spec.ts', 'historique.spec.ts', 'import-capture.spec.ts', 'capture-ges-un-chiffre.spec.ts', 'capture-petites.spec.ts', 'capture-compact.spec.ts', 'capture-doutes.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:3919' },
     },
     // Émulation mobile en Chromium (seul moteur installé dans cet

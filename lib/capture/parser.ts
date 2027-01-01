@@ -1178,3 +1178,34 @@ export function mergeParse(p1: ParseOutcome, p2: ParseOutcome): ParseOutcome & {
   const pass = used.size === 2 ? '1+2' : used.has(2) ? '2' : '1';
   return { extracted: ExtractedDpeSchema.parse(out), decisions, pass };
 }
+
+/** Valeurs de consommation et de GES vues par les différentes lectures d'une même image (page, cadre, zone). */
+export type LecturesVues = Record<'consoKwh' | 'gesKg', Set<number>>;
+export const aucuneLecture = (): LecturesVues => ({ consoKwh: new Set(), gesKg: new Set() });
+export function noterLecture(vues: LecturesVues, lecture: ParseOutcome): void {
+  for (const f of ['consoKwh', 'gesKg'] as const) if (lecture.extracted[f] != null) vues[f].add(lecture.extracted[f]);
+}
+
+/**
+ * Deux lectures d'un même nombre qui diffèrent : aucune n'est sûre (une relecture peut se tromper avec assurance), le champ
+ * reste vide et l'utilisateur recopie la valeur de son annonce.
+ */
+export function ecarterLecturesDiscordantes<T extends ParseOutcome>(resultat: T, vues: LecturesVues): T {
+  const extracted = { ...resultat.extracted, reliability: { ...resultat.extracted.reliability } };
+  let decisions = resultat.decisions;
+  for (const f of ['consoKwh', 'gesKg'] as const) {
+    const retenue = extracted[f];
+    // Pas un désaccord : une lecture visiblement tronquée (« 1 » pour « 12 ») ou deux nombres collés (« 228,44 » pour « 228 »).
+    const fragment = (v: number) =>
+      retenue != null && Number.isInteger(retenue) && ((v < 10 && retenue >= 10 && String(retenue).startsWith(String(v))) || (!Number.isInteger(v) && Math.trunc(v) === retenue));
+    const valeurs = new Set([...vues[f]].filter((v) => !fragment(v)));
+    if (retenue != null) valeurs.add(retenue);
+    if (valeurs.size < 2) continue;
+    const liste = [...valeurs].slice(0, 6);
+    extracted[f] = null;
+    extracted.reliability[f] = 'absent';
+    extracted.lecturesDouteuses = { ...extracted.lecturesDouteuses, [f]: liste };
+    decisions = decisions.map((d) => (d.field === f ? { ...d, value: null, reliability: 'absent', why: `${d.why} ; lectures discordantes (${liste.join(' / ')}) : non prérempli` } : d));
+  }
+  return { ...resultat, extracted, decisions };
+}
